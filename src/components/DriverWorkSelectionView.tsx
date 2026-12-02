@@ -30,7 +30,6 @@ import {
 import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isBasicPopularOneLiterModel } from '../services/vehicleValidationService';
 import { LegalConsentSection } from './LegalConsentSection';
-import { LaunchPromoBanner } from './LaunchPromoBanner';
 import { validateCPF, validateCNH, validatePlate } from '../utils/documentValidation';
 import { evaluateConductorMissingFields } from '../services/conductorRegistrationCheckService';
 
@@ -906,9 +905,6 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
 
         {/* Mensagem automática da Equipe RACE indicando o que falta no cadastro */}
         {renderRaceAutoCheckBanner()}
-
-        {/* Banner Lançamento RACE no topo da tela de escolha */}
-        <LaunchPromoBanner />
 
         {/* Cabeçalho e Título Principal */}
         <div className="bg-zinc-950 text-white rounded-3xl p-6 sm:p-7 border-2 border-[#ff6a00] shadow-2xl space-y-4 text-center">

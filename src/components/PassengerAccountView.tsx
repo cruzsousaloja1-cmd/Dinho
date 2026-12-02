@@ -53,13 +53,11 @@ import {
 } from '../supabase';
 import { validateAndCompressPhotoFile, validatePhotoMax2MB } from '../utils/imageCompression';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
-import { DriverBenefitsBox } from './DriverBenefitsBox';
 import { MyReferralsControlSection } from './MyReferralsControlSection';
 import { PersonalReferralShareBox } from './PersonalReferralShareBox';
 import { LegalDocumentModal, FullLegalDocType } from './LegalDocumentModal';
 import {
   buildReferralWhatsappShareText,
-  getLaunchPromoCountdownText,
   getRaceLogoPublicUrl,
   preloadRaceLogoBlob,
   downloadRaceLogoPng,
@@ -1016,7 +1014,6 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
       {/* 3B. INDICAR E GANHAR (CÓDIGO DE INDICAÇÃO) */}
       {referralCode && (() => {
         const isDriverOrMoto = isAppUserDriver(currentUser);
-        const countdownText = getLaunchPromoCountdownText();
         const unifiedShareText = buildReferralWhatsappShareText(referralCode);
         const raceLogoUrl = getRaceLogoPublicUrl();
         return (
@@ -1024,31 +1021,28 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5">
               <span className="text-[11px] font-black uppercase tracking-widest bg-black/25 px-3 py-1 rounded-full inline-block">
-                Indicação Premiada RACE • Quanto antes, mais tempo!
+                Indicação Premiada RACE
               </span>
               <h3 className="text-xl sm:text-2xl font-heading font-black leading-tight">
                 {isDriverOrMoto ? 'Indicar e Ganhar R$ 50,00' : 'Indicar e Ganhar Crédito!'}
               </h3>
               {isDriverOrMoto ? (
                 <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
-                  ⚡ LANÇAMENTO RACE! Sem taxa até 17/12/2026! Quanto antes você se cadastrar e indicar, mais tempo sem taxa e mais bônus você ganha! Indique agora e ganhe <strong>R$50</strong> por cada Motorista OU Motoboy que fizer <strong>10 corridas</strong> até 17/12! Depois dessa data, volta para 15% de taxa.
+                  Indique Motoristas ou Motoboys com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 50,00</strong> quando efetivarem <strong>10 corridas</strong>, ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
                 </p>
               ) : (
                 <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
                   Indique 1 Motorista OU Motoboy com seu código <strong>{referralCode}</strong>. Quando ele finalizar 10 corridas, você ganha <strong>R$ 50,00 de crédito</strong> para suas corridas! Indique 1 Passageiro e ganhe <strong>R$ 10,00 de crédito</strong> quando ele fizer a 1ª corrida!
                 </p>
               )}
-              <div className="pt-0.5 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 bg-black/30 border border-white/25 text-amber-100 text-xs font-black px-3 py-1 rounded-full">
-                  <span>⏳ {countdownText}</span>
-                </span>
-                {!isDriverOrMoto && (
+              {!isDriverOrMoto && (
+                <div className="pt-0.5 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 bg-emerald-950/70 border border-emerald-300/70 text-emerald-100 text-xs font-black px-3 py-1 rounded-full">
                     <Wallet className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                     <span>Seu crédito: {formatBRL(creditBalance)} - Use na próxima corrida</span>
                   </span>
-                )}
-              </div>
+                </div>
+              )}
             </div>
             <div className="w-11 h-11 rounded-2xl bg-black/20 border border-white/30 flex items-center justify-center shrink-0">
               <Gift className="w-6 h-6 text-white" />

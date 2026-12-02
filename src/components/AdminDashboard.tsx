@@ -1221,6 +1221,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   };
 
+  const handleRequestExcluirCondutorApp = (app: DriverApplicationRecord) => {
+    const appEmail = String(app?.email || '').trim().toLowerCase();
+    const appId = String(app?.id ?? '').trim();
+    const matchedRow = supabaseUsers.find((row) => {
+      const rowId = String(row?.id ?? '').trim();
+      const rowEmail = String(row?.['e-mail'] || row?.email || '').trim().toLowerCase();
+      if (appId && rowId && rowId === appId) return true;
+      if (appEmail && rowEmail && rowEmail === appEmail) return true;
+      return false;
+    });
+    handleRequestExcluirUsuario({
+      id: matchedRow?.id ?? app.id ?? '',
+      name: app.name || matchedRow?.nome || appEmail || 'Condutor',
+      email: appEmail || String(matchedRow?.['e-mail'] || matchedRow?.email || '').trim().toLowerCase(),
+      login: String(matchedRow?.login || '').trim().toLowerCase(),
+      isPassenger: false,
+      raw: matchedRow || {
+        id: app.id,
+        nome: app.name,
+        email: appEmail,
+        tipo: app.category?.includes('moto') ? 'motoboy' : 'motorista',
+      },
+    });
+  };
+
   const handleConfirmDeleteSingleUser = async () => {
     if (!deleteConfirmTarget || isDeletingUser) return;
     if (isSelfOrProtectedAdminTarget(deleteConfirmTarget)) {
@@ -1255,16 +1280,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           showToast(res.error || SELF_ADMIN_DELETE_ERROR);
           return;
         }
-        const rawErr = String(res.error || 'Erro desconhecido ao excluir no Supabase.')
-          .replace(/^Erro ao excluir:\s*/i, '')
-          .trim();
-        const formattedErr = `Erro ao excluir: ${rawErr}`;
-        setDeleteUserError(formattedErr);
-        showToast(formattedErr);
+        const errMsg = 'Não foi possível excluir. Tente de novo.';
+        setDeleteUserError(errMsg);
+        showToast(errMsg);
         return;
       }
 
-      // Atualiza todas as listas e estados na hora, sem precisar sair e entrar
+      // Atualiza todas as listas e estados na hora, sem precisar recarregar a página
       setSupabaseUsers((prev) =>
         prev.filter((item) => {
           const itemId = String(item?.id ?? '').trim();
@@ -1274,6 +1296,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           return true;
         })
       );
+
+      setDriverApplicationsMap((prev) => {
+        const next: Record<string, DriverApplicationRecord> = {};
+        for (const [key, rec] of Object.entries(prev)) {
+          const normKey = key.trim().toLowerCase();
+          const recEmail = String(rec?.email || '').trim().toLowerCase();
+          const recId = String(rec?.id ?? '').trim();
+          if (targetEmail && (normKey === targetEmail || recEmail === targetEmail)) continue;
+          if (targetId && recId && recId === targetId) continue;
+          next[key] = rec;
+        }
+        return next;
+      });
 
       setSupabaseCorridas((prev) =>
         prev.filter((ride) => {
@@ -1350,8 +1385,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setSelectedAdminUserDetail(null);
       }
       setDeleteConfirmTarget(null);
-      showToast(`🗑️ Cadastro, corridas e bônus de ${target.name} excluídos do Supabase!`);
+      showToast(`🗑️ Cadastro de ${target.name} excluído do Supabase com sucesso!`);
       await fetchSupabaseUsuarios();
+    } catch {
+      const errMsg = 'Não foi possível excluir. Tente de novo.';
+      setDeleteUserError(errMsg);
+      showToast(errMsg);
     } finally {
       setIsDeletingUser(false);
     }
@@ -3213,8 +3252,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </div>
 
-                    {/* Botões ❌ Reprovar e ✅ Ativar */}
-                    <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
+                    {/* Botões ❌ Reprovar, ✅ Ativar e Excluir */}
+                    <div className="flex items-center justify-end gap-2.5 flex-wrap pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        disabled={isBusy || isDeletingUser}
+                        onClick={() => handleRequestExcluirCondutorApp(app)}
+                        className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-heading font-black text-xs sm:text-sm shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-50"
+                        title="Excluir condutor permanentemente do Supabase"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>Excluir</span>
+                      </button>
+
                       <button
                         type="button"
                         disabled={isBusy}
@@ -3301,6 +3351,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs cursor-pointer"
                       >
                         Aprovar Agora
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeletingUser}
+                        onClick={() => handleRequestExcluirCondutorApp(app)}
+                        className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-heading font-black text-xs cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                        title="Excluir condutor permanentemente do Supabase"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir</span>
                       </button>
                     </div>
                   </div>
@@ -3828,6 +3888,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
                             <span>Ver avaliações</span>
                           </button>
+                          <button
+                            type="button"
+                            disabled={isDeletingUser}
+                            onClick={() => handleRequestExcluirUsuario(driver)}
+                            className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-heading font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                            title="Excluir condutor permanentemente do Supabase"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Excluir</span>
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -4227,11 +4297,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {/* Botão 3: Excluir usuário */}
                       <button
                         type="button"
+                        disabled={isDeletingUser}
                         onClick={() => handleRequestExcluirUsuario(u)}
-                        className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-heading font-black text-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
-                        title="Excluir cadastro, corridas, pagamentos e bônus"
+                        className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-heading font-black text-xs shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                        title="Excluir cadastro permanentemente do Supabase"
                       >
-                        <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                        <Trash2 className="w-3.5 h-3.5" />
                         <span>Excluir</span>
                       </button>
 
@@ -5828,16 +5899,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Modal de Confirmação: Excluir Cadastro Individual */}
       {deleteConfirmTarget && (
         <div className="fixed inset-0 z-[1200] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border-2 border-rose-500 animate-scale-up">
-            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border-2 border-red-600 animate-scale-up">
+            <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6 stroke-[2.5]" />
             </div>
             <div className="text-center space-y-2">
               <h4 className="font-heading font-black text-slate-950 text-lg">
-                Excluir Cadastro?
+                Excluir Condutor?
               </h4>
               <p className="text-xs sm:text-sm text-slate-700 font-medium leading-relaxed">
-                Tem certeza que quer remover <strong>{deleteConfirmTarget.name}</strong>? Isso vai apagar o cadastro, as corridas e os bônus dele.
+                Tem certeza que deseja excluir <strong>{deleteConfirmTarget.name}</strong>? Essa ação apaga do Supabase e não tem volta!
               </p>
               {deleteConfirmTarget.email && (
                 <p className="text-xs text-slate-500 font-mono">
@@ -5845,8 +5916,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               )}
               {deleteUserError && (
-                <div className="bg-rose-50 border border-rose-300 text-rose-800 rounded-xl p-3 text-xs font-bold text-left flex items-start gap-2 mt-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="bg-red-50 border border-red-300 text-red-800 rounded-xl p-3 text-xs font-bold text-left flex items-start gap-2 mt-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                   <span>{deleteUserError}</span>
                 </div>
               )}
@@ -5867,7 +5938,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="button"
                 disabled={isDeletingUser}
                 onClick={handleConfirmDeleteSingleUser}
-                className="flex-1 py-3 rounded-xl bg-rose-700 hover:bg-rose-600 text-white font-heading font-black text-xs sm:text-sm shadow-md transition-all cursor-pointer active:scale-95 disabled:opacity-60 flex items-center justify-center gap-1.5"
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-heading font-black text-xs sm:text-sm shadow-md transition-all cursor-pointer active:scale-95 disabled:opacity-60 flex items-center justify-center gap-1.5"
               >
                 {isDeletingUser ? (
                   <>
@@ -5875,7 +5946,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span>Excluindo...</span>
                   </>
                 ) : (
-                  <span>Sim, Excluir</span>
+                  <span>Excluir</span>
                 )}
               </button>
             </div>

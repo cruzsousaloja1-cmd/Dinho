@@ -28,8 +28,6 @@ import {
 import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isValidEmail, isValidWhatsApp11, isValidPassword } from '../utils/security';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
-import { LaunchPromoBanner } from './LaunchPromoBanner';
-import { DriverBenefitsBox } from './DriverBenefitsBox';
 import { getReferralCodeFromUrl, normalizeReferralDigits } from '../services/promoService';
 import { getRaceCircleIconUrl } from '../utils/brandAssets';
 import { LegalDocumentModal, FullLegalDocType } from './LegalDocumentModal';
@@ -745,9 +743,6 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
           </p>
         </div>
 
-        {/* Banner Lançamento RACE no topo da tela preta */}
-        <LaunchPromoBanner />
-
         {/* Botão direto BAIXAR APK (hospedado no próprio site /Dinho/app-release.apk, sem Drive e sem pedir conta) */}
         {viewMode === 'selection' && (
           <div className="space-y-2">
@@ -776,8 +771,6 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
                 Escolha abaixo como deseja se cadastrar na plataforma RACE:
               </p>
             </div>
-
-            <DriverBenefitsBox compact />
 
             {/* Os 3 Botões de Cadastro Oficiais */}
             <div className="space-y-3">
