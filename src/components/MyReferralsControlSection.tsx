@@ -181,7 +181,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div className="space-y-1">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 px-3 py-0.5 rounded-full">
-            SEM LIMITE DE INDICAÇÃO ATÉ 17/12/2026
+            SEM LIMITE DE INDICAÇÃO
           </span>
           <h3 className="font-heading font-black text-lg sm:text-xl text-slate-950 flex items-center gap-2">
             <span>📋 MEUS BENEFICIADOS / MINHAS INDICAÇÕES</span>

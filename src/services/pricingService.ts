@@ -56,7 +56,7 @@ import { calculateRideSplitForDriver } from './promoService';
 
 export const RACE_COMMISSION_RATE = COMMISSION; // 0.15
 export { RACE_COMMISSION_PERCENT, DRIVER_SHARE_PERCENT };
-// Taxa semanal fixa é ZERO (0) - 0% até 17/12/2026, 15% após 17/12/2026
+// Taxa semanal fixa é ZERO (0)
 export const WEEKLY_SUBSCRIPTION_PRICE = 0;
 
 export function calculateFare(
@@ -73,7 +73,7 @@ export function calculateFare(
   const total = Math.max(cat.basePrice + kmCost, cat.basePrice);
   const roundedTotal = Number(total.toFixed(2));
 
-  // Até 17/12/2026: taxa = 0% (100% condutor) | Após 17/12/2026: taxa = 15% (85% condutor)
+  // Cálculo do repasse conforme regra vigente
   const split = calculateRideSplitForDriver(roundedTotal);
 
   return {

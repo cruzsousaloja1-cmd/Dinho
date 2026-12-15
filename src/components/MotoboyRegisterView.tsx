@@ -190,9 +190,6 @@ export const MotoboyRegisterView: React.FC<MotoboyRegisterViewProps> = ({
           <p className="text-zinc-300 font-medium text-base sm:text-lg tracking-wide">
             Cadastro Motoboy Parceiro
           </p>
-          <div className="inline-block bg-[#1a1a1a] border border-[#ff6a00]/40 rounded-full px-3 py-1 text-xs text-[#ff6a00] font-bold">
-            85% seu • 15% Race • Sem Mensalidade
-          </div>
         </div>
 
         {/* Mensagem de Erro se houver */}
@@ -329,16 +326,6 @@ export const MotoboyRegisterView: React.FC<MotoboyRegisterViewProps> = ({
               placeholder="Número de registro da CNH"
               className="w-full bg-[#1a1a1a] border border-[#2a2a2a] text-white placeholder-zinc-500 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-[#ff6a00] transition-colors"
             />
-          </div>
-
-          {/* Aviso do Novo Modelo 85% / 15% */}
-          <div className="bg-[#1a1a1a] border border-emerald-500/40 rounded-xl p-3 text-xs text-zinc-300 space-y-1">
-            <p className="font-bold text-emerald-400">
-              Sem mensalidade, sem taxa para trabalhar
-            </p>
-            <p className="text-[11px] text-zinc-300">
-              Você fica com 85% de cada corrida, Race fica com 15% - repasse automático toda sexta-feira direto na sua conta!
-            </p>
           </div>
 
           <LegalConsentSection

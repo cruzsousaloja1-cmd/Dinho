@@ -1,8 +1,8 @@
 /**
  * Serviço de Carteira, Saldo e Saques do Motorista RACE
  * - Passageiro paga dentro do app via Asaas
- * - Cada corrida realizada soma 85% líquido no saldo do motorista (15% Comissão Race)
- * - Sem taxa fixa, sem mensalidade, repasse via PIX toda sexta-feira
+ * - Cada corrida realizada soma o ganho líquido no saldo do motorista
+ * - Sem taxa fixa, repasse via PIX toda sexta-feira
  * - Sem uso de localStorage para saldos ou saques
  */
 
@@ -52,7 +52,7 @@ export function hasWeeklyFeeBeenDeducted(_driverId: string): boolean {
 }
 
 export function setWeeklyFeeDeducted(_driverId: string, _deducted: boolean = false): void {
-  // Sem mensalidade / sem taxa semanal fixa
+  // Sem taxa semanal fixa
 }
 
 /**

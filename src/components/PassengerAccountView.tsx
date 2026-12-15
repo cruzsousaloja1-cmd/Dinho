@@ -1056,7 +1056,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
 
           <div className="bg-black/40 border border-yellow-400/60 rounded-xl p-3 text-center">
             <p className="text-xs sm:text-sm font-black text-yellow-300 tracking-wide">
-              SEM LIMITE DE INDICAÇÃO ATÉ 17/12/2026 - Quanto mais você indicar, mais você ganha!
+              SEM LIMITE DE INDICAÇÃO - Quanto mais você indicar, mais você ganha!
             </p>
           </div>
 

@@ -2431,7 +2431,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     Math.max(0, totalArrecadadoAdmin - raceCommissionAdmin).toFixed(2)
   );
 
-  // Dados Financeiros (Saldo, Total Recebido, Comissão Race, Repasse Motoristas)
+  // Dados Financeiros (Saldo, Total Recebido, Repasse Motoristas)
   const [asaasData, setAsaasData] = useState<AsaasBalanceInfo>({
     balance: 0,
     totalReceived: 0,
@@ -2578,32 +2578,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </span>
             </div>
           </div>
-
-          {/* Modelo Oficial Financeiro Race: Comissão 15% - Total Arrecadado */}
-          <div className="bg-slate-950 text-white rounded-2xl p-3.5 sm:p-4 border border-zinc-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-[#ff6a00]/20 border border-[#ff6a00]/40 text-[#ff6a00] flex items-center justify-center font-bold shrink-0">
-                <Wallet className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="font-heading font-black text-sm text-white block">
-                  {isPromoZeroFeeNow
-                    ? `Comissão Race 0% (Promoção até 17/12) - Total arrecadado: ${formatBRL(asaasData.raceCommission15)}`
-                    : `Comissão Race 15% - Total arrecadado: ${formatBRL(asaasData.raceCommission15)}`}
-                </span>
-                <span className="text-zinc-400 font-mono text-[11px]">
-                  Total recebido no app: <strong className="text-white">{formatBRL(asaasData.totalReceived)}</strong> &bull; Repasse {isPromoZeroFeeNow ? '100%' : '85%'} aos condutores toda sexta-feira
-                </span>
-              </div>
-            </div>
-            <div className="text-left sm:text-right shrink-0">
-              <span className="bg-emerald-950/80 text-emerald-400 border border-emerald-500/40 px-3 py-1 rounded-full font-mono text-xs font-bold">
-                {isPromoZeroFeeNow
-                  ? '100% Motorista • 0% Race até 17/12 • Sem Mensalidade'
-                  : '85% Motorista • 15% Race • Sem Mensalidade'}
-              </span>
-            </div>
-          </div>
         </>
       )}
 
@@ -2672,7 +2646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
       )}
 
-      {/* TAB 1: VISÃO GERAL (SOMENTE NÚMEROS: TOTAL DE CORRIDAS, TOTAL ARRECADADO, CONDUTORES ATIVOS) */}
+      {/* TAB 1: VISÃO GERAL (SOMENTE NÚMEROS: TOTAL DE CORRIDAS, VOLUME DE CORRIDAS, CONDUTORES ATIVOS) */}
       {effectiveTab === 'overview' && (
         <div className="space-y-4">
           {/* 3 Números Principais da Visão Geral */}
@@ -2695,7 +2669,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="bg-white border border-emerald-200 rounded-3xl p-5 shadow-md">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 font-mono">
-                  Total Arrecadado
+                  Volume de Corridas
                 </span>
                 <DollarSign className="w-5 h-5 text-emerald-600" />
               </div>
@@ -2703,9 +2677,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {formatBRL(totalArrecadadoAdmin)}
               </div>
               <p className="text-xs text-emerald-700/80 font-medium mt-1">
-                {isPromoZeroFeeNow
-                  ? 'Repasse 100% Motorista / 0% Race até 17/12'
-                  : 'Repasse 85% Motorista / 15% Race'}
+                Repasse aos condutores toda sexta-feira
               </p>
             </div>
 
@@ -2794,7 +2766,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             );
           })()}
 
-          {/* PAINEL OFICIAL ASAAS: Saldo Asaas, Total Recebido, Comissão Race, Repasse Sexta */}
+          {/* PAINEL OFICIAL ASAAS: Saldo Asaas, Total Recebido, Repasse Sexta */}
           <div className="bg-gradient-to-br from-slate-900 via-zinc-950 to-slate-900 border-2 border-emerald-500/80 rounded-3xl p-5 sm:p-6 shadow-xl text-white space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-800">
               <div className="flex items-center gap-3">
@@ -2812,9 +2784,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    {isPromoZeroFeeNow
-                      ? 'Controle de cobranças PIX, Cartão e repasse semanal de 100% aos motoristas até 17/12 (depois 85%)'
-                      : 'Controle de cobranças PIX, Cartão e repasse semanal de 85% aos motoristas (chave protegida no servidor)'}
+                    Controle de cobranças PIX, Cartão e repasse semanal aos condutores (chave protegida no servidor)
                   </p>
                 </div>
               </div>
@@ -2839,8 +2809,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
-            {/* 4 Cards de Métricas Financeiras */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* 3 Cards de Métricas Financeiras */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               {/* 1. Saldo Asaas */}
               <div className="bg-zinc-900/80 border border-emerald-500/30 rounded-2xl p-4 relative overflow-hidden">
                 <div className="flex items-center justify-between mb-1">
@@ -2869,29 +2839,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </p>
               </div>
 
-              {/* 3. Comissão Race - Total arrecadado */}
-              <div className="bg-zinc-900/80 border border-amber-500/30 rounded-2xl p-4">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs text-amber-400 font-bold uppercase tracking-wider font-mono">
-                    {isPromoZeroFeeNow ? 'Comissão Race 0%' : 'Comissão Race 15%'}
-                  </span>
-                  <TrendingUp className="w-4 h-4 text-amber-400" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-heading font-black text-amber-400">
-                  {formatBRL(asaasData.raceCommission15)}
-                </div>
-                <p className="text-[11px] text-amber-300/80 mt-1 font-medium">
-                  {isPromoZeroFeeNow
-                    ? 'Promoção até 17/12 (0% Race • depois 15%)'
-                    : 'Comissão Race 15% - Total arrecadado'}
-                </p>
-              </div>
-
-              {/* 4. Valor a Repassar Sexta para Motoristas */}
+              {/* 3. Valor a Repassar Sexta para Motoristas */}
               <div className="bg-zinc-900/80 border border-emerald-500/40 rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-emerald-400 font-bold uppercase tracking-wider font-mono">
-                    {isPromoZeroFeeNow ? 'Repassar Sexta (100%)' : 'Repassar Sexta (85%)'}
+                    Repassar Sexta
                   </span>
                   <Calendar className="w-4 h-4 text-emerald-400" />
                 </div>
@@ -2899,7 +2851,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {formatBRL(asaasData.repassarSexta85)}
                 </div>
                 <p className="text-[11px] text-emerald-400 mt-1 font-bold">
-                  {isPromoZeroFeeNow ? '100% para condutores até 17/12' : '85% para condutores'}
+                  Repasse semanal aos condutores
                 </p>
               </div>
             </div>
@@ -2909,7 +2861,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-zinc-200">
-                  <strong>Próximo Repasse Semanal:</strong> Toda sexta-feira às 18:00 o admin repassa {isPromoZeroFeeNow ? '100%' : 'os 85%'} ({formatBRL(asaasData.repassarSexta85)}) diretamente para as chaves PIX dos condutores ativos.
+                  <strong>Próximo Repasse Semanal:</strong> Toda sexta-feira às 18:00 o admin repassa {formatBRL(asaasData.repassarSexta85)} diretamente para as chaves PIX dos condutores ativos.
                 </span>
               </div>
               <button
@@ -2919,9 +2871,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     [
                       'Motorista',
                       'Chave PIX',
-                      'Total Arrecadado',
-                      isPromoZeroFeeNow ? 'Ganho Líquido (100%)' : 'Ganho Líquido (85%)',
-                      isPromoZeroFeeNow ? 'Comissão Race (0%)' : 'Comissão Race (15%)',
+                      'Valor Total',
+                      'Ganho Líquido',
+                      'Taxa App',
                     ],
                     ...approvedOverviewDrivers.map((d) => {
                       const driverShare = isPromoZeroFeeNow ? 1 : 0.85;
@@ -3385,12 +3337,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Solicitações de Saque dos Motoristas
                   </h3>
                   <span className="text-xs font-mono font-bold text-slate-500">
-                    Repasses via PIX toda sexta-feira (85% para o motorista • 15% Comissão Race)
+                    Repasses via PIX toda sexta-feira diretamente para o condutor
                   </span>
                 </div>
               </div>
               <p className="text-xs sm:text-sm text-slate-600 mt-2 font-medium">
-                Passageiros pagam dentro do app via Asaas. A comissão Race (15%) já é retida na origem e o motorista saca 85% líquido sem mensalidade.
+                Passageiros pagam dentro do app via Asaas e o motorista recebe via PIX toda sexta-feira.
               </p>
             </div>
 
@@ -3456,22 +3408,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                   </div>
 
-                  {/* Detalhes Financeiros: Saldo Acumulado, Comissão Race, Valor do PIX */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  {/* Detalhes Financeiros: Saldo Acumulado e Valor do PIX */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
                       <span className="text-slate-500 block font-medium">
-                        {isPromoZeroFeeNow ? 'Saldo Acumulado (100%):' : 'Saldo Acumulado (85%):'}
+                        Saldo Acumulado:
                       </span>
                       <span className="font-heading font-black text-slate-900 text-sm">
                         {formatBRL(w.grossAmount)}
-                      </span>
-                    </div>
-                    <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-                      <span className="text-amber-800 block font-medium">
-                        {isPromoZeroFeeNow ? 'Comissão Race 0% (até 17/12):' : 'Comissão Race 15%:'}
-                      </span>
-                      <span className="font-heading font-black text-amber-900 text-sm">
-                        {isPromoZeroFeeNow ? 'Promoção 0% até 17/12' : 'Já descontada na corrida'}
                       </span>
                     </div>
                     <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
@@ -3715,22 +3659,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          {/* Painel Direto: Quem Ganhou Quanto (somente condutores ATIVADOS — 100% Motorista / 0% Race até 17/12) */}
+          {/* Painel Direto: Quem Ganhou Quanto (somente condutores ATIVADOS) */}
           <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
               <div>
                 <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg flex items-center gap-2">
                   <Users className="w-5 h-5 text-amber-600" />
-                  <span>
-                    {isPromoZeroFeeNow
-                      ? 'Quem Ganhou Quanto • Repasse 100% Motorista / 0% Race - PROMOÇÃO ATÉ 17/12'
-                      : 'Quem Ganhou Quanto • Repasse 85% e Comissão Race 15%'}
-                  </span>
+                  <span>Quem Ganhou Quanto • Condutores Ativados</span>
                 </h3>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  {isPromoZeroFeeNow
-                    ? 'Condutores ativados: corridas feitas, total arrecadado, ganho do condutor (100%) e comissão retida pela Race (0% até 17/12; depois 85% / 15%).'
-                    : 'Condutores ativados: corridas feitas, total arrecadado, ganho do condutor (85%) e comissão retida pela Race (15%).'}
+                  Condutores ativados: corridas feitas, valor das corridas, ganho líquido e saldo para repasse.
                 </p>
               </div>
               <span className="text-xs font-mono font-bold px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-300 shrink-0">
@@ -3824,7 +3762,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
 
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 justify-between md:justify-end border-t md:border-t-0 pt-2 md:pt-0 border-slate-200">
-                        <div className="grid grid-cols-5 gap-2 text-center bg-white p-2.5 rounded-xl border border-slate-200 text-xs shadow-xs">
+                        <div className="grid grid-cols-4 gap-2 text-center bg-white p-2.5 rounded-xl border border-slate-200 text-xs shadow-xs">
                           <div className="px-1">
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">Corridas</span>
                             <span className="font-heading font-black text-slate-900">{driverRidesCount}</span>
@@ -3835,15 +3773,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                           <div className="px-1 border-l border-slate-100">
                             <span className="text-[10px] text-emerald-700 font-bold uppercase block">
-                              {isPromoZeroFeeNow ? 'GANHO 100%' : 'GANHO 85%'}
+                              Ganho
                             </span>
                             <span className="font-heading font-black text-emerald-600">{formatBRL(driverEarningsNet)}</span>
-                          </div>
-                          <div className="px-1 border-l border-slate-100">
-                            <span className="text-[10px] text-amber-700 font-bold uppercase block">
-                              {isPromoZeroFeeNow ? 'RACE 0%' : 'RACE 15%'}
-                            </span>
-                            <span className="font-heading font-black text-amber-600">{formatBRL(driverCommissionRace)}</span>
                           </div>
                           <div className="px-1 border-l border-slate-100">
                             <span className="text-[10px] text-blue-700 font-bold uppercase block">Saldo</span>
@@ -4236,9 +4168,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ? '⛔ Bloqueado'
                             : u.isPassenger
                             ? 'Passageiro'
-                            : isPromoZeroFeeNow
-                            ? '100% Motorista / 0% Race até 17/12'
-                            : '85% Motorista / 15% Race'}
+                            : 'Condutor Ativo'}
                         </span>
                       </div>
                     </div>
@@ -4497,10 +4427,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               {formatBRL(ride.price)}
                             </div>
                             <span className="text-xs text-emerald-700 block font-extrabold">
-                              Condutor ({isZeroFee ? '100%' : '85%'}): {formatBRL(dEarns)}
-                            </span>
-                            <span className="text-xs text-amber-700 font-bold">
-                              Comissão Race ({isZeroFee ? '0% Promo' : '15%'}): {formatBRL(pFee)}
+                              Condutor: {formatBRL(dEarns)}
                             </span>
                           </div>
 
@@ -4541,7 +4468,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-2">
               <span className="text-xs text-slate-500 uppercase font-black block">Tarifas Praticadas</span>
               <p className="text-slate-900 text-sm font-bold">Econômica: R$ 2,50 / km</p>
@@ -4550,25 +4477,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <p className="text-slate-900 text-sm font-bold">Moto Entrega Flash: R$ 2,00 / km</p>
             </div>
 
-            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-2">
-              <span className="text-xs text-slate-500 uppercase font-black block">
-                {isPromoZeroFeeNow
-                  ? 'Promoção até 17/12 - 0% Comissão Race'
-                  : 'Comissão Race 15% - Total arrecadado'}
-              </span>
-              <p className="text-emerald-700 text-sm font-bold">
-                {isPromoZeroFeeNow
-                  ? '100% Motorista • 0% Race até 17/12 • Sem Mensalidade'
-                  : '85% Motorista • 15% Race • Sem Mensalidade'}
-              </p>
-              <p className="text-slate-700 text-xs font-medium">
-                {isPromoZeroFeeNow
-                  ? 'Até 17/12 o motorista ganha 100% e a Race cobra 0%. Depois de 17/12 volta automaticamente para 85% Motorista / 15% Race. Repasse toda sexta-feira.'
-                  : 'Você fica com 85% de cada corrida, Race fica com 15% - sem mensalidade, sem taxa para trabalhar. Repasse toda sexta-feira.'}
-              </p>
-            </div>
-
-            <div className="bg-purple-50 p-5 rounded-2xl border border-purple-200 space-y-2 md:col-span-3">
+            <div className="bg-purple-50 p-5 rounded-2xl border border-purple-200 space-y-2">
               <span className="text-xs text-purple-900 uppercase font-black block">Regras Oficiais de Liberação do Modelo Confort</span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm text-purple-950 font-medium pt-1">
                 <div className="bg-white p-3 rounded-xl border border-purple-200">
@@ -4882,11 +4791,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
             <div className="space-y-1">
               <span className="text-[11px] font-black uppercase tracking-widest bg-black/25 px-3 py-1 rounded-full inline-block">
-                Indicar e Ganhar (ADM) &bull; Código: {admReferralCode}
+                Indicar e Ganhar (ADM) &bull; Seu código: {admReferralCode}
               </span>
               <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
                 <Gift className="w-6 h-6" />
-                <span>Seu Código & Minhas Indicações ({admReferralCode})</span>
+                <span>Seu código: {admReferralCode}</span>
               </h3>
             </div>
 
@@ -4910,7 +4819,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="space-y-1">
               <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
                 <Gift className="w-6 h-6" />
-                <span>Promoção Indicação R$50 & Taxa 0% Lançamento</span>
+                <span>Indicação R$50 &bull; Motorista OU Motoboy</span>
               </h3>
               <p className="text-xs sm:text-sm text-amber-50 font-medium">
                 Acompanhe todas as indicações de Motorista OU Motoboy e os bônus de R$ 50,00 gerados automaticamente ao completar 10 corridas finalizadas.
@@ -5197,7 +5106,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white rounded-3xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-blue-500/40">
               <div className="space-y-1">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 px-3 py-0.5 rounded-full">
-                  SEM LIMITE DE INDICAÇÃO ATÉ 17/12/2026 &bull; TRAVA ANTI-DUPLICIDADE ATIVA
+                  SEM LIMITE DE INDICAÇÃO &bull; TRAVA ANTI-DUPLICIDADE ATIVA
                 </span>
                 <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
                   <Users className="w-6 h-6 text-sky-400" />
@@ -6249,7 +6158,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ? '⛔ Bloqueado'
                         : liveUser.isPassenger
                         ? 'Passageiro'
-                        : '100% Promo (até 17/12) / 85%'}
+                        : 'Condutor Ativo'}
                     </strong>
                   </div>
 

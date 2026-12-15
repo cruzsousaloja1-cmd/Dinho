@@ -2,7 +2,7 @@ import { Driver } from '../types';
 import { supabase } from '../supabase';
 import { validateCNH, validateCPF, validatePlate } from '../utils/documentValidation';
 
-export const RACE_APP_PUBLIC_LINK = 'https://cruzsousaloja1-cmd.github.io/Dinho/';
+export const RACE_APP_PUBLIC_LINK = 'https://www.raceindaiatuba.com.br';
 
 const PENDING_BELL_MSG_STORAGE_PREFIX = 'race_pending_conductor_msg_v1:';
 

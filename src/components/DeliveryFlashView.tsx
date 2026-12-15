@@ -229,7 +229,7 @@ export const DeliveryFlashView: React.FC<DeliveryFlashViewProps> = ({
       durationMinutes: Math.round(distanceKm * 2),
       price: fare.totalPrice,
       driverEarnings: fare.driverEarnings, // 85% para o motoboy
-      platformFee: fare.platformFee,       // 15% comissão Race
+      platformFee: fare.platformFee,       // Taxa da plataforma
       paymentMethod: 'pix',
       paymentStatus: 'pending',
       status: 'procurando',

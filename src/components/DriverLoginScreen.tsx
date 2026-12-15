@@ -796,7 +796,7 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
                       Quero ser motorista
                     </h3>
                     <p className="text-xs text-zinc-400 font-medium">
-                      85% para você &bull; Sem mensalidade &bull; Aprovação ADM
+                      Corridas na sua cidade &bull; Aprovação ADM
                     </p>
                   </div>
                 </div>
@@ -820,7 +820,7 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
                       Cadastro de Motoboy
                     </h3>
                     <p className="text-xs text-zinc-400 font-medium">
-                      Moto táxi ou entregas &bull; 85% para você &bull; Sem mensalidade
+                      Moto táxi ou entregas &bull; Aprovação ADM
                     </p>
                   </div>
                 </div>

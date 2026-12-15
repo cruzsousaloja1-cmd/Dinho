@@ -326,8 +326,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
               </span>
             </div>
             <span className="text-xs font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full self-start sm:self-center">
-              Pagamento: {simulatedCall.paymentLabel} •{' '}
-              {isPromoZeroFee ? '100% seu até 17/12' : `${split.driverSharePercent}% seu`}
+              Pagamento: {simulatedCall.paymentLabel}
             </span>
           </div>
 
@@ -374,9 +373,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
                   {formatBRL(split.driverEarnings)}
                 </span>
                 <span className="text-[11px] font-mono font-bold text-amber-300 block">
-                  {isPromoZeroFee
-                    ? '100% Condutor • 0% Race até 17/12'
-                    : `85% Condutor • 15% Race`}
+                  Repasse direto ao condutor
                 </span>
               </div>
             </div>
@@ -461,7 +458,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
                 {formatBRL(split.driverEarnings)}
               </span>
               <span className="text-xs font-mono font-bold text-slate-500">
-                {isPromoZeroFee ? '100% seu até 17/12' : '85% seu'} • {simulatedCall.paymentLabel}
+                Pagamento: {simulatedCall.paymentLabel}
               </span>
             </div>
           </div>
@@ -569,8 +566,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
             </h4>
             <p className="text-sm text-emerald-200 font-semibold">
               Ganho do condutor:{' '}
-              <strong className="text-emerald-400 text-lg">{formatBRL(split.driverEarnings)}</strong>{' '}
-              ({isPromoZeroFee ? '100% Condutor / 0% Race até 17/12' : '85% Condutor / 15% Race'})
+              <strong className="text-emerald-400 text-lg">{formatBRL(split.driverEarnings)}</strong>
             </p>
           </div>
           <button
@@ -598,7 +594,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
                 Aguardando chamada de corrida...
               </h4>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                Toque em <strong>Simular chamada de corrida</strong> para testar o som, foto do passageiro, origem, destino, valor (100% até 17/12), Aceitar/Recusar, código de 4 dígitos e Finalizar.
+                Toque em <strong>Simular chamada de corrida</strong> para testar o som, foto do passageiro, origem, destino, valor, Aceitar/Recusar, código de 4 dígitos e Finalizar.
               </p>
             </div>
           </div>

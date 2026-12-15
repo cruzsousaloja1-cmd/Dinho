@@ -131,7 +131,7 @@ export interface WithdrawalRequest {
   driverEmail?: string;
   driverPhone?: string;
   grossAmount: number; // Saldo acumulado (85%)
-  weeklyFeeDeducted: number; // R$ 0,00 (sem mensalidade)
+  weeklyFeeDeducted: number; // R$ 0,00 (sem taxa fixa)
   netAmount: number; // Valor líquido a sacar via PIX
   pixKey: string;
   status: 'pending' | 'paid';
@@ -193,7 +193,7 @@ export interface Ride {
   originalPrice?: number;
   creditUsed?: number;
   driverEarnings: number; // 85% do valor da corrida
-  platformFee: number;    // 15% comissão Race
+  platformFee: number;    // Taxa da plataforma
   paymentMethod: 'pix' | 'credit_card' | 'race_pay' | 'money' | 'dinheiro';
   paymentStatus: 'pending' | 'paid';
   asaasPaymentId?: string;

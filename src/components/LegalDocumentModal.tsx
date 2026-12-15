@@ -119,11 +119,6 @@ export const LegalDocumentModal: React.FC<LegalDocumentModalProps> = ({
               </div>
 
               <section className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
-                <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-                  Promoção de Lançamento: taxa 0% (100% para o condutor) até 17/12/2026. Após essa
-                  data, vigora a taxa padrão de 15% (85% para o condutor), com repasse toda
-                  sexta-feira via PIX.
-                </p>
                 <div className="space-y-2.5 text-sm text-slate-800 leading-relaxed">
                   {LEGAL_DOCUMENTS.contrato.clauses.map((clause, idx) => (
                     <p

@@ -1,8 +1,8 @@
 export const LAUNCH_PROMO_BANNER_TEXT =
-  '⚡ LANÇAMENTO RACE! Sem taxa até 17/12/2026! Quanto antes você se cadastrar e indicar, mais tempo sem taxa e mais bônus você ganha! Indique agora e ganhe R$50 por cada Motorista OU Motoboy que fizer 10 corridas até 17/12! Depois dessa data, volta para 15% de taxa.';
+  '⚡ RACE! Indique agora e ganhe R$50 por cada Motorista OU Motoboy que fizer 10 corridas e R$10 de crédito por passageiro indicado na 1ª corrida!';
 
 export const LAUNCH_PROMO_EARNINGS_BADGE_TEXT =
-  'PROMOÇÃO DE LANÇAMENTO - Você ganha 100% - 0% de taxa até 17/12/2026 - Pagamento toda sexta';
+  'Você ganha 100% nas corridas elegíveis - Pagamento toda sexta';
 
 export const STANDARD_EARNINGS_BADGE_TEXT =
   'Você ganha 85% - taxa 15% - Pagamento toda sexta';
@@ -10,28 +10,18 @@ export const STANDARD_EARNINGS_BADGE_TEXT =
 export const getDriverEarningsStatusText = (isPromoActive: boolean): string =>
   isPromoActive ? LAUNCH_PROMO_EARNINGS_BADGE_TEXT : STANDARD_EARNINGS_BADGE_TEXT;
 
-// Launch window: 17/11/2026 00:00:00 UTC through end of 17/12/2026 (covering UTC and BRT -03:00)
+// Launch window end timestamp
 export const PROMO_ZERO_FEE_START_MS = new Date('2026-11-17T00:00:00Z').getTime();
 export const PROMO_ZERO_FEE_END_MS = new Date('2026-12-18T02:59:59.999Z').getTime();
 
 export const getLaunchPromoDaysRemaining = (now: Date = new Date()): number => {
-  const endUtcDay = Date.UTC(2026, 11, 17); // 17/12/2026 (month 11 = Dezembro)
+  const endUtcDay = Date.UTC(2026, 11, 17); // Launch period end UTC day
   const todayUtcDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((endUtcDay - todayUtcDay) / (1000 * 60 * 60 * 24));
 };
 
-export const getLaunchPromoCountdownText = (now: Date = new Date()): string => {
-  const days = getLaunchPromoDaysRemaining(now);
-  if (days > 1) {
-    return `Faltam ${days} dias para acabar a promoção!`;
-  }
-  if (days === 1) {
-    return 'Falta 1 dia para acabar a promoção!';
-  }
-  if (days === 0) {
-    return 'Último dia! A promoção acaba hoje (17/12/2026)!';
-  }
-  return 'Promoção encerrada em 17/12/2026 (taxa padrão 15%).';
+export const getLaunchPromoCountdownText = (_now: Date = new Date()): string => {
+  return 'Indique e ganhe R$50 por condutor e R$10 por passageiro!';
 };
 
 export const STANDARD_COMMISSION_RATE = 0.15;
@@ -100,9 +90,9 @@ const parseDateMs = (isoOrDate?: string | null): number | null => {
 };
 
 /**
- * Taxa por data:
- * - Até 17/12/2026 (23:59:59 BRT): taxa = 0% (motorista / motoboy ganha 100%).
- * - Depois de 17/12/2026: taxa = 15% (motorista / motoboy ganha 85%).
+ * Taxa por período configurado:
+ * - Durante período promocional: taxa = 0%.
+ * - Período padrão: taxa = 15% (motorista / motoboy ganha 85%).
  */
 export const isDriverInLaunchZeroFeePromo = (
   _driverCreatedAt?: string | null,
@@ -152,14 +142,14 @@ export const normalizeReferralDigits = (raw?: string | null): string => {
   return digits;
 };
 
-export const PUBLIC_RACE_INSTALL_URL = 'https://cruzsousaloja1-cmd.github.io/Dinho/';
+export const PUBLIC_RACE_INSTALL_URL = 'https://www.raceindaiatuba.com.br';
 
 const URL_REFERRAL_STORAGE_KEY = 'race_url_referral_code';
 
 export const buildPersonalReferralLink = (code?: string | null): string => {
   const cleanCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
   if (!cleanCode) return PUBLIC_RACE_INSTALL_URL;
-  return `${PUBLIC_RACE_INSTALL_URL}?codigo=${encodeURIComponent(cleanCode)}`;
+  return `${PUBLIC_RACE_INSTALL_URL}/?codigo=${encodeURIComponent(cleanCode)}`;
 };
 
 export const buildReferralLink = (whatsappOrCode: string): string => {
@@ -320,15 +310,7 @@ export const buildPersonalInstallShareText = (
   const rawCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
   const cleanCode = !rawCode || rawCode === 'JOSE367' ? 'JOSE492' : rawCode;
 
-  return [
-    '🏁 Baixa nosso app RACE Mobilidade e Entregas e aproveita a promoção de lançamento! 🎉',
-    'Sem taxa até 17/12/2026!',
-    '💰 Ganhe R$10 na 1ª viagem do passageiro indicado.',
-    '💰 Ganhe R$50 quando seu Condutor indicado efetivar 10 corridas.',
-    `Baixa aqui: ${PUBLIC_RACE_INSTALL_URL}`,
-    `🔑 Código: ${cleanCode}`,
-    'Vem ser RACE! 🔴⚫',
-  ].join('\n');
+  return `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite meu código no cadastro!`;
 };
 
 export const buildReferralWhatsappShareText = (

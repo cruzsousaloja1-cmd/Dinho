@@ -19,7 +19,7 @@ export const LEGAL_DOCUMENTS: Record<
       '1. O motorista é AUTÔNOMO, sem vínculo empregatício com o RACE, sem horário fixo, sem subordinação.',
       '2. O motorista recebe 85% de cada corrida, o RACE fica com 15% de taxa de intermediação.',
       '3. Repasse toda sexta-feira para a conta do motorista.',
-      '4. SEM mensalidade, SEM taxa de R$200/semana, SEM taxa para trabalhar.',
+      '4. Sem taxa fixa semanal para trabalhar.',
       '5. O motorista é responsável por seu veículo, CNH válida, CRLV em dia, seguro obrigatório e manutenção.',
       '6. O motorista deve seguir as exigências da sua modalidade: Econômico (carro a partir de 2015), Confort (carro a partir de 2020 SUV/Sedã), Motoboy Passageiro (moto a partir de 2018, mínimo 150cc), Motoboy Entregas (moto a partir de 2015 com baú 90L).',
       '7. Se o passageiro não pagar em dinheiro, o RACE paga os 85% para o motorista na sexta e cobra a dívida do passageiro.',

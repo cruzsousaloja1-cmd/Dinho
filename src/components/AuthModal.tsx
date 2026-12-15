@@ -632,9 +632,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span className="text-xs font-black uppercase text-slate-900 font-mono flex items-center gap-1.5">
                   <Car className="w-4 h-4 text-amber-700" /> Dados do Veículo & Categoria
                 </span>
-                <span className="text-xs font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
-                  85% seu • 15% Race (Sem mensalidade)
-                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">

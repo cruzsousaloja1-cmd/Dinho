@@ -72,7 +72,7 @@ const CATEGORY_GUIDES: Record<VehicleCategory, CategoryGuideInfo> = {
     badge: 'R$ 2,50/km • 85% para Você',
     badgeColor: 'bg-zinc-800 text-zinc-200 border-zinc-700',
     pricePerKm: 'R$ 2,50',
-    earningsDescription: 'Você fica com 85% de cada corrida, Race fica com 15% - sem mensalidade, sem taxa para trabalhar.',
+    earningsDescription: 'Você recebe 85% de cada corrida diretamente via PIX toda sexta-feira.',
     activitiesList: [
       'Atendimento a chamados diários no Centro, bairros e condomínios de Indaiatuba.',
       'Transporte individual ou familiar de passageiros (trabalho, compras, compromissos).',
@@ -103,7 +103,7 @@ const CATEGORY_GUIDES: Record<VehicleCategory, CategoryGuideInfo> = {
     badge: 'R$ 3,50/km • Carro 2020+',
     badgeColor: 'bg-[#ff6a00]/20 text-[#ff6a00] border-[#ff6a00]/40',
     pricePerKm: 'R$ 3,50',
-    earningsDescription: 'Tarifa valorizada de R$ 3,50/km com 85% para você e 15% para a Race - sem mensalidade, sem taxa para trabalhar.',
+    earningsDescription: 'Tarifa valorizada de R$ 3,50/km com repasse de 85% via PIX toda sexta-feira.',
     activitiesList: [
       'Atendimento executivo em Indaiatuba, hotéis, condomínios e centro empresarial.',
       'Passageiros que prezam por conforto superior, ar-condicionado e pontualidade.',
@@ -133,7 +133,7 @@ const CATEGORY_GUIDES: Record<VehicleCategory, CategoryGuideInfo> = {
     badge: 'R$ 1,80/km • Velocidade no Trânsito',
     badgeColor: 'bg-cyan-100 text-cyan-900 border-cyan-300',
     pricePerKm: 'R$ 1,80',
-    earningsDescription: 'Você fica com 85% de cada corrida e a Race com 15% - sem mensalidade.',
+    earningsDescription: 'Você recebe 85% de cada corrida via PIX toda sexta-feira.',
     activitiesList: [
       'Transporte individual ágil de passageiros em Indaiatuba.',
       'Agilidade no trânsito nos horários de pico.',
@@ -161,7 +161,7 @@ const CATEGORY_GUIDES: Record<VehicleCategory, CategoryGuideInfo> = {
     badge: 'R$ 2,00/km • Encomendas Flash',
     badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
     pricePerKm: 'R$ 2,00',
-    earningsDescription: 'Você fica com 85% de cada entrega e a Race com 15% - sem mensalidade, sem taxa para trabalhar.',
+    earningsDescription: 'Você recebe 85% de cada entrega via PIX toda sexta-feira.',
     activitiesList: [
       'Coleta e entrega expressa ponto a ponto de pacotes, documentos e compras em Indaiatuba.',
       'Sem transporte de passageiros: foco total na entrega com baú fixo.',
@@ -905,7 +905,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   );
   const [savedDriverPixNotice, setSavedDriverPixNotice] = useState(false);
 
-  // Carteira e Saques (Saldo de 85% já descontada comissão de 15%)
+  // Carteira e Saques (Saldo líquido do motorista)
   const [walletPixKey, setWalletPixKey] = useState<string>(
     currentDriver.pixKey || currentDriver.cpf || ''
   );
@@ -1208,7 +1208,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   // Conta sempre liberada (sem bloqueio por mensalidade)
   const subStatus = { isActive: true, label: 'Conta Liberada • Saque toda sexta' };
 
-  // Economia vs Uber/99 (comissão média de ~28% vs 0% na Promoção Lançamento ou 15% Race)
+  // Economia comparativa semanal vs outros aplicativos
   const weeklyEarnings = currentDriver.earningsWeek || 0;
   const uberCut = Math.round(weeklyEarnings * 0.28);
   const raceFee = isPromoZeroFeeActive ? 0 : Math.round(weeklyEarnings * 0.15);
@@ -1701,8 +1701,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     }
     setAcceptedRideNotice(
       isCash
-        ? `Corrida em dinheiro aceita! Receber ${formatBRL(price)} em dinheiro no final da corrida (${split.driverSharePercent}% seu: ${formatBRL(driverEarns)} • Race ${split.commissionPercent}%: ${formatBRL(raceCommission)})`
-        : `Corrida aceita! Você receberá ${formatBRL(driverEarns)} (${split.driverSharePercent}%) • Comissão Race ${split.commissionPercent}%: ${formatBRL(raceCommission)}`
+        ? `Corrida em dinheiro aceita! Receber ${formatBRL(price)} em dinheiro no final da corrida (Ganho: ${formatBRL(driverEarns)})`
+        : `Corrida aceita! Você receberá ${formatBRL(driverEarns)}`
     );
     setIsDriverGpsOpen(true);
     try {
@@ -1900,7 +1900,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <span>{isPromoZeroFeeActive ? 'Taxa 0% / Ganhos 100%' : 'Comissão 15% / Ganhos 85%'}</span>
+          <span>Ganhos & Repasse</span>
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
         </button>
       </div>
@@ -2211,7 +2211,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
             <div className="text-left sm:text-right shrink-0">
               <span className="text-xs text-slate-500 font-mono block font-bold">
-                {isPromoZeroFeeActive ? 'Taxa 0% até 17/12/2026' : 'Taxa padrão 15%'}
+                Repasse toda sexta via PIX
               </span>
               <span className="text-sm font-black flex items-center gap-1 sm:justify-end text-emerald-700">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -2268,7 +2268,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               }`}
             >
               <CreditCard className="w-4 h-4 shrink-0" />
-              <span>{isPromoZeroFeeActive ? 'Taxa 0%' : 'Comissões'}</span>
+              <span>Repasses</span>
             </button>
             <button
               type="button"
@@ -2348,10 +2348,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                                 {formatBRL(incomingDriverEarns)}
                               </span>
                               <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-full inline-block">
-                                Total: {formatBRL(incomingPrice)} • {incomingSplit.driverSharePercent}% seu
-                              </span>
-                              <span className="text-[11px] font-mono text-slate-500 block">
-                                Comissão Race {incomingSplit.commissionPercent}%: {formatBRL(incomingSplit.platformFee)}
+                                Total: {formatBRL(incomingPrice)}
                               </span>
                             </div>
                           </div>
@@ -2600,7 +2597,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <div className="text-center py-8 text-slate-600 text-sm">
                     <p>Você está atualmente <strong className="text-rose-600">OFFLINE</strong>.</p>
                     <p className="mt-1 text-slate-500 font-medium">
-                      Clique em "Ficar Online" no topo para receber novas corridas ({isPromoZeroFeeActive ? '100% para você, taxa 0% até 17/12/2026' : '85% para você, taxa 15%'}).
+                      Clique em "Ficar Online" no topo para receber novas corridas.
                     </p>
                   </div>
                 )}
@@ -2614,7 +2611,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       Minhas Corridas Atendidas
                     </h4>
                     <p className="text-xs text-slate-500">
-                      Total registrado: {currentDriver.totalRides} corridas • {isPromoZeroFeeActive ? '100% repasse líquido (Taxa 0% até 17/12/2026)' : '85% repasse líquido (Taxa 15%)'}
+                      Total registrado: {currentDriver.totalRides} corridas • Repasse via PIX toda sexta-feira
                     </p>
                   </div>
                   <span className="text-xs bg-amber-100 text-amber-900 font-bold px-2.5 py-1 rounded-full border border-amber-300">
@@ -2627,7 +2624,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <Car className="w-10 h-10 text-slate-400 mx-auto mb-2" />
                     <p className="text-sm font-bold text-slate-700">Nenhuma corrida finalizada ainda</p>
                     <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                      Suas corridas atendidas aparecerão exclusivamente aqui, com pagamento toda sexta-feira via PIX ({isPromoZeroFeeActive ? '100% sem taxa até 17/12/2026' : '85% repasse líquido, taxa 15%'}).
+                      Suas corridas atendidas aparecerão exclusivamente aqui, com pagamento toda sexta-feira via PIX.
                     </p>
                   </div>
                 ) : (
@@ -2744,27 +2741,17 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     </div>
                   </div>
 
-                  {/* Divisão de Ganhos */}
+                  {/* Resumo de Ganhos */}
                   <div className="bg-zinc-900/90 border border-zinc-700/80 rounded-2xl p-4 space-y-2">
                     <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block">
-                      {isPromoZeroFeeActive
-                        ? 'Divisão de Ganhos: 100% para Motorista OU Motoboy • 0% Race (até 17/12/2026)'
-                        : 'Divisão de Ganhos: 85% para Você • taxa 15%'}
+                      Resumo de Ganhos • Pagamento toda sexta via PIX
                     </span>
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div className="p-3 bg-black/40 rounded-xl border border-zinc-800">
-                        <span className="text-[10px] text-zinc-400 uppercase font-bold block">
-                          Seu Ganho Líquido ({isPromoZeroFeeActive ? '100%' : '85%'})
+                    <div className="grid grid-cols-1 gap-3 pt-1">
+                      <div className="p-3 bg-black/40 rounded-xl border border-zinc-800 flex items-center justify-between">
+                        <span className="text-xs text-zinc-400 uppercase font-bold">
+                          Seu Ganho Líquido
                         </span>
-                        <span className="text-base sm:text-lg font-heading font-black text-emerald-400">{formatBRL(summary.gross)}</span>
-                      </div>
-                      <div className="p-3 bg-black/40 rounded-xl border border-zinc-800">
-                        <span className="text-[10px] text-zinc-400 uppercase font-bold block">
-                          Comissão Race ({isPromoZeroFeeActive ? '0%' : '15%'})
-                        </span>
-                        <span className="text-base sm:text-lg font-heading font-black text-amber-400">
-                          {formatBRL(computedRaceFee)}
-                        </span>
+                        <span className="text-lg sm:text-xl font-heading font-black text-emerald-400">{formatBRL(summary.gross)}</span>
                       </div>
                     </div>
                   </div>
@@ -2954,7 +2941,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
                   <div className="bg-black/40 border border-yellow-400/60 rounded-xl p-3 text-center">
                     <p className="text-xs sm:text-sm font-black text-yellow-300 tracking-wide">
-                      SEM LIMITE DE INDICAÇÃO ATÉ 17/12/2026 - Quanto mais você indicar, mais você ganha!
+                      SEM LIMITE DE INDICAÇÃO - Quanto mais você indicar, mais você ganha!
                     </p>
                   </div>
                 </div>
@@ -3049,32 +3036,26 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </div>
                   <span className="px-3 py-1 rounded-full text-xs font-heading font-black flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-300">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>{isPromoZeroFeeActive ? '0% DE TAXA ATÉ 17/12/2026' : 'TAXA 15% • GANHA 85%'}</span>
+                    <span>REPASSE VIA PIX TODA SEXTA</span>
                   </span>
                 </div>
 
                 {isPromoZeroFeeActive && (
                   <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2.5">
                     <Sparkles className="w-5 h-5 shrink-0" />
-                    <span>{LAUNCH_PROMO_EARNINGS_BADGE_TEXT}. Após 17/12/2026: Você ganha 85% - taxa 15% - Pagamento toda sexta.</span>
+                    <span>{LAUNCH_PROMO_EARNINGS_BADGE_TEXT}</span>
                   </div>
                 )}
 
                 <div className="bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-3">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-600 font-medium">Taxa para trabalhar / mensalidade:</span>
-                    <span className="font-bold text-emerald-700">R$ 0,00 (Sem mensalidade)</span>
+                    <span className="text-slate-600 font-medium">Taxa fixa semanal:</span>
+                    <span className="font-bold text-emerald-700">R$ 0,00</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-slate-600 font-medium">Repasse líquido atual por corrida:</span>
                     <span className="font-black text-emerald-700">
-                      {isPromoZeroFeeActive ? '100% do valor integral para Motorista OU Motoboy (0% taxa até 17/12/2026)' : '85% do valor integral'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-600 font-medium">Taxa do aplicativo atual:</span>
-                    <span className="font-bold text-amber-700">
-                      {isPromoZeroFeeActive ? '0% até 17/12/2026 (depois 15%)' : '15% de intermediação'}
+                      {isPromoZeroFeeActive ? 'Valor integral para o condutor' : '85% do valor integral'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
@@ -3779,7 +3760,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   Selecione a Categoria de Atividade para Cadastro:
                 </span>
                 <span className="text-[11px] font-mono font-bold text-[#ff6a00] bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                  {isPromoZeroFeeActive ? '100% seu • 0% taxa até 17/12' : '85% seu • taxa 15%'}
+                  Repasse via PIX toda sexta
                 </span>
               </div>
 
@@ -3887,7 +3868,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <div className="text-left">
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">Repasse</span>
                     <span className="text-xs font-heading font-black text-emerald-700">
-                      {isPromoZeroFeeActive ? '100% para Você (até 17/12)' : '85% para Você'}
+                      {isPromoZeroFeeActive ? 'Integral para Você' : '85% para Você'}
                     </span>
                   </div>
                 </div>
@@ -3898,11 +3879,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-1">
                   <div className="flex items-center gap-2 text-emerald-700 font-heading font-black text-xs uppercase">
                     <DollarSign className="w-4 h-4" />
-                    <span>{isPromoZeroFeeActive ? 'Você Fica com 100%' : 'Você Fica com 85%'}</span>
+                    <span>{isPromoZeroFeeActive ? 'Ganhos para Você' : 'Você Fica com 85%'}</span>
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
                     {isPromoZeroFeeActive
-                      ? 'PROMOÇÃO DE LANÇAMENTO - Você ganha 100% - 0% de taxa até 17/12/2026 - Pagamento toda sexta'
+                      ? 'Você ganha o valor integral das corridas elegíveis com pagamento toda sexta-feira via PIX.'
                       : selectedGuide.earningsDescription}
                   </p>
                 </div>
@@ -4053,7 +4034,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     }}
                     className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-black text-sm sm:text-base px-7 py-3.5 rounded-2xl transition-all cursor-pointer shadow-md border border-amber-400 flex items-center justify-center gap-2 active:scale-95"
                   >
-                    <span>{isPromoZeroFeeActive ? 'VER DETALHES TAXA 0% / GANHOS 100%' : 'VER DETALHES DE COMISSÃO 85%/15%'}</span>
+                    <span>VER DETALHES DE GANHOS E REPASSE</span>
                     <ArrowRight className="w-5 h-5" />
                   </button>
                   <button
@@ -4689,7 +4670,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <span>Sua Chave PIX Cadastrada para Recebimento de Saques</span>
                 </label>
                 <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  {isPromoZeroFeeActive ? 'Repasse 100% (0% taxa)' : 'Repasse Direto 85%'}
+                  {isPromoZeroFeeActive ? 'Repasse Integral' : 'Repasse Direto 85%'}
                 </span>
               </div>
               <p className="text-xs text-slate-600 font-medium">
@@ -4829,8 +4810,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               isCash
                 ? didPassengerNotPay
                   ? `Passageiro NÃO pagou (${formatBRL(totalRideVal)}). Dívida bloqueou o passageiro no app e a Race paga seus ${split.driverSharePercent}% (${formatBRL(driverEarns)}) na sexta-feira mesmo assim!`
-                  : `Corrida finalizada! Recebido ${formatBRL(totalRideVal)} em dinheiro do passageiro (Comissão Race ${split.commissionPercent}%: ${formatBRL(raceCommission)}).`
-                : `Corrida finalizada! Você recebeu ${formatBRL(driverEarns)} (${split.driverSharePercent}% líquido).`
+                  : `Corrida finalizada! Recebido ${formatBRL(totalRideVal)} em dinheiro do passageiro.`
+                : `Corrida finalizada! Você recebeu ${formatBRL(driverEarns)}.`
             );
             setAcceptedDriverRide(null);
             setIsDriverGpsOpen(false);

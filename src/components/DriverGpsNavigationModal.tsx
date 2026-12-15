@@ -1319,13 +1319,10 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
               <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-2.5">
                 <span className="text-[10px] font-mono font-bold text-emerald-800 uppercase block">
-                  Você Recebe (85%)
+                  Você Recebe
                 </span>
                 <span className="font-heading font-black text-base text-emerald-700">
                   {formatBRL(driverNetValue)}
-                </span>
-                <span className="text-[10px] font-mono text-emerald-900/75 block">
-                  Comissão Race 15%: {formatBRL(raceCommissionValue)}
                 </span>
               </div>
 

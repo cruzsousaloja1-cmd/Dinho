@@ -13,11 +13,13 @@ import {
 interface PersonalReferralShareBoxProps {
   code: string;
   role: PersonalShareRole;
+  codeLabel?: string;
 }
 
 export const PersonalReferralShareBox: React.FC<PersonalReferralShareBoxProps> = ({
   code,
   role,
+  codeLabel = 'Seu código:',
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [showLogoDownloadHint, setShowLogoDownloadHint] = useState(false);
@@ -89,7 +91,7 @@ export const PersonalReferralShareBox: React.FC<PersonalReferralShareBoxProps> =
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-black/70 border border-white/15 rounded-xl px-3.5 py-2.5">
           <span className="text-xs sm:text-sm font-bold text-amber-200">
-            Seu código:
+            {codeLabel}
           </span>
           <span className="font-mono font-black text-lg sm:text-xl tracking-wider text-white select-all">
             {cleanCode}
