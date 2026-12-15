@@ -727,7 +727,7 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
   return (
     <div className="h-dvh w-full overflow-y-auto overscroll-contain bg-[#000000] text-white px-4 sm:px-6 py-10 selection:bg-[#ff6a00] selection:text-white">
       <div className="min-h-full flex flex-col justify-center items-center">
-      <div className="w-full max-w-sm sm:max-w-md space-y-7 animate-fade-in">
+      <div className="w-full max-w-sm sm:max-w-md space-y-4 animate-fade-in">
         {/* Topo Oficial RACE */}
         <div className="text-center space-y-2 flex flex-col items-center">
           <img
