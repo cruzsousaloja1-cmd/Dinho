@@ -153,14 +153,13 @@ export const normalizeReferralDigits = (raw?: string | null): string => {
 };
 
 export const PUBLIC_RACE_INSTALL_URL = 'https://cruzsousaloja1-cmd.github.io/Dinho/';
-export const PUBLIC_RACE_APK_URL = 'https://cruzsousaloja1-cmd.github.io/Dinho/app-release.apk';
 
 const URL_REFERRAL_STORAGE_KEY = 'race_url_referral_code';
 
 export const buildPersonalReferralLink = (code?: string | null): string => {
   const cleanCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
-  if (!cleanCode) return PUBLIC_RACE_APK_URL;
-  return `${PUBLIC_RACE_APK_URL}?codigo=${encodeURIComponent(cleanCode)}`;
+  if (!cleanCode) return PUBLIC_RACE_INSTALL_URL;
+  return `${PUBLIC_RACE_INSTALL_URL}?codigo=${encodeURIComponent(cleanCode)}`;
 };
 
 export const buildReferralLink = (whatsappOrCode: string): string => {
@@ -168,7 +167,7 @@ export const buildReferralLink = (whatsappOrCode: string): string => {
   if (raw) {
     return buildPersonalReferralLink(raw);
   }
-  return PUBLIC_RACE_APK_URL;
+  return PUBLIC_RACE_INSTALL_URL;
 };
 
 const readReferralCodeFromLocation = (): string => {
@@ -326,7 +325,7 @@ export const buildPersonalInstallShareText = (
     'Sem taxa até 17/12/2026!',
     '💰 Ganhe R$10 na 1ª viagem do passageiro indicado.',
     '💰 Ganhe R$50 quando seu Condutor indicado efetivar 10 corridas.',
-    `Baixa aqui: ${PUBLIC_RACE_APK_URL}`,
+    `Baixa aqui: ${PUBLIC_RACE_INSTALL_URL}`,
     `🔑 Código: ${cleanCode}`,
     'Vem ser RACE! 🔴⚫',
   ].join('\n');

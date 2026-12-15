@@ -81,11 +81,11 @@ export const PersonalReferralShareBox: React.FC<PersonalReferralShareBoxProps> =
           className="w-28 h-28 sm:w-32 sm:h-32 rounded-full object-contain bg-black shadow-xl"
         />
         <span className="text-[11px] font-black uppercase tracking-widest text-red-400">
-          Compartilhar RACE • App Oficial (APK)
+          Compartilhar RACE • App Oficial
         </span>
       </div>
 
-      {/* Seu código + Seu link (APK direto) */}
+      {/* Seu código + Seu link */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-black/70 border border-white/15 rounded-xl px-3.5 py-2.5">
           <span className="text-xs sm:text-sm font-bold text-amber-200">
