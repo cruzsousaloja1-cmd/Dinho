@@ -39,10 +39,10 @@ export const PersonalReferralShareBox: React.FC<PersonalReferralShareBoxProps> =
   const handleCopyLink = async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(personalLink);
+        await navigator.clipboard.writeText(shareMessage);
       } else {
         const ta = document.createElement('textarea');
-        ta.value = personalLink;
+        ta.value = shareMessage;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);

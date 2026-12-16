@@ -35,7 +35,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         <PersonalReferralShareBox
           code={cleanCode}
           role="passenger"
-          codeLabel="Meu código:"
         />
       </div>
     </div>

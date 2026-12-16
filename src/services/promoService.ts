@@ -310,7 +310,13 @@ export const buildPersonalInstallShareText = (
   const rawCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
   const cleanCode = !rawCode || rawCode === 'JOSE367' ? 'JOSE492' : rawCode;
 
-  return `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite meu código no cadastro!`;
+  return [
+    `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite meu código no cadastro!`,
+    '',
+    'BENEFÍCIOS:',
+    'Passageiro: indique um passageiro e ganhe R$10 de crédito quando ele fizer a 1ª corrida!',
+    'Motorista / Motoboy: indique um motorista ou motoboy e ganhe R$50 quando ele fizer 10 corridas!',
+  ].join('\n');
 };
 
 export const buildReferralWhatsappShareText = (

@@ -21,7 +21,7 @@ import {
 
 export const SUPABASE_URL = 'https://catljaosibqsqexzkrrv.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_FLS7sl0xEJ2StmxWfsJQ3Q_y_GiYKoM';
-export const PRODUCTION_REDIRECT_URL = 'https://cruzsousaloja1-cmd.github.io/Dinho/';
+export const PRODUCTION_REDIRECT_URL = 'https://www.raceindaiatuba.com.br';
 
 // Cliente oficial Supabase
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
