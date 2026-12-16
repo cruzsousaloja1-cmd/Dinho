@@ -364,6 +364,19 @@ export async function saveUserAccount(
         .trim()
         .toLowerCase();
 
+  const isMotoRoleOrCat =
+    account.role === 'motoboy' ||
+    normalizedTipo.includes('moto') ||
+    account.driverData?.category === 'moto_passageiro' ||
+    account.driverData?.category === 'moto_entrega';
+  const dbTipo = isAdminAccount
+    ? 'ADM'
+    : account.role === 'passenger' && !normalizedTipo.includes('moto') && !normalizedTipo.includes('driver') && !normalizedTipo.includes('motorista')
+    ? 'passenger'
+    : isMotoRoleOrCat
+    ? 'motoboy'
+    : 'driver';
+
   const currentUserPayload: AppUser = {
     id: account.id,
     name: account.name,
@@ -372,7 +385,7 @@ export async function saveUserAccount(
     whatsapp: account.whatsapp || account.phone,
     login: account.login || cleanEmail,
     role: isAdminAccount ? 'admin' : account.role,
-    tipo: normalizedTipo as UserTipo,
+    tipo: dbTipo as UserTipo,
     isAdmin: isAdminAccount || undefined,
     placa: isAdminAccount ? '' : (account.placa || account.driverData?.vehiclePlate || ''),
     avatar: account.avatar,
@@ -395,13 +408,15 @@ export async function saveUserAccount(
       whatsapp: account.whatsapp || account.phone,
       login: account.login || cleanEmail,
       senha: account.password,
-      tipo: normalizedTipo,
+      tipo: dbTipo,
       categoria: isAdminAccount
         ? ''
         : account.role === 'passenger'
         ? undefined
-        : isConfiguredDriver && account.driverData?.category
-        ? getWorkCategoryFullTitle(account.driverData.category)
+        : account.driverData?.category
+        ? account.driverData.category
+        : isConfiguredDriver
+        ? (isMotoRoleOrCat ? 'moto_passageiro' : 'economica')
         : undefined,
       placa: isAdminAccount ? '' : account.role === 'passenger' ? undefined : (account.placa || account.driverData?.vehiclePlate || undefined),
       modelo: isAdminAccount ? '' : account.role === 'passenger' ? undefined : (account.driverData?.vehicleModel || undefined),

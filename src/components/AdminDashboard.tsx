@@ -70,6 +70,7 @@ import {
   uploadProfilePhotoSupabase,
   extractPhotoFromRow,
   withPhotoCacheBuster,
+  normalizeRideCategory,
   getAllReferralsAdminSupabase,
   getDriverReferralsAndBonusesSupabase,
   ensureUserReferralCodeSupabase,
@@ -774,11 +775,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         (u.id && String(d.id) === String(u.id))
     );
 
-    const resolvedCategory =
+    const rawCat =
       appRec?.category ||
       matchedDriver?.category ||
       u.raw?.categoria ||
       (u.isMotoboy ? 'moto_passageiro' : 'economica');
+    const resolvedCategory = normalizeRideCategory(String(rawCat));
     const resolvedModel = appRec?.vehicleModel || matchedDriver?.vehicleModel || u.model || '';
     const resolvedColor = appRec?.vehicleColor || matchedDriver?.vehicleColor || u.raw?.cor || u.raw?.cor_veiculo || '';
     const resolvedPlate = appRec?.vehiclePlate || matchedDriver?.vehiclePlate || u.plate || '';
@@ -787,7 +789,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const resolvedCnh = appRec?.cnh || matchedDriver?.cnh || u.unmaskedCnh || u.cnh || '';
     const resolvedPix = appRec?.pixKey || matchedDriver?.pixKey || u.raw?.chave_pix || u.raw?.pix || '';
 
-    setEditUserCategory(String(resolvedCategory || 'economica'));
+    setEditUserCategory(resolvedCategory);
     setEditUserModel(resolvedModel);
     setEditUserColor(resolvedColor);
     setEditUserPlate(resolvedPlate);
@@ -931,19 +933,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         isPrimaryAdmEmail(cleanEmail) ||
         isPrimaryAdmEmail(editingAdminUser.email);
 
+      const normalizedCat = normalizeRideCategory(editUserCategory || 'economica');
+      const editIsMoto =
+        normalizedCat === 'moto_passageiro' || normalizedCat === 'moto_entrega';
+      const resolvedConductorTipo = editIsMoto ? 'motoboy' : 'driver';
+
       const res = await saveUsuarioSupabase({
-        id: editingAdminUser.id,
+        id: editingAdminUser.isPendingAppOnly ? undefined : editingAdminUser.id,
         previousEmail: editingAdminUser.email,
         nome: cleanName,
         email: cleanEmail,
         celular: normalizedPhone,
         whatsapp: normalizedPhone,
         login: editingAdminUser.login,
-        tipo: isTargetAdminAccount ? 'ADM' : editingAdminUser.raw?.tipo,
+        tipo: isTargetAdminAccount
+          ? 'ADM'
+          : isConductor
+          ? resolvedConductorTipo
+          : editingAdminUser.raw?.tipo,
         categoria: isTargetAdminAccount
           ? ''
           : isConductor
-          ? editUserCategory || editingAdminUser.raw?.categoria
+          ? normalizedCat
           : editingAdminUser.raw?.categoria,
         modelo: isTargetAdminAccount ? '' : isConductor && cleanModel ? cleanModel : undefined,
         cor: isTargetAdminAccount ? undefined : isConductor && cleanColor ? cleanColor : undefined,
@@ -963,11 +974,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           : isConductor && validatedCnh && !validatedCnh.includes('*')
           ? validatedCnh
           : undefined,
+        chave_pix: isTargetAdminAccount
+          ? undefined
+          : isConductor && cleanPix
+          ? cleanPix
+          : undefined,
         foto: photoToSave || undefined,
+        foto_perfil: photoToSave || undefined,
         avatar: photoToSave || undefined,
       });
 
-      if (!res.success) {
+      if (!res.success && !editingAdminUser.isPendingAppOnly) {
         setEditUserError(
           storageErrorDetail
             ? `Storage: ${storageErrorDetail} | Banco: ${res.error || 'Erro ao salvar no Supabase.'}`
@@ -987,11 +1004,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           name: cleanName,
           phone: normalizedPhone,
           whatsapp: normalizedPhone,
-          category: (editUserCategory as any) || existingApp?.category || 'economica',
+          category: normalizedCat,
           vehicleModel: cleanModel || existingApp?.vehicleModel || editingAdminUser.model || '',
           vehicleColor: cleanColor || existingApp?.vehicleColor || '',
           vehiclePlate: validatedPlate || existingApp?.vehiclePlate || editingAdminUser.plate || '',
-          vehicleYear: (!Number.isNaN(parsedYear) && parsedYear > 1990 ? parsedYear : undefined) || existingApp?.vehicleYear || Number(editingAdminUser.year) || 2023,
+          vehicleYear: (!Number.isNaN(parsedYear) && parsedYear > 1990 ? parsedYear : undefined) || existingApp?.vehicleYear || Number(editingAdminUser.year) || 0,
           cnh: (validatedCnh && !validatedCnh.includes('*') ? validatedCnh : undefined) || existingApp?.cnh || '',
           cpf: (validatedCpf && !validatedCpf.includes('*') ? validatedCpf : undefined) || existingApp?.cpf || '',
           pixKey: cleanPix || existingApp?.pixKey || '',
@@ -1012,7 +1029,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       setSupabaseUsers((prev) =>
         prev.map((row) =>
-          String(row.id) === String(editingAdminUser.id)
+          String(row.id) === String(editingAdminUser.id) ||
+          (cleanEmail &&
+            String(row.email || row['e-mail'] || '')
+              .trim()
+              .toLowerCase() === cleanEmail)
             ? {
                 ...row,
                 nome: cleanName,
@@ -1020,12 +1041,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 'e-mail': cleanEmail,
                 celular: normalizedPhone,
                 whatsapp: normalizedPhone,
-                categoria: isConductor && editUserCategory ? editUserCategory : row.categoria,
+                tipo: isTargetAdminAccount ? 'ADM' : isConductor ? resolvedConductorTipo : row.tipo,
+                categoria: isConductor ? normalizedCat : row.categoria,
                 modelo: isConductor && cleanModel ? cleanModel : row.modelo,
                 cor: isConductor && cleanColor ? cleanColor : row.cor,
                 placa: isConductor && validatedPlate ? validatedPlate : row.placa,
                 ano: isConductor && !Number.isNaN(parsedYear) && parsedYear > 1990 ? parsedYear : row.ano,
+                cpf: isConductor && validatedCpf && !validatedCpf.includes('*') ? validatedCpf : row.cpf,
+                cnh: isConductor && validatedCnh && !validatedCnh.includes('*') ? validatedCnh : row.cnh,
+                chave_pix: isConductor && cleanPix ? cleanPix : row.chave_pix,
                 foto: returnedPhoto || row.foto,
+                foto_perfil: returnedPhoto || row.foto_perfil,
                 avatar: returnedPhoto || row.avatar,
               }
             : row
@@ -1618,14 +1644,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const existing = byEmail.get(key);
       const safeRawCnh = u.unmaskedCnh && !u.unmaskedCnh.includes('*') ? u.unmaskedCnh : '';
       const safeRawCpf = u.unmaskedCpf && !u.unmaskedCpf.includes('*') ? u.unmaskedCpf : '';
+      const resolvedOverviewCat = normalizeRideCategory(
+        existing?.category ||
+          u.raw?.categoria ||
+          (u.isMotoboy ? 'moto_passageiro' : u.categoryKey)
+      );
       byEmail.set(key, {
         ...(existing || {}),
         id: existing?.id || u.id,
         email: key,
         name: existing?.name || u.name,
-        phone: existing?.phone || u.phone,
-        whatsapp: existing?.whatsapp || u.phone,
-        category: existing?.category || u.categoryKey,
+        phone: existing?.phone || (u.phone !== 'Não informado' ? u.phone : ''),
+        whatsapp: existing?.whatsapp || (u.phone !== 'Não informado' ? u.phone : ''),
+        category: resolvedOverviewCat,
         vehicleModel: existing?.vehicleModel || u.model || '',
         vehicleColor: existing?.vehicleColor || u.raw?.cor || u.raw?.cor_veiculo || '',
         vehiclePlate: (existing?.vehiclePlate || u.plate || '').toUpperCase(),
@@ -1727,13 +1758,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const handleApprovePendingDriver = async (app: DriverApplicationRecord) => {
-    const hasAll5Photos = Boolean(
-      app.avatar && app.cnhFrontPhoto && app.cnhBackPhoto && app.crlvPhoto && app.vehiclePhoto
-    );
-    if (!hasAll5Photos) {
-      showToast('⚠️ Não é possível ativar: aguarde todas as 5 fotos obrigatórias estarem enviadas.');
-      return;
-    }
     setProcessingApprovalEmail(app.email);
     try {
       const matchedDriver = drivers.find(
@@ -3164,11 +3188,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="text-xs font-heading font-black text-slate-700 uppercase tracking-wider block">
                           5 Fotos Obrigatórias (Toque em qualquer foto para ampliar):
                         </span>
-                        {!hasAll5Photos && (
-                          <span className="text-[11px] font-heading font-black text-rose-700 bg-rose-50 border border-rose-300 px-2.5 py-0.5 rounded-full">
-                            Ativar bloqueado até todas as 5 fotos estarem OK
-                          </span>
-                        )}
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                         {docItems.map((doc) => (
@@ -3249,8 +3268,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </div>
 
-                    {/* Botões ❌ Reprovar, ✅ Ativar e Excluir */}
+                    {/* Botões Editar / Completar, Excluir, ❌ Reprovar e ✅ Aprovar */}
                     <div className="flex items-center justify-end gap-2.5 flex-wrap pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          const matchedParsed = parsedUsers.find(
+                            (pu) =>
+                              (pu.email && pu.email.toLowerCase() === normalizedAppEmail) ||
+                              (app.id && String(pu.id) === String(app.id))
+                          );
+                          if (matchedParsed) {
+                            handleOpenAdminEditUser(matchedParsed);
+                            return;
+                          }
+                          handleOpenAdminEditUser({
+                            isPendingAppOnly: true,
+                            isPassenger: false,
+                            isAdminRow: false,
+                            isMotoboy: isMotoApp,
+                            id: app.id || normalizedAppEmail,
+                            name: app.name || 'Condutor RACE',
+                            email: app.email,
+                            phone: app.whatsapp || app.phone || '',
+                            login: app.email,
+                            model: app.vehicleModel || '',
+                            plate: app.vehiclePlate || '',
+                            year: app.vehicleYear || '',
+                            cpf: app.cpf || '',
+                            cnh: app.cnh || '',
+                            unmaskedCpf: app.cpf || '',
+                            unmaskedCnh: app.cnh || '',
+                            avatar: app.avatar || '',
+                            raw: {
+                              tipo: isMotoApp ? 'motoboy' : 'driver',
+                              categoria: app.category || (isMotoApp ? 'moto_passageiro' : 'economica'),
+                              cor: app.vehicleColor || '',
+                              chave_pix: app.pixKey || '',
+                              foto_perfil: app.avatar || '',
+                            },
+                          });
+                        }}
+                        className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-heading font-black text-xs sm:text-sm shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-50"
+                        title="Preencher ou corrigir modelo, cor, placa, CPF, CNH e outros dados"
+                      >
+                        <Pencil className="w-4 h-4" />
+                        <span>Editar / Completar</span>
+                      </button>
+
                       <button
                         type="button"
                         disabled={isBusy || isDeletingUser}
@@ -3273,18 +3339,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                       <button
                         type="button"
-                        disabled={isBusy || !hasAll5Photos}
+                        disabled={isBusy}
                         onClick={() => handleApprovePendingDriver(app)}
                         title={
                           hasAll5Photos
                             ? 'Aprovar motorista'
-                            : 'Bloqueado: aguarde todas as 5 fotos obrigatórias estarem enviadas'
+                            : 'Aprovar motorista mesmo se o sistema marcou pendência'
                         }
-                        className={`flex-1 sm:flex-none px-6 py-3 rounded-xl font-heading font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 ${
-                          hasAll5Photos
-                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md cursor-pointer active:scale-95'
-                            : 'bg-slate-300 text-slate-500 border border-slate-300 cursor-not-allowed shadow-none'
-                        }`}
+                        className="flex-1 sm:flex-none px-6 py-3 rounded-xl font-heading font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-md cursor-pointer active:scale-95 disabled:opacity-50"
                       >
                         {isBusy ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -6376,31 +6438,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     !liveUser.isPassenger &&
                     !liveUser.isAdminRow &&
                     detailUserMeta.approvalStatus !== 'aprovado';
-                  const detailHasAll5Photos = Boolean(
-                    (liveUser.avatar ||
-                      driverApplicationsMap[String(liveUser.email || '').trim().toLowerCase()]?.avatar) &&
-                      detailUserMeta.cnhFrontPhoto &&
-                      detailUserMeta.cnhBackPhoto &&
-                      detailUserMeta.crlvPhoto &&
-                      detailUserMeta.vehiclePhoto
-                  );
-                  const activateBlocked = isPendingConductorDetail && !detailHasAll5Photos;
                   return (
                     <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={activateBlocked}
                         onClick={() => handleLiberar7Dias(liveUser.raw)}
-                        title={
-                          activateBlocked
-                            ? 'Bloqueado: aguarde todas as 5 fotos obrigatórias estarem enviadas'
-                            : 'Ativar e aprovar condutor'
-                        }
-                        className={`flex-1 min-w-[100px] py-2.5 px-3 rounded-xl font-heading font-black text-xs flex items-center justify-center gap-1.5 ${
-                          activateBlocked
-                            ? 'bg-slate-300 text-slate-500 border border-slate-300 cursor-not-allowed shadow-none'
-                            : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95'
-                        }`}
+                        title="Ativar e aprovar condutor"
+                        className="flex-1 min-w-[100px] py-2.5 px-3 rounded-xl font-heading font-black text-xs flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         <span>{isPendingConductorDetail ? 'Aprovar' : 'Ativar'}</span>

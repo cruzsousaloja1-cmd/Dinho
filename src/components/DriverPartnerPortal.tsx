@@ -1367,18 +1367,70 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     const cleanEmail = regEmail.replace(/\s+/g, '').trim().toLowerCase();
     const cleanWhatsApp = regPhone.replace(/\D/g, '');
 
-    if (!regName || !cleanWhatsApp || !regCpf || !regModel || !regPlate || !regColor.trim() || !regCnh.trim() || !cleanEmail || !regPassword) {
-      setRegError('Por favor, preencha todos os campos obrigatórios (*), incluindo CNH, Placa, Modelo e Cor do veículo.');
+    if (!regName) {
+      setRegError('Faltando: Nome completo. Preencha seu nome para continuar.');
+      return;
+    }
+    if (!cleanWhatsApp) {
+      setRegError('Faltando: WhatsApp. Preencha seu WhatsApp para continuar.');
+      return;
+    }
+    if (!cleanEmail) {
+      setRegError('Faltando: E-mail. Preencha seu e-mail para continuar.');
+      return;
+    }
+    if (!regPassword) {
+      setRegError('Faltando: Senha. Informe uma senha de no mínimo 6 dígitos.');
+      return;
+    }
+    if (!regCpf.trim()) {
+      setRegError('Faltando: CPF. Preencha seu CPF para continuar.');
+      return;
+    }
+    if (!regCnh.trim()) {
+      setRegError('Faltando: Número da CNH. Preencha o número da sua CNH para continuar.');
+      return;
+    }
+    if (!regModel.trim()) {
+      setRegError('Faltando: Modelo do veículo. Preencha o modelo para continuar.');
+      return;
+    }
+    if (!regColor.trim()) {
+      setRegError('Faltando: Cor do veículo. Preencha a cor para continuar.');
+      return;
+    }
+    if (!regPlate.trim()) {
+      setRegError('Faltando: Placa do veículo. Preencha a placa para continuar.');
+      return;
+    }
+    if (!regYear.trim() || Number.isNaN(parseInt(regYear, 10)) || regYear.trim().length !== 4) {
+      setRegError('Faltando: Ano do veículo. Informe o ano com 4 dígitos para continuar.');
       return;
     }
 
     if (!regAvatar) {
-      setRegError('Envie uma foto de perfil obrigatória para segurança nas corridas.');
+      setRegError('Faltando: Foto de perfil. Envie sua foto de perfil obrigatória para continuar.');
       return;
     }
 
-    if (!regCnhFrontPhoto || !regCnhBackPhoto || !regCrlvPhoto || !regVehiclePhoto) {
-      setRegError('Envie as fotos obrigatórias da CNH (frente e verso), do CRLV e do veículo/moto para aprovação do ADM.');
+    if (!regCnhFrontPhoto) {
+      setRegError('Faltando: Foto da CNH Frente. Envie a foto da frente da CNH para continuar.');
+      return;
+    }
+    if (!regCnhBackPhoto) {
+      setRegError('Faltando: Foto da CNH Verso. Envie a foto do verso da CNH para continuar.');
+      return;
+    }
+    if (!regCrlvPhoto) {
+      setRegError('Faltando: Foto do CRLV. Envie a foto do CRLV para continuar.');
+      return;
+    }
+    if (!regVehiclePhoto) {
+      setRegError(
+        regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+          ? 'Faltando: Foto da moto. Envie a foto da moto para continuar.'
+          : 'Faltando: Foto do carro. Envie a foto do carro para continuar.'
+      );
       return;
     }
 
@@ -1420,7 +1472,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       return;
     }
 
-    const yearNum = parseInt(regYear, 10) || 2023;
+    const yearNum = parseInt(regYear, 10);
     if (regCategory === 'economica' && yearNum < 2015) {
       setRegError('Seu veículo não atende aos requisitos de Motorista Econômico (mínimo 2015). Escolha outra modalidade ou cadastre outro veículo.');
       return;
@@ -1504,14 +1556,14 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         phone: cleanWhatsApp,
         email: cleanEmail,
         cpf: validatedCpf,
-        cnh: validatedCnh ? `${validatedCnh} (EAR Ativo)` : '',
+        cnh: validatedCnh,
         category: finalCategory,
         categoryConfigured: true,
         requirementsConfirmed: true,
         requirementsConfirmedAt: confirmedNow,
         documentosAceitos: true,
         dataAceite: confirmedNow,
-        vehicleModel: regModel,
+        vehicleModel: regModel.trim(),
         vehiclePlate: validatedPlate,
         vehicleColor: regColor.trim(),
         vehicleYear: yearNum,
@@ -1531,7 +1583,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         weeklyFeeExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
         weeklyPlanExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
         weeklyPlanPrice: WEEKLY_FEE,
-        pixKey: regPixKey.trim() || regCpf,
+        pixKey: regPixKey.trim() || validatedCpf,
         trunkType: finalCategory === 'moto_entrega' ? regTrunkType : undefined,
         earningsToday: 0,
         earningsWeek: 0,
@@ -1543,12 +1595,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         comfortEligibilityReason: reason,
       };
 
-      // Determinar perfil e tipo para isolamento no sistema
-      const userRole: UserRole = (finalCategory === 'moto_passageiro' || finalCategory === 'moto_entrega') ? 'motoboy' : 'driver';
-      const userTipo: UserTipo = 
-        finalCategory === 'economica' ? 'motorista_economico' :
-        finalCategory === 'confort' ? 'motorista_confort' :
-        finalCategory === 'moto_passageiro' ? 'motoboy_passageiro' : 'motoboy_entregas';
+      // Determinar perfil e tipo para isolamento no sistema (motoboy / driver + categoria em minúsculo)
+      const userRole: UserRole = isMotoReg ? 'motoboy' : 'driver';
+      const userTipo: UserTipo = isMotoReg ? 'motoboy' : 'driver';
 
       // Salvar no Supabase Auth + usuarios juntos (rollback automático se um falhar), SEM auto-login
       const saveRes = await saveUserAccount({

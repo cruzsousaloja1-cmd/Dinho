@@ -324,7 +324,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   const [plate, setPlate] = useState(currentUser.driverData?.vehiclePlate || '');
   const [model, setModel] = useState(currentUser.driverData?.vehicleModel || '');
   const [year, setYear] = useState(
-    currentUser.driverData?.vehicleYear ? String(currentUser.driverData.vehicleYear) : ''
+    hasExistingVehicleSetup && currentUser.driverData?.vehicleYear
+      ? String(currentUser.driverData.vehicleYear)
+      : ''
   );
   const [cnh, setCnh] = useState(currentUser.driverData?.cnh || '');
   const [cpf, setCpf] = useState(currentUser.driverData?.cpf || '');
@@ -368,7 +370,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         if (rec.vehicleModel) setModel((prev) => prev || rec.vehicleModel || '');
         if (rec.vehicleColor) setColor((prev) => prev || rec.vehicleColor || '');
         if (rec.vehiclePlate) setPlate((prev) => prev || rec.vehiclePlate || '');
-        if (rec.vehicleYear) setYear((prev) => prev || String(rec.vehicleYear));
+        if (rec.vehicleYear && (rec.vehicleModel || rec.vehiclePlate)) {
+          setYear((prev) => prev || String(rec.vehicleYear));
+        }
         if (rec.cnh) setCnh((prev) => prev || rec.cnh || '');
         if (rec.cpf) setCpf((prev) => prev || rec.cpf || '');
         if (rec.pixKey) setPixKey((prev) => prev || rec.pixKey || '');
@@ -587,6 +591,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   };
 
   const handleAttemptStepNavigation = (targetStep: 1 | 2 | 3 | 4 | 5 | 6) => {
+    if (uploadingStep !== null) {
+      setErrorMessage('Aguarde o envio da foto atual terminar antes de avançar.');
+      return;
+    }
     if (targetStep <= wizardStep) {
       setErrorMessage(null);
       setWizardStep(targetStep);
@@ -606,6 +614,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
 
   const handleNextWizardStep = () => {
     if (wizardStep >= 6) return;
+    if (uploadingStep !== null) {
+      setErrorMessage('Aguarde o envio da foto terminar antes de avançar.');
+      return;
+    }
     const missingMsg = getStepMissingMessage(wizardStep as 1 | 2 | 3 | 4 | 5);
     if (missingMsg) {
       setErrorMessage(missingMsg);
@@ -706,8 +718,24 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       : 'Não';
     const yearNum = parseInt(year.trim(), 10);
 
-    if (!cleanModel || !cleanColor || !cleanPlate || !year.trim() || Number.isNaN(yearNum)) {
-      setErrorMessage('Preencha Modelo, Cor, Placa e Ano do veículo.');
+    if (!cleanModel) {
+      setErrorMessage(
+        isCarCategory
+          ? 'Faltando: Modelo do carro. Preencha o campo Modelo para continuar.'
+          : 'Faltando: Modelo da moto. Preencha o campo Modelo para continuar.'
+      );
+      return;
+    }
+    if (!cleanColor) {
+      setErrorMessage('Faltando: Cor do veículo. Preencha o campo Cor para continuar.');
+      return;
+    }
+    if (!cleanPlate) {
+      setErrorMessage('Faltando: Placa do veículo. Preencha a Placa para continuar.');
+      return;
+    }
+    if (!year.trim() || Number.isNaN(yearNum) || year.trim().length !== 4) {
+      setErrorMessage('Faltando: Ano do veículo. Informe o Ano com 4 dígitos para continuar.');
       return;
     }
 
@@ -729,8 +757,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       return;
     }
 
-    if (!cleanCpf || !cleanPix) {
-      setErrorMessage('Preencha CPF e Chave PIX para continuar.');
+    if (!cleanCpf) {
+      setErrorMessage('Faltando: CPF. Preencha seu CPF para continuar.');
       return;
     }
 
@@ -740,11 +768,16 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       return;
     }
 
+    if (!cleanPix) {
+      setErrorMessage('Faltando: Chave PIX. Preencha sua Chave PIX para continuar.');
+      return;
+    }
+
     if (!cleanCnh) {
       setErrorMessage(
         isCarCategory
-          ? 'Preencha o número da CNH B para concluir o cadastro.'
-          : 'Preencha o número da CNH A para concluir o cadastro.'
+          ? 'Faltando: Número da CNH B. Preencha o número da CNH B para concluir.'
+          : 'Faltando: Número da CNH A. Preencha o número da CNH A para concluir.'
       );
       return;
     }
@@ -810,6 +843,14 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         ensureRemoteUrl(vehiclePhoto, isCarCategory ? 'foto_carro' : 'foto_moto'),
       ]);
 
+      if (!finalAvatarUrl || !finalCnhFrontUrl || !finalCnhBackUrl || !finalCrlvUrl || !finalVehicleUrl) {
+        setErrorMessage('Faltando uma das 5 fotos obrigatórias. Verifique e envie todas as 5 fotos.');
+        return;
+      }
+
+      const dbTipo: UserTipo = isCarCategory ? 'driver' : 'motoboy';
+      const dbCategoria = selectedCategory.vehicleCategory;
+
       const newDriver: Driver = {
         ...(existingDriver || {}),
         id: existingDriver?.id || currentUser.id || '',
@@ -819,7 +860,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         email: currentUser.email,
         cpf: validatedCpf,
         cnh: validatedCnh,
-        category: selectedCategory.vehicleCategory,
+        category: dbCategoria,
         categoryConfigured: true,
         requirementsConfirmed: true,
         requirementsConfirmedAt: confirmedTimestamp,
@@ -863,38 +904,13 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
             : undefined,
       };
 
-      const updatedAccount = {
-        id: currentUser.id,
-        name: currentUser.name,
-        email: currentUser.email,
-        phone: currentUser.phone,
-        whatsapp: currentUser.whatsapp || currentUser.phone,
-        login: currentUser.login || currentUser.email,
-        role: selectedCategory.role,
-        tipo: selectedCategory.userTipo,
-        placa: validatedPlate,
-        avatar: finalAvatarUrl,
-        rating: newDriver.rating,
-        driverData: newDriver,
-        createdAt: confirmedTimestamp,
-      };
-
-      saveUserAccount({
-        ...updatedAccount,
-        documentos_aceitos: true,
-        aceitou_contrato: true,
-        aceitou_termos: true,
-        aceitou_lgpd: true,
-        data_aceite: confirmedTimestamp,
-      }, !preserveCurrentSession);
-
       await saveDriverApplicationSupabase({
         id: newDriver.id,
         email: currentUser.email,
         name: currentUser.name,
         phone: currentUser.phone,
         whatsapp: currentUser.whatsapp || currentUser.phone,
-        category: selectedCategory.vehicleCategory,
+        category: dbCategoria,
         vehicleModel: cleanModel,
         vehicleColor: cleanColor,
         vehiclePlate: validatedPlate,
@@ -917,7 +933,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       }).catch(() => {});
 
       const updRes = await updateMotoristaSupabase(currentUser.email, {
-        categoria: selectedCategory.title,
+        userId: currentUser.id,
+        tipo: dbTipo,
+        categoria: dbCategoria,
         placa: validatedPlate,
         modelo: cleanModel,
         ano: yearNum,
@@ -925,6 +943,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         cnh: validatedCnh,
         cpf: validatedCpf,
         chave_pix: cleanPix,
+        foto: finalAvatarUrl,
         foto_perfil: finalAvatarUrl,
         cnh_frente: finalCnhFrontUrl,
         cnh_verso: finalCnhBackUrl,
@@ -937,24 +956,27 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         foto_cnh_verso: finalCnhBackUrl,
         foto_crlv: finalCrlvUrl,
         exigencias_confirmadas: true,
-        tipo: selectedCategory.userTipo,
         documentos_aceitos: true,
         aceitou_contrato: true,
         aceitou_termos: true,
         aceitou_lgpd: true,
         data_aceite: confirmedTimestamp,
-      }).catch(() => ({ success: false, data: null }));
+      }).catch((err: any) => ({ success: false, data: null, error: err?.message || 'Falha ao atualizar motorista.' }));
 
-      if (!updRes.success || !updRes.data) {
-        await saveUsuarioSupabase({
+      let savedInUsuarios = Boolean(updRes.success && updRes.data);
+      let saveUsuarioErr = updRes.error || '';
+
+      if (!savedInUsuarios) {
+        const fallbackRes = await saveUsuarioSupabase({
+          id: currentUser.id,
           nome: currentUser.name,
           email: currentUser.email,
           celular: currentUser.phone,
           whatsapp: currentUser.whatsapp || currentUser.phone,
           login: currentUser.login || currentUser.email,
           senha: '',
-          tipo: selectedCategory.userTipo,
-          categoria: selectedCategory.title,
+          tipo: dbTipo,
+          categoria: dbCategoria,
           placa: validatedPlate,
           modelo: cleanModel,
           cor: cleanColor,
@@ -962,8 +984,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           cnh: validatedCnh,
           cpf: validatedCpf,
           chave_pix: cleanPix,
-          foto_perfil: finalAvatarUrl,
           foto: finalAvatarUrl,
+          foto_perfil: finalAvatarUrl,
+          avatar: finalAvatarUrl,
           cnh_frente: finalCnhFrontUrl,
           cnh_verso: finalCnhBackUrl,
           crlv: finalCrlvUrl,
@@ -980,7 +1003,41 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           aceitou_termos: true,
           aceitou_lgpd: true,
           data_aceite: confirmedTimestamp,
-        }).catch(() => {});
+        }).catch((err: any) => ({ success: false, data: null, error: err?.message || 'Falha ao salvar usuário.' }));
+        savedInUsuarios = Boolean(fallbackRes.success && fallbackRes.data);
+        if (!savedInUsuarios && fallbackRes.error) {
+          saveUsuarioErr = fallbackRes.error;
+        }
+      }
+
+      const accountSaveRes = await saveUserAccount({
+        id: currentUser.id,
+        name: currentUser.name,
+        email: currentUser.email,
+        phone: currentUser.phone,
+        whatsapp: currentUser.whatsapp || currentUser.phone,
+        login: currentUser.login || currentUser.email,
+        role: selectedCategory.role,
+        tipo: dbTipo,
+        placa: validatedPlate,
+        avatar: finalAvatarUrl,
+        rating: newDriver.rating,
+        driverData: newDriver,
+        createdAt: confirmedTimestamp,
+        documentos_aceitos: true,
+        aceitou_contrato: true,
+        aceitou_termos: true,
+        aceitou_lgpd: true,
+        data_aceite: confirmedTimestamp,
+      }, !preserveCurrentSession).catch((err: any) => ({ success: false, error: err?.message }));
+
+      if (!savedInUsuarios && !accountSaveRes.success) {
+        setErrorMessage(
+          saveUsuarioErr ||
+            accountSaveRes.error ||
+            'Não foi possível gravar seus dados na tabela usuarios do Supabase. Tente novamente.'
+        );
+        return;
       }
 
       try {

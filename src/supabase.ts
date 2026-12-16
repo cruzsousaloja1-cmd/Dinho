@@ -2118,6 +2118,16 @@ function buildDriverDocsCloudStoragePath(email: string): string {
 
 async function saveDriverDocsManifestCloud(params: {
   email: string;
+  nome?: string;
+  whatsapp?: string;
+  categoria?: string;
+  modelo?: string;
+  cor?: string;
+  placa?: string;
+  ano?: number | string;
+  cpf?: string;
+  cnh?: string;
+  chave_pix?: string;
   avatar?: string;
   cnhFrontPhoto?: string;
   cnhBackPhoto?: string;
@@ -2129,7 +2139,7 @@ async function saveDriverDocsManifestCloud(params: {
   if (!cleanEmail) return;
   try {
     const path = buildDriverDocsCloudStoragePath(cleanEmail);
-    let prevData: Record<string, string> = {};
+    let prevData: Record<string, any> = {};
     try {
       const { data } = supabase.storage.from('avatars').getPublicUrl(path);
       if (data?.publicUrl) {
@@ -2143,6 +2153,16 @@ async function saveDriverDocsManifestCloud(params: {
 
     const payload = {
       email: cleanEmail,
+      nome: params.nome || prevData.nome || '',
+      whatsapp: params.whatsapp || prevData.whatsapp || '',
+      categoria: params.categoria || prevData.categoria || '',
+      modelo: params.modelo || prevData.modelo || '',
+      cor: params.cor || prevData.cor || '',
+      placa: params.placa ? String(params.placa).toUpperCase() : prevData.placa || '',
+      ano: params.ano ? Number(params.ano) || prevData.ano || '' : prevData.ano || '',
+      cpf: params.cpf || prevData.cpf || '',
+      cnh: params.cnh || prevData.cnh || '',
+      chave_pix: params.chave_pix || prevData.chave_pix || '',
       foto_perfil: params.avatar || prevData.foto_perfil || '',
       cnh_frente: params.cnhFrontPhoto || prevData.cnh_frente || '',
       cnh_verso: params.cnhBackPhoto || prevData.cnh_verso || '',
@@ -2162,6 +2182,16 @@ async function saveDriverDocsManifestCloud(params: {
 }
 
 async function fetchDriverDocsManifestCloud(email: string): Promise<{
+  nome?: string;
+  whatsapp?: string;
+  categoria?: string;
+  modelo?: string;
+  cor?: string;
+  placa?: string;
+  ano?: number | string;
+  cpf?: string;
+  cnh?: string;
+  chave_pix?: string;
   foto_perfil?: string;
   cnh_frente?: string;
   cnh_verso?: string;
@@ -2218,52 +2248,82 @@ export async function saveUsuarioDocPhotoColumnsSupabase(params: {
   try {
     const knownCols = await getUsuariosTableColumns();
     const updatePayload: Record<string, any> = {};
-    const assignIfColExists = (col: string, val?: string) => {
-      if (!val || (knownCols && knownCols.size > 0 && !knownCols.has(col))) return;
-      updatePayload[col] = val;
-    };
 
     if (params.foto_perfil) {
-      assignIfColExists('foto_perfil', params.foto_perfil);
-      assignIfColExists('foto', params.foto_perfil);
-      assignIfColExists('foto_url', params.foto_perfil);
-      assignIfColExists('avatar_url', params.foto_perfil);
-      assignIfColExists('avatar', params.foto_perfil);
+      updatePayload.foto_perfil = params.foto_perfil;
+      updatePayload.foto = params.foto_perfil;
+      updatePayload.avatar = params.foto_perfil;
+      if (!knownCols || knownCols.has('foto_url')) updatePayload.foto_url = params.foto_perfil;
+      if (!knownCols || knownCols.has('avatar_url')) updatePayload.avatar_url = params.foto_perfil;
     }
     if (params.cnh_frente) {
-      assignIfColExists('cnh_frente', params.cnh_frente);
-      assignIfColExists('foto_cnh_frente', params.cnh_frente);
-      assignIfColExists('foto_cnh', params.cnh_frente);
+      updatePayload.cnh_frente = params.cnh_frente;
+      updatePayload.foto_cnh_frente = params.cnh_frente;
+      updatePayload.foto_cnh = params.cnh_frente;
     }
     if (params.cnh_verso) {
-      assignIfColExists('cnh_verso', params.cnh_verso);
-      assignIfColExists('foto_cnh_verso', params.cnh_verso);
+      updatePayload.cnh_verso = params.cnh_verso;
+      updatePayload.foto_cnh_verso = params.cnh_verso;
     }
     if (params.crlv) {
-      assignIfColExists('crlv', params.crlv);
-      assignIfColExists('foto_crlv', params.crlv);
+      updatePayload.crlv = params.crlv;
+      updatePayload.foto_crlv = params.crlv;
     }
     if (params.foto_veiculo) {
       if (params.isMoto) {
-        assignIfColExists('foto_moto', params.foto_veiculo);
+        updatePayload.foto_moto = params.foto_veiculo;
       } else {
-        assignIfColExists('foto_carro', params.foto_veiculo);
+        updatePayload.foto_carro = params.foto_veiculo;
       }
-      assignIfColExists('foto_veiculo', params.foto_veiculo);
+      updatePayload.foto_veiculo = params.foto_veiculo;
     }
 
-    if (Object.keys(updatePayload).length > 0) {
-      if (params.userId !== undefined && /^\d+$/.test(String(params.userId))) {
-        await supabase.from('usuarios').update(updatePayload).eq('id', Number(params.userId));
-      } else {
-        const matchCol =
-          knownCols && knownCols.has('email')
-            ? 'email'
-            : knownCols && knownCols.has('e-mail')
-            ? 'e-mail'
-            : 'email';
-        await supabase.from('usuarios').update(updatePayload).eq(matchCol, cleanEmail);
+    const numericId =
+      params.userId !== undefined && /^\d+$/.test(String(params.userId).trim())
+        ? Number(String(params.userId).trim())
+        : null;
+    let activeMatchCol: 'id' | 'email' | 'e-mail' =
+      numericId
+        ? 'id'
+        : knownCols && knownCols.has('email')
+        ? 'email'
+        : knownCols && knownCols.has('e-mail')
+        ? 'e-mail'
+        : 'email';
+
+    for (let attempt = 0; attempt < 15 && Object.keys(updatePayload).length > 0; attempt++) {
+      const q = supabase.from('usuarios').update(updatePayload);
+      const { error } =
+        activeMatchCol === 'id' && numericId
+          ? await q.eq('id', numericId)
+          : await q.eq(activeMatchCol === 'id' ? 'email' : activeMatchCol, cleanEmail);
+
+      if (!error) break;
+      const msg = error.message || '';
+      if (isMissingColumnError(error)) {
+        const missingCol = extractMissingColumnFromSupabaseError(msg);
+        if (missingCol && missingCol in updatePayload) {
+          delete updatePayload[missingCol];
+          continue;
+        }
+        let stripped = false;
+        for (const k of Object.keys(updatePayload)) {
+          if (msg.includes(k)) {
+            delete updatePayload[k];
+            stripped = true;
+          }
+        }
+        if (stripped) continue;
       }
+      if (activeMatchCol === 'id') {
+        activeMatchCol = 'email';
+        continue;
+      }
+      if (activeMatchCol === 'email') {
+        activeMatchCol = 'e-mail';
+        continue;
+      }
+      break;
     }
   } catch {}
 }
@@ -3471,42 +3531,41 @@ export async function insertUsuarioSupabase(params: {
       if (!knownCols || knownCols.size === 0 || knownCols.has('modelo')) row.modelo = '';
     } else {
       if (params.categoria && params.categoria.trim()) row.categoria = params.categoria.trim();
-      if (params.placa && params.placa.trim()) row.placa = params.placa.trim();
+      if (params.placa && params.placa.trim()) row.placa = params.placa.trim().toUpperCase();
       if (params.modelo && params.modelo.trim()) row.modelo = params.modelo.trim();
-      if (params.cor && params.cor.trim() && knownCols && knownCols.has('cor')) row.cor = params.cor.trim();
+      if (params.cor && params.cor.trim()) row.cor = params.cor.trim();
       if (params.ano !== undefined && params.ano !== null && String(params.ano).trim() !== '') {
         row.ano = Number(params.ano) || String(params.ano);
       }
       if (params.cnh && params.cnh.trim()) row.cnh = params.cnh.trim();
-      if (params.cpf && params.cpf.trim() && knownCols && knownCols.has('cpf')) row.cpf = params.cpf.trim();
-      if (params.chave_pix && params.chave_pix.trim() && knownCols && knownCols.has('chave_pix')) row.chave_pix = params.chave_pix.trim();
+      if (params.cpf && params.cpf.trim()) row.cpf = params.cpf.trim();
+      if (params.chave_pix && params.chave_pix.trim()) row.chave_pix = params.chave_pix.trim();
+
+      if (uploadedVehiclePhoto) {
+        if (isMotoSignup) row.foto_moto = uploadedVehiclePhoto;
+        if (!isMotoSignup) row.foto_carro = uploadedVehiclePhoto;
+        row.foto_veiculo = uploadedVehiclePhoto;
+      }
+      if (uploadedCnhFrontPhoto) {
+        row.cnh_frente = uploadedCnhFrontPhoto;
+        row.foto_cnh_frente = uploadedCnhFrontPhoto;
+        row.foto_cnh = uploadedCnhFrontPhoto;
+      }
+      if (uploadedCnhBackPhoto) {
+        row.cnh_verso = uploadedCnhBackPhoto;
+        row.foto_cnh_verso = uploadedCnhBackPhoto;
+      }
+      if (uploadedCrlvPhoto) {
+        row.crlv = uploadedCrlvPhoto;
+        row.foto_crlv = uploadedCrlvPhoto;
+      }
+      if (typeof params.exigencias_confirmadas === 'boolean') {
+        row.exigencias_confirmadas = params.exigencias_confirmadas;
+      }
     }
 
-    // Só inclui campos opcionais se explicitamente presentes E existentes no schema real do banco
+    // Só inclui campos opcionais de aceite/indicação conforme presentes
     if (knownCols && knownCols.size > 0) {
-      if (!isAdminTipo) {
-        if (uploadedVehiclePhoto) {
-          if (isMotoSignup && knownCols.has('foto_moto')) row.foto_moto = uploadedVehiclePhoto;
-          if (!isMotoSignup && knownCols.has('foto_carro')) row.foto_carro = uploadedVehiclePhoto;
-          if (knownCols.has('foto_veiculo')) row.foto_veiculo = uploadedVehiclePhoto;
-        }
-        if (uploadedCnhFrontPhoto) {
-          if (knownCols.has('cnh_frente')) row.cnh_frente = uploadedCnhFrontPhoto;
-          if (knownCols.has('foto_cnh_frente')) row.foto_cnh_frente = uploadedCnhFrontPhoto;
-          if (knownCols.has('foto_cnh')) row.foto_cnh = uploadedCnhFrontPhoto;
-        }
-        if (uploadedCnhBackPhoto) {
-          if (knownCols.has('cnh_verso')) row.cnh_verso = uploadedCnhBackPhoto;
-          if (knownCols.has('foto_cnh_verso')) row.foto_cnh_verso = uploadedCnhBackPhoto;
-        }
-        if (uploadedCrlvPhoto) {
-          if (knownCols.has('crlv')) row.crlv = uploadedCrlvPhoto;
-          if (knownCols.has('foto_crlv')) row.foto_crlv = uploadedCrlvPhoto;
-        }
-        if (typeof params.exigencias_confirmadas === 'boolean' && knownCols.has('exigencias_confirmadas')) {
-          row.exigencias_confirmadas = params.exigencias_confirmadas;
-        }
-      }
       if (typeof params.aceitou_contrato === 'boolean' && knownCols.has('aceitou_contrato')) {
         row.aceitou_contrato = params.aceitou_contrato;
       }
@@ -3538,6 +3597,11 @@ export async function insertUsuarioSupabase(params: {
         row.bonus_pago = false;
       }
     } else {
+      if (typeof params.aceitou_contrato === 'boolean') row.aceitou_contrato = params.aceitou_contrato;
+      if (typeof params.aceitou_termos === 'boolean') row.aceitou_termos = params.aceitou_termos;
+      if (typeof params.aceitou_lgpd === 'boolean') row.aceitou_lgpd = params.aceitou_lgpd;
+      if (typeof params.documentos_aceitos === 'boolean') row.documentos_aceitos = params.documentos_aceitos;
+      if (params.data_aceite) row.data_aceite = params.data_aceite;
       if (normalizedIndicadoPor) row.indicado_por = normalizedIndicadoPor;
       if (normalizedCodigoUsado) row.codigo_usado = normalizedCodigoUsado;
       if (normalizedIndicadoPorCodigo) row.indicado_por_codigo = normalizedIndicadoPorCodigo;
@@ -3547,7 +3611,28 @@ export async function insertUsuarioSupabase(params: {
 
     delete row.id;
     delete row.password;
-    filterPayloadToExistingColumns(row, knownCols, new Set(['nome', 'tipo', 'email', 'e-mail']));
+    const preservedConductorKeys = new Set([
+      'nome',
+      'tipo',
+      'email',
+      'e-mail',
+      'categoria',
+      'modelo',
+      'cor',
+      'placa',
+      'ano',
+      'cpf',
+      'cnh',
+      'chave_pix',
+      'foto',
+      'foto_perfil',
+      'cnh_frente',
+      'cnh_verso',
+      'crlv',
+      'foto_moto',
+      'foto_carro',
+    ]);
+    filterPayloadToExistingColumns(row, knownCols, preservedConductorKeys);
 
     const finalizeReferralPersistenceAfterInsert = async (insertedData: any) => {
       let resolvedId = insertedData?.id !== undefined && insertedData?.id !== null ? String(insertedData.id) : '';
@@ -3888,6 +3973,7 @@ export async function loginUsuarioSupabase(
 export async function updateMotoristaSupabase(
   emailInput: string,
   params: {
+    userId?: string | number;
     categoria: string;
     placa: string;
     modelo: string;
@@ -3897,6 +3983,7 @@ export async function updateMotoristaSupabase(
     cpf?: string;
     chave_pix?: string;
     bau?: string;
+    foto?: string;
     foto_perfil?: string;
     cnh_frente?: string;
     cnh_verso?: string;
@@ -3952,82 +4039,98 @@ export async function updateMotoristaSupabase(
     };
 
     const [profileUrl, cnhFrontUrl, cnhBackUrl, crlvUrl, vehicleUrl] = await Promise.all([
-      resolveDocUrl(params.foto_perfil, 'foto_perfil'),
+      resolveDocUrl(params.foto_perfil || params.foto, 'foto_perfil'),
       resolveDocUrl(params.cnh_frente || params.foto_cnh_frente || params.foto_cnh, 'cnh_frente'),
       resolveDocUrl(params.cnh_verso || params.foto_cnh_verso, 'cnh_verso'),
       resolveDocUrl(params.crlv || params.foto_crlv, 'crlv'),
       resolveDocUrl(params.foto_moto || params.foto_carro || params.foto_veiculo, isMotoUpdate ? 'foto_moto' : 'foto_carro'),
     ]);
 
+    if (cleanEmail) {
+      await saveDriverDocsManifestCloud({
+        email: cleanEmail,
+        categoria: params.categoria,
+        modelo: params.modelo,
+        cor: params.cor,
+        placa: params.placa,
+        ano: params.ano,
+        cpf: params.cpf,
+        cnh: params.cnh,
+        chave_pix: params.chave_pix,
+        avatar: profileUrl,
+        cnhFrontPhoto: cnhFrontUrl,
+        cnhBackPhoto: cnhBackUrl,
+        crlvPhoto: crlvUrl,
+        vehiclePhoto: vehicleUrl,
+        isMoto: isMotoUpdate,
+      }).catch(() => {});
+    }
+
     const knownCols = await getUsuariosTableColumns();
     const updatePayload: Record<string, any> = {
+      tipo: params.tipo || (isMotoUpdate ? 'motoboy' : 'driver'),
       categoria: params.categoria,
-      placa: params.placa,
-      modelo: params.modelo,
+      modelo: String(params.modelo || '').trim(),
+      placa: String(params.placa || '').trim().toUpperCase(),
       ano: params.ano ? Number(params.ano) || String(params.ano) : null,
-      cnh: params.cnh,
-      tipo: params.tipo || 'driver',
+      cnh: String(params.cnh || '').trim(),
     };
 
-    if (knownCols && knownCols.size > 0) {
-      if (params.cor && knownCols.has('cor')) {
-        updatePayload.cor = params.cor;
+    if (params.cor && params.cor.trim()) updatePayload.cor = params.cor.trim();
+    if (params.cpf && params.cpf.trim()) updatePayload.cpf = params.cpf.trim();
+    if (params.chave_pix && params.chave_pix.trim()) updatePayload.chave_pix = params.chave_pix.trim();
+
+    if (profileUrl) {
+      updatePayload.foto = profileUrl;
+      updatePayload.foto_perfil = profileUrl;
+      updatePayload.avatar = profileUrl;
+      if (!knownCols || knownCols.has('foto_url')) updatePayload.foto_url = profileUrl;
+      if (!knownCols || knownCols.has('avatar_url')) updatePayload.avatar_url = profileUrl;
+    }
+    if (vehicleUrl) {
+      if (isMotoUpdate) {
+        updatePayload.foto_moto = vehicleUrl;
+      } else {
+        updatePayload.foto_carro = vehicleUrl;
       }
-      if (params.cpf && knownCols.has('cpf')) {
-        updatePayload.cpf = params.cpf;
-      }
-      if (params.chave_pix && knownCols.has('chave_pix')) {
-        updatePayload.chave_pix = params.chave_pix;
-      }
-      if (profileUrl) {
-        if (knownCols.has('foto_perfil')) updatePayload.foto_perfil = profileUrl;
-        if (knownCols.has('foto')) updatePayload.foto = profileUrl;
-        if (knownCols.has('foto_url')) updatePayload.foto_url = profileUrl;
-        if (knownCols.has('avatar_url')) updatePayload.avatar_url = profileUrl;
-        if (knownCols.has('avatar')) updatePayload.avatar = profileUrl;
-      }
-      if (vehicleUrl) {
-        if (isMotoUpdate && knownCols.has('foto_moto')) updatePayload.foto_moto = vehicleUrl;
-        if (!isMotoUpdate && knownCols.has('foto_carro')) updatePayload.foto_carro = vehicleUrl;
-        if (knownCols.has('foto_veiculo')) updatePayload.foto_veiculo = vehicleUrl;
-      }
-      if (cnhFrontUrl) {
-        if (knownCols.has('cnh_frente')) updatePayload.cnh_frente = cnhFrontUrl;
-        if (knownCols.has('foto_cnh_frente')) updatePayload.foto_cnh_frente = cnhFrontUrl;
-        if (knownCols.has('foto_cnh')) updatePayload.foto_cnh = cnhFrontUrl;
-      }
-      if (cnhBackUrl) {
-        if (knownCols.has('cnh_verso')) updatePayload.cnh_verso = cnhBackUrl;
-        if (knownCols.has('foto_cnh_verso')) updatePayload.foto_cnh_verso = cnhBackUrl;
-      }
-      if (crlvUrl) {
-        if (knownCols.has('crlv')) updatePayload.crlv = crlvUrl;
-        if (knownCols.has('foto_crlv')) updatePayload.foto_crlv = crlvUrl;
-      }
-      if (typeof params.exigencias_confirmadas === 'boolean' && knownCols.has('exigencias_confirmadas')) {
-        updatePayload.exigencias_confirmadas = params.exigencias_confirmadas;
-      }
-      if (typeof params.aceitou_contrato === 'boolean' && knownCols.has('aceitou_contrato')) {
-        updatePayload.aceitou_contrato = params.aceitou_contrato;
-      }
-      if (typeof params.aceitou_termos === 'boolean' && knownCols.has('aceitou_termos')) {
-        updatePayload.aceitou_termos = params.aceitou_termos;
-      }
-      if (typeof params.aceitou_lgpd === 'boolean' && knownCols.has('aceitou_lgpd')) {
-        updatePayload.aceitou_lgpd = params.aceitou_lgpd;
-      }
-      if (typeof params.documentos_aceitos === 'boolean' && knownCols.has('documentos_aceitos')) {
-        updatePayload.documentos_aceitos = params.documentos_aceitos;
-      }
-      if (params.data_aceite && knownCols.has('data_aceite')) {
-        updatePayload.data_aceite = params.data_aceite;
-      }
+      updatePayload.foto_veiculo = vehicleUrl;
+    }
+    if (cnhFrontUrl) {
+      updatePayload.cnh_frente = cnhFrontUrl;
+      updatePayload.foto_cnh_frente = cnhFrontUrl;
+      updatePayload.foto_cnh = cnhFrontUrl;
+    }
+    if (cnhBackUrl) {
+      updatePayload.cnh_verso = cnhBackUrl;
+      updatePayload.foto_cnh_verso = cnhBackUrl;
+    }
+    if (crlvUrl) {
+      updatePayload.crlv = crlvUrl;
+      updatePayload.foto_crlv = crlvUrl;
+    }
+    if (typeof params.exigencias_confirmadas === 'boolean') {
+      updatePayload.exigencias_confirmadas = params.exigencias_confirmadas;
+    }
+    if (typeof params.aceitou_contrato === 'boolean') {
+      updatePayload.aceitou_contrato = params.aceitou_contrato;
+    }
+    if (typeof params.aceitou_termos === 'boolean') {
+      updatePayload.aceitou_termos = params.aceitou_termos;
+    }
+    if (typeof params.aceitou_lgpd === 'boolean') {
+      updatePayload.aceitou_lgpd = params.aceitou_lgpd;
+    }
+    if (typeof params.documentos_aceitos === 'boolean') {
+      updatePayload.documentos_aceitos = params.documentos_aceitos;
+    }
+    if (params.data_aceite) {
+      updatePayload.data_aceite = params.data_aceite;
     }
 
-    filterPayloadToExistingColumns(updatePayload, knownCols, new Set());
-    if (Object.keys(updatePayload).length === 0) {
-      return { success: true, data: {} };
-    }
+    const numericUserId =
+      params.userId !== undefined && params.userId !== null && /^\d+$/.test(String(params.userId).trim())
+        ? Number(String(params.userId).trim())
+        : null;
 
     const matchCol =
       knownCols && knownCols.has('email')
@@ -4037,22 +4140,41 @@ export async function updateMotoristaSupabase(
         : 'email';
 
     let returnCols = buildSafeReturnCols(knownCols);
-    let activeMatchCol = matchCol;
+    let activeMatchCol: 'email' | 'e-mail' | 'id' = numericUserId ? 'id' : matchCol;
+    let triedAlternateEmailCol = false;
     let lastSupabaseError = 'Erro ao atualizar motorista no Supabase.';
 
-    for (let attempt = 0; attempt < 25; attempt++) {
+    for (let attempt = 0; attempt < 30; attempt++) {
       const selectClause = returnCols.length > 0
         ? returnCols.map((c) => (c.includes('-') ? `"${c}"` : c)).join(',')
         : 'id';
 
-      const { data, error } = await supabase
-        .from('usuarios')
-        .update(updatePayload)
-        .eq(activeMatchCol, cleanEmail)
-        .select(selectClause);
+      const q = supabase.from('usuarios').update(updatePayload);
+      const { data, error } =
+        activeMatchCol === 'id' && numericUserId
+          ? await q.eq('id', numericUserId).select(selectClause)
+          : await q.eq(activeMatchCol === 'id' ? matchCol : activeMatchCol, cleanEmail).select(selectClause);
 
       if (!error) {
-        return { success: true, data: stripSensitiveUserFields(data?.[0] || updatePayload) };
+        if (Array.isArray(data) && data.length > 0) {
+          userProfileHydrationCache = null;
+          userProfileHydrationCacheAt = 0;
+          return { success: true, data: stripSensitiveUserFields(data[0]) };
+        }
+        // 0 linhas retornadas — tenta outra coluna de identificação antes de desistir
+        if (activeMatchCol === 'id' && cleanEmail) {
+          activeMatchCol = matchCol;
+          continue;
+        }
+        if (!triedAlternateEmailCol && cleanEmail) {
+          triedAlternateEmailCol = true;
+          activeMatchCol = activeMatchCol === 'email' ? 'e-mail' : 'email';
+          continue;
+        }
+        return {
+          success: false,
+          error: 'Nenhuma linha atualizada na tabela usuarios (verifique e-mail/sessão/RLS).',
+        };
       }
 
       const msg = error.message || '';
@@ -4066,6 +4188,8 @@ export async function updateMotoristaSupabase(
       }
 
       if (isMissingColumnError(error)) {
+        cachedUsuariosColumns = null;
+        cachedUsuariosColumnsAt = 0;
         const missingCol = extractMissingColumnFromSupabaseError(msg);
         let stripped = false;
         if (missingCol) {
@@ -4091,18 +4215,22 @@ export async function updateMotoristaSupabase(
           }
         }
         if (Object.keys(updatePayload).length === 0) {
-          return { success: true, data: {} };
+          return { success: false, error: 'Nenhuma coluna compatível foi atualizada em usuarios.' };
         }
         if (stripped) continue;
 
-        const plainUpdate = await supabase
-          .from('usuarios')
-          .update(updatePayload)
-          .eq(activeMatchCol, cleanEmail);
-        if (!plainUpdate.error) {
-          return { success: true, data: stripSensitiveUserFields(updatePayload) };
+        const plainQ = supabase.from('usuarios').update(updatePayload);
+        const plainUpdate =
+          activeMatchCol === 'id' && numericUserId
+            ? await plainQ.eq('id', numericUserId).select('id')
+            : await plainQ.eq(activeMatchCol === 'id' ? matchCol : activeMatchCol, cleanEmail).select('id');
+        if (!plainUpdate.error && Array.isArray(plainUpdate.data) && plainUpdate.data.length > 0) {
+          return { success: true, data: stripSensitiveUserFields({ ...plainUpdate.data[0], ...updatePayload }) };
         }
-        return { success: true, data: stripSensitiveUserFields(updatePayload) };
+        return {
+          success: false,
+          error: plainUpdate.error ? formatSupabaseError(plainUpdate.error) : 'Não foi possível confirmar atualização em usuarios.',
+        };
       }
 
       console.log('Erro Supabase updateMotoristaSupabase:', error);
@@ -4252,49 +4380,49 @@ export async function saveUsuarioSupabase(user: {
         };
 
         if (user.categoria !== undefined && user.categoria !== '') updateData.categoria = user.categoria;
-        if (user.placa !== undefined && user.placa !== '') updateData.placa = user.placa;
+        if (user.placa !== undefined && user.placa !== '') updateData.placa = user.placa.toUpperCase();
         if (user.modelo !== undefined && user.modelo !== '') updateData.modelo = user.modelo;
-        if (user.cor !== undefined && user.cor !== '' && allowedCols.has('cor')) updateData.cor = user.cor;
-        if (user.ano !== undefined && user.ano !== '') updateData.ano = user.ano;
+        if (user.cor !== undefined && user.cor !== '') updateData.cor = user.cor;
+        if (user.ano !== undefined && user.ano !== '') updateData.ano = Number(user.ano) || user.ano;
         if (user.cnh !== undefined && user.cnh !== '') updateData.cnh = user.cnh;
-        if (user.cpf !== undefined && user.cpf !== '' && allowedCols.has('cpf')) updateData.cpf = user.cpf;
-        if (user.chave_pix !== undefined && user.chave_pix !== '' && allowedCols.has('chave_pix')) updateData.chave_pix = user.chave_pix;
+        if (user.cpf !== undefined && user.cpf !== '') updateData.cpf = user.cpf;
+        if (user.chave_pix !== undefined && user.chave_pix !== '') updateData.chave_pix = user.chave_pix;
 
         const rawVehicleUp = user.foto_moto || user.foto_carro || user.foto_veiculo;
         if (rawVehicleUp) {
           const vehicleUrl = await resolveDocUrlUpdate(rawVehicleUp, isMotoUser ? 'foto_moto' : 'foto_carro');
           if (vehicleUrl) {
-            if (isMotoUser && allowedCols.has('foto_moto')) updateData.foto_moto = vehicleUrl;
-            if (!isMotoUser && allowedCols.has('foto_carro')) updateData.foto_carro = vehicleUrl;
-            if (allowedCols.has('foto_veiculo')) updateData.foto_veiculo = vehicleUrl;
+            if (isMotoUser) updateData.foto_moto = vehicleUrl;
+            if (!isMotoUser) updateData.foto_carro = vehicleUrl;
+            updateData.foto_veiculo = vehicleUrl;
           }
         }
         const rawCnhFrontUp = user.cnh_frente || user.foto_cnh_frente || user.foto_cnh;
         if (rawCnhFrontUp) {
           const cnhFrontUrl = await resolveDocUrlUpdate(rawCnhFrontUp, 'cnh_frente');
           if (cnhFrontUrl) {
-            if (allowedCols.has('cnh_frente')) updateData.cnh_frente = cnhFrontUrl;
-            if (allowedCols.has('foto_cnh_frente')) updateData.foto_cnh_frente = cnhFrontUrl;
-            if (allowedCols.has('foto_cnh')) updateData.foto_cnh = cnhFrontUrl;
+            updateData.cnh_frente = cnhFrontUrl;
+            updateData.foto_cnh_frente = cnhFrontUrl;
+            updateData.foto_cnh = cnhFrontUrl;
           }
         }
         const rawCnhBackUp = user.cnh_verso || user.foto_cnh_verso;
         if (rawCnhBackUp) {
           const cnhBackUrl = await resolveDocUrlUpdate(rawCnhBackUp, 'cnh_verso');
           if (cnhBackUrl) {
-            if (allowedCols.has('cnh_verso')) updateData.cnh_verso = cnhBackUrl;
-            if (allowedCols.has('foto_cnh_verso')) updateData.foto_cnh_verso = cnhBackUrl;
+            updateData.cnh_verso = cnhBackUrl;
+            updateData.foto_cnh_verso = cnhBackUrl;
           }
         }
         const rawCrlvUp = user.crlv || user.foto_crlv;
         if (rawCrlvUp) {
           const crlvUrl = await resolveDocUrlUpdate(rawCrlvUp, 'crlv');
           if (crlvUrl) {
-            if (allowedCols.has('crlv')) updateData.crlv = crlvUrl;
-            if (allowedCols.has('foto_crlv')) updateData.foto_crlv = crlvUrl;
+            updateData.crlv = crlvUrl;
+            updateData.foto_crlv = crlvUrl;
           }
         }
-        if (typeof user.exigencias_confirmadas === 'boolean' && allowedCols.has('exigencias_confirmadas')) {
+        if (typeof user.exigencias_confirmadas === 'boolean') {
           updateData.exigencias_confirmadas = user.exigencias_confirmadas;
         }
       }
@@ -4338,14 +4466,37 @@ export async function saveUsuarioSupabase(user: {
       }
 
       if (finalProfilePhoto) {
-        if (allowedCols.has('foto_perfil')) updateData.foto_perfil = finalProfilePhoto;
-        if (allowedCols.has('foto')) updateData.foto = finalProfilePhoto;
+        updateData.foto_perfil = finalProfilePhoto;
+        updateData.foto = finalProfilePhoto;
+        updateData.avatar = finalProfilePhoto;
         if (allowedCols.has('foto_url')) updateData.foto_url = finalProfilePhoto;
         if (allowedCols.has('avatar_url')) updateData.avatar_url = finalProfilePhoto;
-        if (allowedCols.has('avatar')) updateData.avatar = finalProfilePhoto;
       }
 
-      filterPayloadToExistingColumns(updateData, allowedCols, new Set());
+      const preservedUpdateKeys = new Set([
+        'nome',
+        'celular',
+        'whatsapp',
+        'tipo',
+        'email',
+        'e-mail',
+        'categoria',
+        'modelo',
+        'cor',
+        'placa',
+        'ano',
+        'cpf',
+        'cnh',
+        'chave_pix',
+        'foto',
+        'foto_perfil',
+        'cnh_frente',
+        'cnh_verso',
+        'crlv',
+        'foto_moto',
+        'foto_carro',
+      ]);
+      filterPayloadToExistingColumns(updateData, allowedCols, preservedUpdateKeys);
       if (Object.keys(updateData).length === 0) {
         if (finalProfilePhoto) {
           return {
@@ -5355,6 +5506,25 @@ export async function saveDriverApplicationSupabase(params: {
 
   if (cleanEmail) {
     setLocalDriverApprovalRecord(record);
+    await saveDriverDocsManifestCloud({
+      email: cleanEmail,
+      nome: record.name,
+      whatsapp: record.whatsapp || record.phone,
+      categoria: record.category,
+      modelo: record.vehicleModel,
+      cor: record.vehicleColor,
+      placa: record.vehiclePlate,
+      ano: record.vehicleYear,
+      cpf: record.cpf,
+      cnh: record.cnh,
+      chave_pix: record.pixKey,
+      avatar: record.avatar,
+      cnhFrontPhoto: record.cnhFrontPhoto,
+      cnhBackPhoto: record.cnhBackPhoto,
+      crlvPhoto: record.crlvPhoto,
+      vehiclePhoto: record.vehiclePhoto,
+      isMoto: isMotoApp,
+    }).catch(() => {});
     await saveUsuarioDocPhotoColumnsSupabase({
       email: cleanEmail,
       userId: params.id,
@@ -5709,13 +5879,26 @@ export async function fetchDriverApplicationsSupabase(
     }
   } catch {}
 
-  // 4. Hidrata URLs salvas no Supabase Storage (avatars/driver-docs/<email>.json) para registros com alguma foto faltante
+  // 4. Hidrata dados/URLs salvos no Supabase Storage (avatars/driver-docs/<email>.json) para registros com algum campo ou foto faltante
   try {
     const emailsToCheck = cleanTargetEmail
       ? [cleanTargetEmail]
       : Object.keys(result).filter((em) => {
           const r = result[em];
-          return r && (!r.avatar || !r.cnhFrontPhoto || !r.cnhBackPhoto || !r.crlvPhoto || !r.vehiclePhoto);
+          return (
+            r &&
+            (!r.avatar ||
+              !r.cnhFrontPhoto ||
+              !r.cnhBackPhoto ||
+              !r.crlvPhoto ||
+              !r.vehiclePhoto ||
+              !r.vehicleModel ||
+              !r.vehicleColor ||
+              !r.vehiclePlate ||
+              !r.cpf ||
+              !r.cnh ||
+              !r.pixKey)
+          );
         });
     if (emailsToCheck.length > 0) {
       await Promise.all(
@@ -5726,6 +5909,17 @@ export async function fetchDriverApplicationsSupabase(
           if (!prev) return;
           result[em] = {
             ...prev,
+            name: prev.name || manifest.nome || '',
+            whatsapp: prev.whatsapp || manifest.whatsapp || '',
+            phone: prev.phone || manifest.whatsapp || '',
+            category: manifest.categoria ? normalizeRideCategory(manifest.categoria) : prev.category,
+            vehicleModel: prev.vehicleModel || manifest.modelo || '',
+            vehicleColor: prev.vehicleColor || manifest.cor || '',
+            vehiclePlate: (prev.vehiclePlate || manifest.placa || '').toUpperCase(),
+            vehicleYear: prev.vehicleYear || Number(manifest.ano) || 0,
+            cpf: prev.cpf || manifest.cpf || '',
+            cnh: prev.cnh || manifest.cnh || '',
+            pixKey: prev.pixKey || manifest.chave_pix || '',
             avatar: prev.avatar || manifest.foto_perfil || '',
             cnhFrontPhoto: prev.cnhFrontPhoto || manifest.cnh_frente || '',
             cnhBackPhoto: prev.cnhBackPhoto || manifest.cnh_verso || '',

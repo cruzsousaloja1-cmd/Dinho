@@ -1585,17 +1585,7 @@ export default function App() {
     const isMoto =
       normalizedDriver.category === 'moto_passageiro' ||
       normalizedDriver.category === 'moto_entrega';
-    const userTipo = !isConfigured
-      ? isMoto
-        ? 'motoboy'
-        : 'driver'
-      : normalizedDriver.category === 'economica'
-      ? 'motorista_economico'
-      : normalizedDriver.category === 'confort'
-      ? 'motorista_confort'
-      : normalizedDriver.category === 'moto_passageiro'
-      ? 'motoboy_passageiro'
-      : 'motoboy_entregas';
+    const userTipo = isMoto ? 'motoboy' : 'driver';
 
     // Sincroniza a conta isolada no Supabase
     saveUserAccount({
@@ -1669,17 +1659,7 @@ export default function App() {
       const isMoto =
         safeUpdated.category === 'moto_passageiro' ||
         safeUpdated.category === 'moto_entrega';
-      const userTipo = !isConfigured
-        ? isMoto
-          ? 'motoboy'
-          : 'driver'
-        : safeUpdated.category === 'economica'
-        ? 'motorista_economico'
-        : safeUpdated.category === 'confort'
-        ? 'motorista_confort'
-        : safeUpdated.category === 'moto_passageiro'
-        ? 'motoboy_passageiro'
-        : 'motoboy_entregas';
+      const userTipo = isMoto ? 'motoboy' : 'driver';
 
       saveUserAccount({
         id: safeUpdated.id,
@@ -2348,14 +2328,7 @@ export default function App() {
             const isMoto =
               configuredDriver.category === 'moto_passageiro' ||
               configuredDriver.category === 'moto_entrega';
-            const nextTipo =
-              configuredDriver.category === 'economica'
-                ? 'motorista_economico'
-                : configuredDriver.category === 'confort'
-                ? 'motorista_confort'
-                : configuredDriver.category === 'moto_passageiro'
-                ? 'motoboy_passageiro'
-                : 'motoboy_entregas';
+            const nextTipo = isMoto ? 'motoboy' : 'driver';
             const updatedUser: AppUser = {
               ...currentUser,
               avatar: configuredDriver.avatar || currentUser.avatar,
@@ -2695,9 +2668,7 @@ export default function App() {
                   ...currentUser!,
                   avatar: pendingDriver.avatar || currentUser?.avatar,
                   role: isMoto ? 'motoboy' : 'driver',
-                  tipo: pendingDriver.category === 'economica' ? 'motorista_economico' :
-                        pendingDriver.category === 'confort' ? 'motorista_confort' :
-                        pendingDriver.category === 'moto_passageiro' ? 'motoboy_passageiro' : 'motoboy_entregas',
+                  tipo: isMoto ? 'motoboy' : 'driver',
                   placa: pendingDriver.vehiclePlate,
                   driverData: pendingDriver,
                 };
