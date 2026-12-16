@@ -1606,6 +1606,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         {wizardStep === 6 && (
           <form
             onSubmit={handleSubmitDetails}
+            noValidate
             className="space-y-4 bg-white text-slate-900 border border-slate-200 p-5 sm:p-6 rounded-3xl shadow-xl"
           >
             {/* Resumo das 5 fotos já enviadas */}
@@ -1802,6 +1803,13 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               onOpenPrivacyPage={onOpenPrivacyPage}
               theme="light"
             />
+
+            {errorMessage && (
+              <div className="bg-rose-50 border-2 border-rose-400 text-rose-900 text-xs sm:text-sm p-3.5 rounded-2xl font-bold flex items-center gap-2.5 shadow-sm">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
             <div className="flex items-center gap-3">
               <button

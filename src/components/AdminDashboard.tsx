@@ -1024,6 +1024,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ...prev,
             [cleanEmail]: savedAppRes.record,
           }));
+        } else {
+          setDriverApplicationsMap((prev) => {
+            const cur = prev[cleanEmail];
+            return {
+              ...prev,
+              [cleanEmail]: {
+                ...(cur || {}),
+                email: cleanEmail,
+                name: cleanName,
+                phone: normalizedPhone,
+                whatsapp: normalizedPhone,
+                category: normalizedCat,
+                vehicleModel: cleanModel || cur?.vehicleModel || editingAdminUser.model || '',
+                vehicleColor: cleanColor || cur?.vehicleColor || '',
+                vehiclePlate: validatedPlate || cur?.vehiclePlate || editingAdminUser.plate || '',
+                vehicleYear: (!Number.isNaN(parsedYear) && parsedYear > 1990 ? parsedYear : undefined) || cur?.vehicleYear || Number(editingAdminUser.year) || 0,
+                cnh: (validatedCnh && !validatedCnh.includes('*') ? validatedCnh : undefined) || cur?.cnh || '',
+                cpf: (validatedCpf && !validatedCpf.includes('*') ? validatedCpf : undefined) || cur?.cpf || '',
+                pixKey: cleanPix || cur?.pixKey || '',
+                avatar: returnedPhoto || cur?.avatar || '',
+                approvalStatus: cur?.approvalStatus || 'pendente',
+              },
+            };
+          });
         }
       }
 
@@ -3311,10 +3335,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           });
                         }}
                         className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-heading font-black text-xs sm:text-sm shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-50"
-                        title="Preencher ou corrigir modelo, cor, placa, CPF, CNH e outros dados"
+                        title="Preencher ou corrigir Cor, CPF, modelo, placa, CNH e outros dados"
                       >
                         <Pencil className="w-4 h-4" />
-                        <span>Editar / Completar</span>
+                        <span>Editar</span>
                       </button>
 
                       <button
@@ -3342,16 +3366,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         disabled={isBusy}
                         onClick={() => handleApprovePendingDriver(app)}
                         title={
-                          hasAll5Photos
-                            ? 'Aprovar motorista'
-                            : 'Aprovar motorista mesmo se o sistema marcou pendência'
+                          missingCheck.isComplete && hasAll5Photos
+                            ? 'Aprovar condutor'
+                            : 'Aprovar condutor mesmo se faltar Cor, CPF ou outro dado'
                         }
                         className="flex-1 sm:flex-none px-6 py-3 rounded-xl font-heading font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-md cursor-pointer active:scale-95 disabled:opacity-50"
                       >
                         {isBusy ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
-                          <span>✅ Aprovar</span>
+                          <span>
+                            {missingCheck.isComplete ? '✅ Aprovar' : '✅ Aprovar mesmo assim'}
+                          </span>
                         )}
                       </button>
                     </div>
@@ -6438,16 +6464,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     !liveUser.isPassenger &&
                     !liveUser.isAdminRow &&
                     detailUserMeta.approvalStatus !== 'aprovado';
+                  const detailMissingCheck = evaluateConductorMissingFields({
+                    profilePhoto: liveUser.avatar,
+                    cnhFrontPhoto: detailUserMeta.cnhFrontPhoto,
+                    cnhBackPhoto: detailUserMeta.cnhBackPhoto,
+                    crlvPhoto: detailUserMeta.crlvPhoto,
+                    vehiclePhoto: detailUserMeta.vehiclePhoto,
+                    vehicleModel: liveUser.model,
+                    vehicleColor: detailUserMeta.vehicleColor,
+                    vehiclePlate: liveUser.plate,
+                    vehicleYear: detailUserMeta.vehicleYear || liveUser.year,
+                    cpf: detailUserMeta.cpf,
+                    cnh: detailUserMeta.cnh,
+                    pixKey: detailUserMeta.pixKey,
+                    isMoto: liveUser.isMotoboy,
+                  });
                   return (
                     <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleLiberar7Dias(liveUser.raw)}
-                        title="Ativar e aprovar condutor"
+                        title={
+                          isPendingConductorDetail && !detailMissingCheck.isComplete
+                            ? 'Aprovar condutor mesmo faltando Cor, CPF ou outro dado'
+                            : 'Ativar e aprovar condutor'
+                        }
                         className="flex-1 min-w-[100px] py-2.5 px-3 rounded-xl font-heading font-black text-xs flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95"
                       >
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>{isPendingConductorDetail ? 'Aprovar' : 'Ativar'}</span>
+                        <span>
+                          {isPendingConductorDetail
+                            ? detailMissingCheck.isComplete
+                              ? 'Aprovar'
+                              : 'Aprovar mesmo assim'
+                            : 'Ativar'}
+                        </span>
                       </button>
 
                   <button

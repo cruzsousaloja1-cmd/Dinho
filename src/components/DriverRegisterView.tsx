@@ -9,6 +9,7 @@ import { isValidEmail, isValidWhatsApp11, isValidPassword } from '../utils/secur
 import { LegalConsentSection } from './LegalConsentSection';
 import { checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase } from '../supabase';
 import { getRaceCircleIconUrl } from '../utils/brandAssets';
+import { validateCPF } from '../utils/documentValidation';
 
 interface DriverRegisterViewProps {
   onRegisterSuccess: (user: AppUser, newDriver: Driver) => void;
@@ -30,6 +31,7 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleColor, setVehicleColor] = useState('');
   const [vehicleYear, setVehicleYear] = useState('2024');
+  const [cpf, setCpf] = useState('');
   const [cnh, setCnh] = useState('');
   const [category, setCategory] = useState<VehicleCategory>('economica');
   const [avatar, setAvatar] = useState('');
@@ -78,12 +80,30 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
     const cleanPlate = vehiclePlate.trim().toUpperCase();
     const cleanModel = vehicleModel.trim();
     const cleanColor = vehicleColor.trim();
+    const cleanCpf = cpf.trim();
     const cleanCnh = cnh.trim();
 
-    if (!cleanName || !cleanEmail || !cleanPhone || !password || !cleanPlate || !cleanModel || !cleanColor || !cleanCnh) {
-      setErrorMessage('Por favor, preencha todos os campos obrigatórios (incluindo cor, placa, modelo e CNH).');
+    if (!cleanName || !cleanEmail || !cleanPhone || !password || !cleanPlate || !cleanModel || !cleanCnh) {
+      setErrorMessage('Por favor, preencha todos os campos obrigatórios (nome, e-mail, WhatsApp, senha, modelo, placa e CNH).');
       return;
     }
+
+    if (!cleanColor) {
+      setErrorMessage('Faltando: Cor do veículo. Preencha o campo Cor para continuar.');
+      return;
+    }
+
+    if (!cleanCpf) {
+      setErrorMessage('Faltando: CPF. Preencha o campo CPF para continuar.');
+      return;
+    }
+
+    const cpfCheck = validateCPF(cleanCpf);
+    if (!cpfCheck.valid) {
+      setErrorMessage(cpfCheck.error || 'CPF inválido. Digite o CPF correto.');
+      return;
+    }
+    const validatedCpf = cpfCheck.normalized || cleanCpf;
 
     if (!cnhFrontPhoto || !cnhBackPhoto || !crlvPhoto) {
       setErrorMessage('Envie as fotos obrigatórias da CNH (Frente), CNH (Verso) e do CRLV para análise do ADM.');
@@ -126,6 +146,8 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
         return;
       }
 
+      const isMotoReg = category === 'moto_passageiro' || category === 'moto_entrega';
+
       // Cria motorista com status pendente até o ADM aprovar
       const newDriver: Driver = {
         id: '',
@@ -133,8 +155,8 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
         avatar: avatar,
         phone: cleanPhone,
         email: cleanEmail,
-        cpf: '',
-        cnh: `${cleanCnh} - Categoria B (EAR)`,
+        cpf: validatedCpf,
+        cnh: `${cleanCnh} - Categoria ${isMotoReg ? 'A' : 'B'} (EAR)`,
         category,
         vehicleModel: cleanModel,
         vehiclePlate: cleanPlate,
@@ -169,22 +191,22 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
         email: newDriver.email,
         phone: newDriver.phone,
         whatsapp: cleanPhone,
-        role: 'driver',
-        tipo: 'driver',
+        role: isMotoReg ? 'motoboy' : 'driver',
+        tipo: isMotoReg ? 'motoboy' : 'driver',
         placa: cleanPlate,
         avatar: avatar,
         rating: 0,
         driverData: newDriver,
       };
 
-      saveUserAccount({
+      await saveUserAccount({
         id: appUser.id,
         name: appUser.name,
         email: cleanEmail,
         phone: cleanPhone,
         whatsapp: cleanPhone,
-        role: 'driver',
-        tipo: 'driver',
+        role: isMotoReg ? 'motoboy' : 'driver',
+        tipo: isMotoReg ? 'motoboy' : 'driver',
         placa: cleanPlate,
         password,
         avatar: avatar,
@@ -208,6 +230,7 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
         vehiclePlate: cleanPlate,
         vehicleYear: parseInt(vehicleYear, 10) || 2024,
         cnh: cleanCnh,
+        cpf: validatedCpf,
         avatar,
         cnhFrontPhoto,
         cnhBackPhoto,
@@ -350,7 +373,7 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
 
             <div className="space-y-1">
               <label className="text-white text-xs font-bold uppercase tracking-wider block">
-                COR DO CARRO *
+                COR DO VEÍCULO *
               </label>
               <input
                 type="text"
@@ -379,8 +402,8 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
             </div>
           </div>
 
-          {/* PLACA & CNH */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* PLACA, CPF & CNH */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-white text-xs font-bold uppercase tracking-wider block">
                 PLACA DO VEÍCULO *
@@ -392,6 +415,20 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
                 onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
                 placeholder="BRA2E19"
                 className="w-full bg-[#1a1a1a] border border-[#2a2a2a] text-white placeholder-zinc-500 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#ff6a00] transition-colors uppercase"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-white text-xs font-bold uppercase tracking-wider block">
+                CPF *
+              </label>
+              <input
+                type="text"
+                required
+                value={cpf}
+                onChange={(e) => setCpf(e.target.value)}
+                placeholder="000.000.000-00"
+                className="w-full bg-[#1a1a1a] border border-[#2a2a2a] text-white placeholder-zinc-500 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#ff6a00] transition-colors"
               />
             </div>
 

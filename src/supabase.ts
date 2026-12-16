@@ -88,8 +88,6 @@ const FORBIDDEN_INVENTED_COLS = new Set([
   'avatar_url',
   'foto_url',
   'bau',
-  'cor',
-  'cpf',
   'lat',
   'lng',
   'online',
@@ -252,6 +250,8 @@ CREATE TABLE IF NOT EXISTS public.motoristas (
   cor TEXT DEFAULT '',
   ano INTEGER DEFAULT 2023,
   cnh TEXT DEFAULT '',
+  cpf TEXT DEFAULT '',
+  chave_pix TEXT DEFAULT '',
   whatsapp TEXT DEFAULT '',
   foto_perfil TEXT,
   foto_cnh_frente TEXT,
@@ -268,6 +268,8 @@ CREATE TABLE IF NOT EXISTS public.motoristas (
 );
 
 ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS cor TEXT DEFAULT '';
+ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS cpf TEXT DEFAULT '';
+ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS chave_pix TEXT DEFAULT '';
 ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS whatsapp TEXT DEFAULT '';
 ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS foto_perfil TEXT;
 ALTER TABLE public.motoristas ADD COLUMN IF NOT EXISTS foto_cnh_frente TEXT;
@@ -2351,9 +2353,41 @@ function filterPayloadToExistingColumns(
  */
 export async function selectSafeUsuariosRows(applyFilter?: (q: any) => any): Promise<{ data: any[] | null; error: any }> {
   const knownCols = await getUsuariosTableColumns();
-  let cols = knownCols && knownCols.size > 0
-    ? SAFE_USUARIO_COLS_LIST.filter((c) => knownCols.has(c))
-    : ['id', 'created_at', 'nome', 'email', 'e-mail', 'celular', 'whatsapp', 'login', 'tipo', 'categoria', 'placa', 'modelo', 'ano', 'cnh', 'foto', 'avatar', 'rating', 'saldo', 'divida'];
+  const baseList =
+    knownCols && knownCols.size > 0
+      ? Array.from(new Set([...SAFE_USUARIO_COLS_LIST.filter((c) => knownCols.has(c)), 'cor', 'cpf', 'chave_pix']))
+      : [
+          'id',
+          'created_at',
+          'nome',
+          'email',
+          'e-mail',
+          'celular',
+          'whatsapp',
+          'login',
+          'tipo',
+          'categoria',
+          'placa',
+          'modelo',
+          'cor',
+          'ano',
+          'cpf',
+          'cnh',
+          'chave_pix',
+          'foto',
+          'foto_perfil',
+          'avatar',
+          'cnh_frente',
+          'cnh_verso',
+          'crlv',
+          'foto_moto',
+          'foto_carro',
+          'foto_veiculo',
+          'rating',
+          'saldo',
+          'divida',
+        ];
+  let cols = baseList;
 
   if (cols.length === 0) cols = ['id', 'nome', 'tipo'];
   let useFilter = Boolean(applyFilter);
@@ -5581,24 +5615,34 @@ export async function saveDriverApplicationSupabase(params: {
         .limit(1);
 
       const candidatePayload = { ...motoPayload };
-      for (let attempt = 0; attempt < 15; attempt++) {
+      for (let attempt = 0; attempt < 20; attempt++) {
         const res =
           existingMoto && existingMoto.length > 0
             ? await supabase.from('motoristas').update(candidatePayload).eq('id', existingMoto[0].id)
             : await supabase.from('motoristas').insert([candidatePayload]);
         if (!res.error) break;
         const msg = res.error.message || '';
-        const missingCol = extractMissingColumnFromSupabaseError(msg);
-        if (missingCol && missingCol in candidatePayload) {
-          delete candidatePayload[missingCol];
-          continue;
+        if (isMissingColumnError(res.error)) {
+          const missingCol = extractMissingColumnFromSupabaseError(msg);
+          let stripped = false;
+          if (missingCol && missingCol in candidatePayload) {
+            delete candidatePayload[missingCol];
+            stripped = true;
+          }
+          for (const k of Object.keys(candidatePayload)) {
+            if (msg.includes(k)) {
+              delete candidatePayload[k];
+              stripped = true;
+            }
+          }
+          if (stripped && Object.keys(candidatePayload).length > 0) continue;
         }
         break;
       }
     } catch {}
 
     // 2. Fallback garantido na tabela public.pagamentos (tipo = 'cadastro_motorista')
-    // Permite que mesmo sem SQL re-executado no Supabase o Painel ADM veja todas as fotos e aprove/reprove
+    // Permite que mesmo sem SQL re-executado no Supabase o Painel ADM veja todas as fotos, cor e CPF
     try {
       const metaEnvelope = JSON.stringify({
         category: record.category,
@@ -5624,8 +5668,9 @@ export async function saveDriverApplicationSupabase(params: {
         vehiclePhoto: record.vehiclePhoto || '',
       });
 
-      let existingPagId: string | number | undefined = prevLocal?.pagamentoId;
-      if (!existingPagId) {
+      const callerIsAdmin = await isCurrentCallerAdmin().catch(() => false);
+      let existingPagId: string | number | undefined = callerIsAdmin ? prevLocal?.pagamentoId : undefined;
+      if (callerIsAdmin && !existingPagId) {
         try {
           const { data: existingPayRows } = await supabase
             .from('pagamentos')
@@ -5998,14 +6043,29 @@ export async function approveOrRejectDriverSupabase(params: {
       .limit(1);
 
     if (existingMoto && existingMoto.length > 0) {
-      const candidate = { ...motoUpdate };
-      for (let i = 0; i < 6; i++) {
+      const candidate: Record<string, any> = {
+        ...motoUpdate,
+        ...(updatedRecord.vehicleColor ? { cor: updatedRecord.vehicleColor } : {}),
+        ...(updatedRecord.cpf ? { cpf: updatedRecord.cpf } : {}),
+      };
+      for (let i = 0; i < 12; i++) {
         const { error } = await supabase.from('motoristas').update(candidate).eq('id', existingMoto[0].id);
         if (!error) break;
-        const miss = extractMissingColumnFromSupabaseError(error.message || '');
-        if (miss && miss in candidate) {
-          delete candidate[miss];
-          continue;
+        const msg = error.message || '';
+        if (isMissingColumnError(error)) {
+          const miss = extractMissingColumnFromSupabaseError(msg);
+          let stripped = false;
+          if (miss && miss in candidate) {
+            delete candidate[miss];
+            stripped = true;
+          }
+          for (const k of Object.keys(candidate)) {
+            if (msg.includes(k)) {
+              delete candidate[k];
+              stripped = true;
+            }
+          }
+          if (stripped && Object.keys(candidate).length > 0) continue;
         }
         break;
       }
@@ -6029,13 +6089,24 @@ export async function approveOrRejectDriverSupabase(params: {
         foto_veiculo: updatedRecord.vehiclePhoto || '',
         ...motoUpdate,
       };
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 16; i++) {
         const { error } = await supabase.from('motoristas').insert([insertMoto]);
         if (!error) break;
-        const miss = extractMissingColumnFromSupabaseError(error.message || '');
-        if (miss && miss in insertMoto) {
-          delete insertMoto[miss];
-          continue;
+        const msg = error.message || '';
+        if (isMissingColumnError(error)) {
+          const miss = extractMissingColumnFromSupabaseError(msg);
+          let stripped = false;
+          if (miss && miss in insertMoto) {
+            delete insertMoto[miss];
+            stripped = true;
+          }
+          for (const k of Object.keys(insertMoto)) {
+            if (msg.includes(k)) {
+              delete insertMoto[k];
+              stripped = true;
+            }
+          }
+          if (stripped && Object.keys(insertMoto).length > 0) continue;
         }
         break;
       }

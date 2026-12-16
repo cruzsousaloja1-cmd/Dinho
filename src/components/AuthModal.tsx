@@ -28,7 +28,7 @@ import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { verifyUserLoginAsync, saveUserAccount, isAppUserAdmin } from '../services/userService';
 import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isValidEmail, isValidWhatsApp11, isValidPassword } from '../utils/security';
-import { validateCNH, validatePlate } from '../utils/documentValidation';
+import { validateCNH, validateCPF, validatePlate } from '../utils/documentValidation';
 import { LegalConsentSection } from './LegalConsentSection';
 import { checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase } from '../supabase';
 
@@ -67,6 +67,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [vehicleColor, setVehicleColor] = useState('');
   const [vehicleYear, setVehicleYear] = useState('');
   const [vehiclePlate, setVehiclePlate] = useState('');
+  const [cpf, setCpf] = useState('');
   const [cnh, setCnh] = useState('');
   const [cnhFrontPhoto, setCnhFrontPhoto] = useState('');
   const [cnhBackPhoto, setCnhBackPhoto] = useState('');
@@ -207,11 +208,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       let normalizedAuthPlate = vehiclePlate.trim().toUpperCase();
       let normalizedAuthCnh = cnh.trim();
+      let normalizedAuthCpf = cpf.trim();
       if (role === 'driver') {
-        if (!vehiclePlate.trim() || !vehicleModel.trim() || !vehicleColor.trim()) {
-          setErrorMessage('Informe placa, modelo e cor do veículo para solicitar aprovação.');
+        if (!vehicleModel.trim()) {
+          setErrorMessage('Faltando: Modelo do veículo. Preencha o modelo para continuar.');
           return;
         }
+        if (!vehicleColor.trim()) {
+          setErrorMessage('Faltando: Cor do veículo. Preencha a cor para continuar.');
+          return;
+        }
+        if (!vehiclePlate.trim()) {
+          setErrorMessage('Faltando: Placa do veículo. Preencha a placa para continuar.');
+          return;
+        }
+        if (!cpf.trim()) {
+          setErrorMessage('Faltando: CPF. Preencha seu CPF para continuar.');
+          return;
+        }
+        const cpfCheck = validateCPF(cpf);
+        if (!cpfCheck.valid) {
+          setErrorMessage(cpfCheck.error || 'CPF inválido. Digite o CPF correto.');
+          return;
+        }
+        normalizedAuthCpf = cpfCheck.normalized || normalizedAuthCpf;
+
         const plateCheck = validatePlate(vehiclePlate);
         if (!plateCheck.valid) {
           setErrorMessage(plateCheck.error || 'Placa inválida. Digite ABC-1234 ou ABC1D23.');
@@ -274,7 +295,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             avatar: avatar,
             phone: cleanPhone,
             email: cleanEmail,
-            cpf: '',
+            cpf: normalizedAuthCpf,
             cnh: normalizedAuthCnh ? `${normalizedAuthCnh} (EAR Aprovado)` : '',
             category: finalCategory,
             vehicleModel: vehicleModel.trim(),
@@ -311,14 +332,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
 
         const confirmedAt = new Date().toISOString();
-        const userTipo = role === 'driver' ? 'driver' : 'passenger';
+        const isMotoAuth =
+          createdDriver?.category === 'moto_passageiro' || createdDriver?.category === 'moto_entrega';
+        const userTipo = role === 'driver' ? (isMotoAuth ? 'motoboy' : 'driver') : 'passenger';
         const appUser: AppUser = {
           id: '',
           name: name.trim() || (cleanEmail.split('@')[0]),
           email: cleanEmail,
           phone: cleanPhone,
           whatsapp: cleanPhone,
-          role,
+          role: isMotoAuth ? 'motoboy' : role,
           tipo: userTipo,
           placa: createdDriver?.vehiclePlate || '',
           avatar: avatar,
@@ -369,7 +392,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             vehicleColor: createdDriver.vehicleColor,
             vehiclePlate: createdDriver.vehiclePlate,
             vehicleYear: createdDriver.vehicleYear,
-            cnh,
+            cnh: normalizedAuthCnh || cnh,
+            cpf: normalizedAuthCpf,
             avatar,
             cnhFrontPhoto,
             cnhBackPhoto,
@@ -380,6 +404,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             documentosAceitos: true,
             dataAceite: confirmedAt,
           }).catch(() => {});
+          if (isMotoAuth) {
+            appUser.role = 'motoboy';
+            appUser.tipo = 'motoboy';
+          }
         }
 
         try {
@@ -703,6 +731,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     onChange={(e) => setVehicleColor(e.target.value)}
                     placeholder="Ex: Prata"
                     className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 font-bold focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-0.5">
+                    CPF *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cpf}
+                    onChange={(e) => setCpf(e.target.value)}
+                    placeholder="000.000.000-00"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 font-mono font-bold focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-700 block mb-0.5">
+                    CNH *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cnh}
+                    onChange={(e) => setCnh(e.target.value)}
+                    placeholder="00000000000"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 font-mono font-bold focus:outline-none focus:border-amber-500"
                   />
                 </div>
               </div>
