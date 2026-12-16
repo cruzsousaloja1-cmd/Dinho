@@ -120,14 +120,14 @@ export function evaluateConductorMissingFields(
   let message: string;
 
   if (isComplete) {
-    title = 'RACE • Cadastro Completo';
+    title = 'RACE • AGUARDANDO APROVAÇÃO';
     message = 'Cadastro completo! AGUARDANDO APROVAÇÃO! - Equipe RACE';
   } else if (missingItems.length === 1) {
-    title = 'RACE • Aguardando Completar Cadastro';
-    message = `Aguardando completar cadastro - Você ainda não enviou: ${missingItems[0]}. Complete seu cadastro! - Equipe RACE`;
+    title = 'RACE • FALTANDO DOCUMENTOS';
+    message = `Faltando documentos - Você ainda não enviou: ${missingItems[0]}. Complete seu cadastro! - Equipe RACE`;
   } else {
-    title = 'RACE • Aguardando Completar Cadastro';
-    message = `Aguardando completar cadastro - Você ainda não enviou: ${missingItems.join(', ')}. Complete seu cadastro para ir para aprovação! - Equipe RACE`;
+    title = 'RACE • FALTANDO DOCUMENTOS';
+    message = `Faltando documentos - Você ainda não enviou: ${missingItems.join(', ')}. Complete seu cadastro para ir para aprovação! - Equipe RACE`;
   }
 
   const signature = isComplete ? 'COMPLETE' : `MISSING:${missingItems.join('|')}`;

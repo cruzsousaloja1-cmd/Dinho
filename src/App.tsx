@@ -746,14 +746,27 @@ export default function App() {
 
         if (isDriver && ownDriverEmail) {
           const myApp = (ownAppsMap as Record<string, any>)[ownDriverEmail];
-          if (
+          const statusChanged = Boolean(
             myApp &&
-            myApp.approvalStatus &&
-            (myApp.approvalStatus !== currentDriver.approvalStatus ||
-              (myApp.approvalStatus === 'reprovado' &&
-                myApp.rejectionReason &&
-                myApp.rejectionReason !== currentDriver.rejectionReason))
-          ) {
+              myApp.approvalStatus &&
+              (myApp.approvalStatus !== currentDriver.approvalStatus ||
+                (myApp.approvalStatus === 'reprovado' &&
+                  myApp.rejectionReason &&
+                  myApp.rejectionReason !== currentDriver.rejectionReason))
+          );
+          const hasMissingHydratedData = Boolean(
+            myApp &&
+              ((!currentDriver.cpf && myApp.cpf) ||
+                (!currentDriver.pixKey && myApp.pixKey) ||
+                (!currentDriver.cnh && myApp.cnh) ||
+                (!currentDriver.vehicleColor && myApp.vehicleColor) ||
+                (!currentDriver.vehiclePhoto && myApp.vehiclePhoto) ||
+                (!currentDriver.cnhFrontPhoto && myApp.cnhFrontPhoto) ||
+                (!currentDriver.cnhBackPhoto && myApp.cnhBackPhoto) ||
+                (!currentDriver.crlvPhoto && myApp.crlvPhoto) ||
+                (!currentDriver.avatar && myApp.avatar))
+          );
+          if (myApp && (statusChanged || hasMissingHydratedData)) {
             const merged = mergeDriverWithApplication(currentDriver, myApp);
             setCurrentDriver(merged);
             setCurrentUser((prev) => {
@@ -766,13 +779,13 @@ export default function App() {
               saveSessionUser(nextUser);
               return nextUser;
             });
-            if (myApp.approvalStatus === 'aprovado') {
+            if (statusChanged && myApp.approvalStatus === 'aprovado') {
               triggerPush(
                 '✅ Cadastro Aprovado!',
                 'Seu cadastro foi aprovado pelo ADM! Agora você já pode ficar ONLINE.',
                 'safety'
               );
-            } else if (myApp.approvalStatus === 'reprovado') {
+            } else if (statusChanged && myApp.approvalStatus === 'reprovado') {
               triggerPush(
                 '❌ Documento Reprovado',
                 myApp.rejectionReason || 'Seu documento [CNH Frente] foi reprovado. Envie novamente.',

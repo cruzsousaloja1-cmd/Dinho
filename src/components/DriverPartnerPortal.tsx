@@ -1149,6 +1149,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const [regCnhFrontPhoto, setRegCnhFrontPhoto] = useState('');
   const [regCnhBackPhoto, setRegCnhBackPhoto] = useState('');
   const [regCrlvPhoto, setRegCrlvPhoto] = useState('');
+  const [regVehiclePhoto, setRegVehiclePhoto] = useState('');
   const [acceptedContract, setAcceptedContract] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [acceptedLgpd, setAcceptedLgpd] = useState(false);
@@ -1365,8 +1366,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       return;
     }
 
-    if (!regCnhFrontPhoto || !regCnhBackPhoto || !regCrlvPhoto) {
-      setRegError('Envie as fotos obrigatórias da CNH (frente e verso) e do CRLV do veículo para aprovação do ADM.');
+    if (!regCnhFrontPhoto || !regCnhBackPhoto || !regCrlvPhoto || !regVehiclePhoto) {
+      setRegError('Envie as fotos obrigatórias da CNH (frente e verso), do CRLV e do veículo/moto para aprovação do ADM.');
       return;
     }
 
@@ -1477,6 +1478,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         vehiclePlate: validatedPlate,
         vehicleColor: regColor.trim(),
         vehicleYear: yearNum,
+        vehiclePhoto: regVehiclePhoto,
         cnhPhoto: regCnhFrontPhoto,
         cnhFrontPhoto: regCnhFrontPhoto,
         cnhBackPhoto: regCnhBackPhoto,
@@ -1554,10 +1556,13 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         vehiclePlate: newDriver.vehiclePlate,
         vehicleYear: newDriver.vehicleYear,
         cnh: newDriver.cnh,
+        cpf: newDriver.cpf,
+        pixKey: newDriver.pixKey,
         avatar: newDriver.avatar,
         cnhFrontPhoto: regCnhFrontPhoto,
         cnhBackPhoto: regCnhBackPhoto,
         crlvPhoto: regCrlvPhoto,
+        vehiclePhoto: regVehiclePhoto,
         approvalStatus: 'pendente',
         online: false,
         driverStatus: 'pending_approval',
@@ -2110,7 +2115,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         ? 'Documento Reprovado pelo ADM'
                         : driverMissingCheck.isComplete
                         ? 'AGUARDANDO APROVAÇÃO'
-                        : 'RACE • Aguardando Completar Cadastro'}
+                        : 'FALTANDO DOCUMENTOS • Aguardando Completar Cadastro'}
                     </strong>
                     <p className="font-semibold leading-snug">
                       {approvalStatus === 'reprovado'
@@ -4340,8 +4345,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     )}
                   </div>
 
-                  {/* Fotos Obrigatórias: CNH (Frente), CNH (Verso) e CRLV */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                  {/* Fotos Obrigatórias: CNH (Frente), CNH (Verso), CRLV e Veículo */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                     <label className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border-2 border-dashed cursor-pointer text-center gap-2 transition-colors ${regCnhFrontPhoto ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-300 hover:border-amber-500'}`}>
                       <input
                         type="file"
@@ -4400,6 +4405,31 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         <>
                           <Camera className="w-5 h-5 text-amber-600" />
                           <span className="text-xs font-bold text-slate-800">Foto do CRLV *</span>
+                          <span className="text-[11px] text-rose-600 font-bold">Obrigatória</span>
+                        </>
+                      )}
+                    </label>
+
+                    <label className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border-2 border-dashed cursor-pointer text-center gap-2 transition-colors ${regVehiclePhoto ? 'bg-emerald-50 border-emerald-400' : 'bg-white border-slate-300 hover:border-amber-500'}`}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleRegDocPhotoUpload(e, setRegVehiclePhoto)}
+                      />
+                      {regVehiclePhoto ? (
+                        <>
+                          <img src={regVehiclePhoto} alt="Veículo" className="w-full h-24 object-cover rounded-xl" />
+                          <span className="text-xs font-bold text-emerald-700">
+                            {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' ? 'Foto da Moto ✓' : 'Foto do Carro ✓'}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="w-5 h-5 text-amber-600" />
+                          <span className="text-xs font-bold text-slate-800">
+                            {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' ? 'Foto da Moto *' : 'Foto do Carro (Frente) *'}
+                          </span>
                           <span className="text-[11px] text-rose-600 font-bold">Obrigatória</span>
                         </>
                       )}

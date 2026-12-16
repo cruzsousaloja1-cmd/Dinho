@@ -3590,9 +3590,13 @@ export async function updateMotoristaSupabase(
     cor?: string;
     cnh: string;
     cpf?: string;
+    chave_pix?: string;
     bau?: string;
+    foto_perfil?: string;
     foto_veiculo?: string;
     foto_cnh?: string;
+    foto_cnh_frente?: string;
+    foto_cnh_verso?: string;
     foto_crlv?: string;
     exigencias_confirmadas?: boolean;
     tipo?: string;
@@ -3634,11 +3638,29 @@ export async function updateMotoristaSupabase(
     };
 
     if (knownCols && knownCols.size > 0) {
+      if (params.cor && knownCols.has('cor')) {
+        updatePayload.cor = params.cor;
+      }
+      if (params.cpf && knownCols.has('cpf')) {
+        updatePayload.cpf = params.cpf;
+      }
+      if (params.chave_pix && knownCols.has('chave_pix')) {
+        updatePayload.chave_pix = params.chave_pix;
+      }
+      if (params.foto_perfil && knownCols.has('foto_perfil')) {
+        updatePayload.foto_perfil = await compressImageToMax200KB(params.foto_perfil);
+      }
       if (params.foto_veiculo && knownCols.has('foto_veiculo')) {
         updatePayload.foto_veiculo = await compressImageToMax200KB(params.foto_veiculo);
       }
       if (params.foto_cnh && knownCols.has('foto_cnh')) {
         updatePayload.foto_cnh = await compressImageToMax200KB(params.foto_cnh);
+      }
+      if (params.foto_cnh_frente && knownCols.has('foto_cnh_frente')) {
+        updatePayload.foto_cnh_frente = await compressImageToMax200KB(params.foto_cnh_frente);
+      }
+      if (params.foto_cnh_verso && knownCols.has('foto_cnh_verso')) {
+        updatePayload.foto_cnh_verso = await compressImageToMax200KB(params.foto_cnh_verso);
       }
       if (params.foto_crlv && knownCols.has('foto_crlv')) {
         updatePayload.foto_crlv = await compressImageToMax200KB(params.foto_crlv);
@@ -3777,11 +3799,14 @@ export async function saveUsuarioSupabase(user: {
   cor?: string;
   cnh?: string;
   cpf?: string;
+  chave_pix?: string;
   bau?: string;
   foto?: string;
   avatar?: string;
   foto_veiculo?: string;
   foto_cnh?: string;
+  foto_cnh_frente?: string;
+  foto_cnh_verso?: string;
   foto_crlv?: string;
   exigencias_confirmadas?: boolean;
   rating?: number;
@@ -3871,13 +3896,22 @@ export async function saveUsuarioSupabase(user: {
         if (user.categoria !== undefined && user.categoria !== '') updateData.categoria = user.categoria;
         if (user.placa !== undefined && user.placa !== '') updateData.placa = user.placa;
         if (user.modelo !== undefined && user.modelo !== '') updateData.modelo = user.modelo;
+        if (user.cor !== undefined && user.cor !== '' && allowedCols.has('cor')) updateData.cor = user.cor;
         if (user.ano !== undefined && user.ano !== '') updateData.ano = user.ano;
         if (user.cnh !== undefined && user.cnh !== '') updateData.cnh = user.cnh;
+        if (user.cpf !== undefined && user.cpf !== '' && allowedCols.has('cpf')) updateData.cpf = user.cpf;
+        if (user.chave_pix !== undefined && user.chave_pix !== '' && allowedCols.has('chave_pix')) updateData.chave_pix = user.chave_pix;
         if (user.foto_veiculo && allowedCols.has('foto_veiculo')) {
           updateData.foto_veiculo = await compressImageToMax200KB(user.foto_veiculo);
         }
         if (user.foto_cnh && allowedCols.has('foto_cnh')) {
           updateData.foto_cnh = await compressImageToMax200KB(user.foto_cnh);
+        }
+        if (user.foto_cnh_frente && allowedCols.has('foto_cnh_frente')) {
+          updateData.foto_cnh_frente = await compressImageToMax200KB(user.foto_cnh_frente);
+        }
+        if (user.foto_cnh_verso && allowedCols.has('foto_cnh_verso')) {
+          updateData.foto_cnh_verso = await compressImageToMax200KB(user.foto_cnh_verso);
         }
         if (user.foto_crlv && allowedCols.has('foto_crlv')) {
           updateData.foto_crlv = await compressImageToMax200KB(user.foto_crlv);
@@ -4761,7 +4795,9 @@ export function mergeDriverWithApplication(
     vehicleColor: effectiveColor,
     vehiclePlate: effectivePlate,
     vehicleYear: Number(app.vehicleYear) || driver.vehicleYear,
-    cnh: app.cnh || driver.cnh,
+    cpf: app.cpf || driver.cpf || '',
+    cnh: app.cnh || driver.cnh || '',
+    pixKey: app.pixKey || driver.pixKey || '',
     cnhFrontPhoto: app.cnhFrontPhoto || driver.cnhFrontPhoto || driver.cnhPhoto || '',
     cnhBackPhoto: app.cnhBackPhoto || driver.cnhBackPhoto || '',
     cnhPhoto: app.cnhFrontPhoto || driver.cnhPhoto || '',
@@ -4784,7 +4820,10 @@ export function mergeDriverWithApplication(
     requirementsConfirmed:
       typeof app.documentosAceitos === 'boolean'
         ? app.documentosAceitos
-        : driver.requirementsConfirmed,
+        : Boolean(
+            driver.requirementsConfirmed ||
+              (effectivePlate && effectiveModel && (app.cnhFrontPhoto || driver.cnhFrontPhoto))
+          ),
   };
 }
 
@@ -4882,7 +4921,7 @@ export async function saveDriverApplicationSupabase(params: {
     vehicleModel: params.vehicleModel || prevLocal?.vehicleModel || '',
     vehicleColor: params.vehicleColor || prevLocal?.vehicleColor || '',
     vehiclePlate: (params.vehiclePlate || prevLocal?.vehiclePlate || '').toUpperCase(),
-    vehicleYear: Number(params.vehicleYear) || prevLocal?.vehicleYear || 2023,
+    vehicleYear: Number(params.vehicleYear) || prevLocal?.vehicleYear || 0,
     cnh: params.cnh || prevLocal?.cnh || '',
     cpf: params.cpf || prevLocal?.cpf || '',
     pixKey: params.pixKey || prevLocal?.pixKey || '',
@@ -4919,6 +4958,8 @@ export async function saveDriverApplicationSupabase(params: {
         cor: record.vehicleColor,
         ano: record.vehicleYear,
         cnh: record.cnh || '',
+        cpf: record.cpf || '',
+        chave_pix: record.pixKey || '',
         whatsapp: record.whatsapp || record.phone || '',
         foto_perfil: record.avatar || '',
         foto_cnh_frente: record.cnhFrontPhoto || '',
@@ -4992,7 +5033,24 @@ export async function saveDriverApplicationSupabase(params: {
         vehiclePhoto: record.vehiclePhoto || '',
       });
 
+      let existingPagId: string | number | undefined = prevLocal?.pagamentoId;
+      if (!existingPagId) {
+        try {
+          const { data: existingPayRows } = await supabase
+            .from('pagamentos')
+            .select('id')
+            .eq('tipo', 'cadastro_motorista')
+            .eq('email_motorista', cleanEmail)
+            .order('id', { ascending: false })
+            .limit(1);
+          if (existingPayRows && existingPayRows.length > 0 && existingPayRows[0]?.id !== undefined) {
+            existingPagId = existingPayRows[0].id;
+          }
+        } catch {}
+      }
+
       const payRes = await savePagamentoSupabase({
+        id: existingPagId,
         id_motorista: params.id,
         nome_motorista: record.name,
         email_motorista: cleanEmail,
@@ -5076,7 +5134,7 @@ export async function fetchDriverApplicationsSupabase(
           vehicleModel: String(meta.vehicleModel || prev?.vehicleModel || ''),
           vehicleColor: String(meta.vehicleColor || prev?.vehicleColor || ''),
           vehiclePlate: String(meta.vehiclePlate || prev?.vehiclePlate || '').toUpperCase(),
-          vehicleYear: Number(meta.vehicleYear) || prev?.vehicleYear || 2023,
+          vehicleYear: Number(meta.vehicleYear) || prev?.vehicleYear || 0,
           cnh: String(meta.cnh || prev?.cnh || ''),
           cpf: String(meta.cpf || prev?.cpf || ''),
           pixKey: String(meta.pixKey || prev?.pixKey || ''),
@@ -5131,8 +5189,10 @@ export async function fetchDriverApplicationsSupabase(
           vehicleModel: String(m.modelo || prev?.vehicleModel || ''),
           vehicleColor: String(m.cor || prev?.vehicleColor || ''),
           vehiclePlate: String(m.placa || prev?.vehiclePlate || '').toUpperCase(),
-          vehicleYear: Number(m.ano) || prev?.vehicleYear || 2023,
+          vehicleYear: Number(m.ano) || prev?.vehicleYear || 0,
           cnh: String(m.cnh || prev?.cnh || ''),
+          cpf: String(m.cpf || prev?.cpf || ''),
+          pixKey: String(m.chave_pix || m.pix_key || prev?.pixKey || ''),
           avatar: String(m.foto_perfil || prev?.avatar || ''),
           cnhFrontPhoto: String(m.foto_cnh_frente || prev?.cnhFrontPhoto || ''),
           cnhBackPhoto: String(m.foto_cnh_verso || prev?.cnhBackPhoto || ''),
@@ -5250,6 +5310,8 @@ export async function approveOrRejectDriverSupabase(params: {
         cor: updatedRecord.vehicleColor,
         ano: updatedRecord.vehicleYear,
         cnh: updatedRecord.cnh || '',
+        cpf: updatedRecord.cpf || '',
+        chave_pix: updatedRecord.pixKey || '',
         whatsapp: updatedRecord.whatsapp || '',
         foto_perfil: updatedRecord.avatar || '',
         foto_cnh_frente: updatedRecord.cnhFrontPhoto || '',
@@ -5289,7 +5351,11 @@ export async function approveOrRejectDriverSupabase(params: {
           vehicleColor: updatedRecord.vehicleColor,
           vehiclePlate: updatedRecord.vehiclePlate,
           vehicleYear: updatedRecord.vehicleYear,
-          cnh: updatedRecord.cnh || '',
+          cnh: updatedRecord.cnh || prevMeta.cnh || '',
+          cpf: updatedRecord.cpf || prevMeta.cpf || '',
+          pixKey: updatedRecord.pixKey || prevMeta.pixKey || '',
+          phone: updatedRecord.phone || prevMeta.phone || '',
+          whatsapp: updatedRecord.whatsapp || prevMeta.whatsapp || '',
           rejectionReason: reason,
           approvedAt: approvedAt || '',
         });
@@ -5315,6 +5381,10 @@ export async function approveOrRejectDriverSupabase(params: {
           vehiclePlate: updatedRecord.vehiclePlate,
           vehicleYear: updatedRecord.vehicleYear,
           cnh: updatedRecord.cnh || '',
+          cpf: updatedRecord.cpf || '',
+          pixKey: updatedRecord.pixKey || '',
+          phone: updatedRecord.phone || '',
+          whatsapp: updatedRecord.whatsapp || '',
           rejectionReason: reason,
           approvedAt: approvedAt || '',
         }),
@@ -5410,8 +5480,8 @@ export function mapSupabaseRowToDriver(u: any): Driver {
     totalRides: 0,
     vehicleModel: u.modelo || '',
     vehiclePlate: u.placa || '',
-    vehicleColor: u.cor || '',
-    vehicleYear: Number(u.ano) || 2023,
+    vehicleColor: u.cor || localApp?.vehicleColor || '',
+    vehicleYear: Number(u.ano) || localApp?.vehicleYear || 0,
     vehiclePhoto: u.foto_veiculo || '',
     cnhPhoto: u.foto_cnh_frente || u.foto_cnh || '',
     cnhFrontPhoto: u.foto_cnh_frente || u.foto_cnh || '',
@@ -5420,8 +5490,9 @@ export function mapSupabaseRowToDriver(u: any): Driver {
     approvalStatus,
     rejectionReason: u.motivo_reprovacao || '',
     approvedAt: u.aprovado_em || '',
-    cpf: u.cpf || '',
-    cnh: u.cnh || '',
+    cpf: u.cpf || localApp?.cpf || '',
+    cnh: u.cnh || localApp?.cnh || '',
+    pixKey: u.chave_pix || u.pix || localApp?.pixKey || '',
     trunkType: u.bau || undefined,
     hasTrunk: Boolean(u.bau && !String(u.bau).toLowerCase().includes('não') && !String(u.bau).toLowerCase().includes('sem')),
     requirementsConfirmed: docsConfirmed,

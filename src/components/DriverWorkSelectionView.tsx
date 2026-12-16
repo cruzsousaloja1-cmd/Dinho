@@ -441,8 +441,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[11px] font-mono font-black uppercase tracking-wider">
             {missingCheck.isComplete
-              ? 'RACE • Cadastro Completo'
-              : `RACE • Faltam ${missingCheck.missingItems.length} ${missingCheck.missingItems.length === 1 ? 'item' : 'itens'}`}
+              ? 'RACE • AGUARDANDO APROVAÇÃO'
+              : `RACE • FALTANDO DOCUMENTOS (${missingCheck.missingItems.length})`}
           </span>
           {onOpenNotifications && (
             <button
@@ -801,6 +801,14 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         cor: cleanColor,
         cnh: validatedCnh,
         cpf: validatedCpf,
+        chave_pix: cleanPix,
+        foto_perfil: finalAvatarUrl,
+        foto_veiculo: vehiclePhoto,
+        foto_cnh: cnhFrontPhoto,
+        foto_cnh_frente: cnhFrontPhoto,
+        foto_cnh_verso: cnhBackPhoto,
+        foto_crlv: crlvPhoto,
+        exigencias_confirmadas: true,
         tipo: selectedCategory.userTipo,
         documentos_aceitos: true,
         aceitou_contrato: true,
@@ -821,9 +829,18 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           categoria: selectedCategory.title,
           placa: validatedPlate,
           modelo: cleanModel,
+          cor: cleanColor,
           ano: yearNum,
           cnh: validatedCnh,
+          cpf: validatedCpf,
+          chave_pix: cleanPix,
           foto: finalAvatarUrl,
+          foto_veiculo: vehiclePhoto,
+          foto_cnh: cnhFrontPhoto,
+          foto_cnh_frente: cnhFrontPhoto,
+          foto_cnh_verso: cnhBackPhoto,
+          foto_crlv: crlvPhoto,
+          exigencias_confirmadas: true,
           documentos_aceitos: true,
           aceitou_contrato: true,
           aceitou_termos: true,
