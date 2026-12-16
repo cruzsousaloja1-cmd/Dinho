@@ -25,9 +25,13 @@ import {
   saveUsuarioSupabase,
   setDriverRequirementsConfirmedLocal,
   saveDriverApplicationSupabase,
-  uploadProfilePhotoSupabase,
+  uploadConductorDocumentPhotoSupabase,
+  saveUsuarioDocPhotoColumnsSupabase,
+  fetchDriverApplicationsSupabase,
+  getLocalDriverApprovalsMap,
+  setLocalDriverApprovalRecord,
+  ConductorPhotoType,
 } from '../supabase';
-import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isBasicPopularOneLiterModel } from '../services/vehicleValidationService';
 import { LegalConsentSection } from './LegalConsentSection';
 import { validateCPF, validateCNH, validatePlate } from '../utils/documentValidation';
@@ -237,16 +241,6 @@ interface DriverWorkSelectionViewProps {
   onOpenNotifications?: () => void;
 }
 
-function compressUploadImage(file: File, callback: (dataUrl: string) => void) {
-  compressImageToMax200KB(file)
-    .then((dataUrl) => {
-      if (dataUrl) callback(dataUrl);
-    })
-    .catch((err) => {
-      console.log('Erro ao comprimir foto:', err);
-    });
-}
-
 export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = ({
   currentUser,
   onCompleteDriverRegister,
@@ -352,9 +346,120 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   const [acceptedPrivacy, setAcceptedPrivacy] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [uploadingStep, setUploadingStep] = useState<1 | 2 | 3 | 4 | 5 | null>(null);
 
   const selectedCategory = WORK_CATEGORIES[selectedKey];
   const isCarCategoryGlobal = selectedCategory.role === 'driver';
+
+  useEffect(() => {
+    const cleanEm = String(currentUser.email || '').trim().toLowerCase();
+    if (!cleanEm) return;
+    let active = true;
+    fetchDriverApplicationsSupabase(cleanEm)
+      .then((map) => {
+        if (!active) return;
+        const rec = map?.[cleanEm];
+        if (!rec) return;
+        if (rec.avatar) setProfilePhoto((prev) => prev || rec.avatar || '');
+        if (rec.cnhFrontPhoto) setCnhFrontPhoto((prev) => prev || rec.cnhFrontPhoto || '');
+        if (rec.cnhBackPhoto) setCnhBackPhoto((prev) => prev || rec.cnhBackPhoto || '');
+        if (rec.crlvPhoto) setCrlvPhoto((prev) => prev || rec.crlvPhoto || '');
+        if (rec.vehiclePhoto) setVehiclePhoto((prev) => prev || rec.vehiclePhoto || '');
+        if (rec.vehicleModel) setModel((prev) => prev || rec.vehicleModel || '');
+        if (rec.vehicleColor) setColor((prev) => prev || rec.vehicleColor || '');
+        if (rec.vehiclePlate) setPlate((prev) => prev || rec.vehiclePlate || '');
+        if (rec.vehicleYear) setYear((prev) => prev || String(rec.vehicleYear));
+        if (rec.cnh) setCnh((prev) => prev || rec.cnh || '');
+        if (rec.cpf) setCpf((prev) => prev || rec.cpf || '');
+        if (rec.pixKey) setPixKey((prev) => prev || rec.pixKey || '');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser.email]);
+
+  const handleSelectAndUploadStepPhoto = async (
+    step: 1 | 2 | 3 | 4 | 5,
+    file: File,
+    docType: ConductorPhotoType,
+    setter: (val: string) => void
+  ) => {
+    setErrorMessage(null);
+    setUploadingStep(step);
+    try {
+      const cleanEm = String(currentUser.email || '').trim().toLowerCase();
+      const uploadRes = await uploadConductorDocumentPhotoSupabase({
+        photo: file,
+        docType,
+        identifier: cleanEm || currentUser.id || 'condutor',
+      });
+      const resolvedUrl = uploadRes.url || uploadRes.compressedDataUrl || '';
+      if (!resolvedUrl) {
+        setErrorMessage(uploadRes.error || 'Não foi possível processar a foto. Tente outra imagem.');
+        return;
+      }
+      setter(resolvedUrl);
+      if (step === 1) {
+        setProfilePhotoFile(file);
+      }
+
+      if (cleanEm) {
+        const isMotoDoc = !isCarCategoryGlobal;
+        const fieldPatch =
+          step === 1
+            ? { avatar: resolvedUrl }
+            : step === 2
+            ? { cnhFrontPhoto: resolvedUrl }
+            : step === 3
+            ? { cnhBackPhoto: resolvedUrl }
+            : step === 4
+            ? { crlvPhoto: resolvedUrl }
+            : { vehiclePhoto: resolvedUrl };
+
+        const existingLocal = getLocalDriverApprovalsMap()[cleanEm];
+        setLocalDriverApprovalRecord({
+          ...(existingLocal || {}),
+          id: existingLocal?.id || currentUser.id,
+          email: cleanEm,
+          name: existingLocal?.name || currentUser.name,
+          phone: existingLocal?.phone || currentUser.phone,
+          whatsapp: existingLocal?.whatsapp || currentUser.whatsapp || currentUser.phone,
+          category: existingLocal?.category || selectedCategory.vehicleCategory,
+          vehicleModel: model.trim() || existingLocal?.vehicleModel || '',
+          vehicleColor: color.trim() || existingLocal?.vehicleColor || '',
+          vehiclePlate: plate.trim().toUpperCase() || existingLocal?.vehiclePlate || '',
+          vehicleYear: Number(year) || existingLocal?.vehicleYear || 0,
+          cnh: cnh.trim() || existingLocal?.cnh || '',
+          cpf: cpf.trim() || existingLocal?.cpf || '',
+          pixKey: pixKey.trim() || existingLocal?.pixKey || '',
+          approvalStatus: existingLocal?.approvalStatus || currentUser.driverData?.approvalStatus || 'pendente',
+          online: existingLocal?.online ?? false,
+          driverStatus: existingLocal?.driverStatus || 'pending_approval',
+          ...fieldPatch,
+        });
+
+        await saveUsuarioDocPhotoColumnsSupabase({
+          email: cleanEm,
+          userId: currentUser.id,
+          isMoto: isMotoDoc,
+          foto_perfil: step === 1 ? resolvedUrl : profilePhoto || existingLocal?.avatar || '',
+          cnh_frente: step === 2 ? resolvedUrl : cnhFrontPhoto || existingLocal?.cnhFrontPhoto || '',
+          cnh_verso: step === 3 ? resolvedUrl : cnhBackPhoto || existingLocal?.cnhBackPhoto || '',
+          crlv: step === 4 ? resolvedUrl : crlvPhoto || existingLocal?.crlvPhoto || '',
+          foto_veiculo: step === 5 ? resolvedUrl : vehiclePhoto || existingLocal?.vehiclePhoto || '',
+        });
+      }
+
+      if (!uploadRes.storageUploaded && uploadRes.error) {
+        setErrorMessage(`Aviso no upload da foto (${uploadRes.error}). Tente novamente se não aparecer no ADM.`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Falha ao enviar foto. Tente novamente.');
+    } finally {
+      setUploadingStep((prev) => (prev === step ? null : prev));
+    }
+  };
 
   // Verificação automática em tempo real do que falta no cadastro do condutor (sempre como Equipe RACE)
   const missingCheck = useMemo(
@@ -672,20 +777,38 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       const keepApproved = existingDriver?.approvalStatus === 'aprovado';
       const nextApprovalStatus = keepApproved ? 'aprovado' : 'pendente';
 
-      let finalAvatarUrl = profilePhoto || currentUser.avatar || existingDriver?.avatar || '';
-      if (profilePhotoFile) {
+      const ensureRemoteUrl = async (raw: string, docType: ConductorPhotoType, fileOverride?: File | null) => {
+        if (!raw && !fileOverride) return '';
+        if (!fileOverride && (raw.startsWith('http://') || raw.startsWith('https://'))) return raw;
         try {
-          const uploadRes = await uploadProfilePhotoSupabase({
-            photo: profilePhotoFile,
+          const up = await uploadConductorDocumentPhotoSupabase({
+            photo: fileOverride || raw,
+            docType,
             identifier: currentUser.email || currentUser.id,
           });
-          if (uploadRes?.url) {
-            finalAvatarUrl = uploadRes.url;
-          }
+          return up.url || up.compressedDataUrl || raw;
         } catch {
-          // Mantém preview comprimido em base64 caso Storage falhe
+          return raw;
         }
-      }
+      };
+
+      const [
+        finalAvatarUrl,
+        finalCnhFrontUrl,
+        finalCnhBackUrl,
+        finalCrlvUrl,
+        finalVehicleUrl,
+      ] = await Promise.all([
+        ensureRemoteUrl(
+          profilePhoto || currentUser.avatar || existingDriver?.avatar || '',
+          'foto_perfil',
+          profilePhotoFile
+        ),
+        ensureRemoteUrl(cnhFrontPhoto, 'cnh_frente'),
+        ensureRemoteUrl(cnhBackPhoto, 'cnh_verso'),
+        ensureRemoteUrl(crlvPhoto, 'crlv'),
+        ensureRemoteUrl(vehiclePhoto, isCarCategory ? 'foto_carro' : 'foto_moto'),
+      ]);
 
       const newDriver: Driver = {
         ...(existingDriver || {}),
@@ -706,11 +829,11 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         vehiclePlate: validatedPlate,
         vehicleColor: cleanColor,
         vehicleYear: yearNum,
-        vehiclePhoto: vehiclePhoto || undefined,
-        cnhPhoto: cnhFrontPhoto || undefined,
-        cnhFrontPhoto: cnhFrontPhoto || undefined,
-        cnhBackPhoto: cnhBackPhoto || undefined,
-        crlvPhoto: crlvPhoto || undefined,
+        vehiclePhoto: finalVehicleUrl || undefined,
+        cnhPhoto: finalCnhFrontUrl || undefined,
+        cnhFrontPhoto: finalCnhFrontUrl || undefined,
+        cnhBackPhoto: finalCnhBackUrl || undefined,
+        crlvPhoto: finalCrlvUrl || undefined,
         approvalStatus: nextApprovalStatus,
         rejectionReason: nextApprovalStatus === 'pendente' ? '' : existingDriver?.rejectionReason,
         hasTrunk: !isCarCategory && hasTrunk === 'Sim',
@@ -780,10 +903,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         cpf: validatedCpf,
         pixKey: cleanPix,
         avatar: finalAvatarUrl,
-        cnhFrontPhoto,
-        cnhBackPhoto,
-        crlvPhoto,
-        vehiclePhoto,
+        cnhFrontPhoto: finalCnhFrontUrl,
+        cnhBackPhoto: finalCnhBackUrl,
+        crlvPhoto: finalCrlvUrl,
+        vehiclePhoto: finalVehicleUrl,
         approvalStatus: nextApprovalStatus,
         rejectionReason: nextApprovalStatus === 'pendente' ? '' : existingDriver?.rejectionReason,
         online: false,
@@ -803,11 +926,16 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         cpf: validatedCpf,
         chave_pix: cleanPix,
         foto_perfil: finalAvatarUrl,
-        foto_veiculo: vehiclePhoto,
-        foto_cnh: cnhFrontPhoto,
-        foto_cnh_frente: cnhFrontPhoto,
-        foto_cnh_verso: cnhBackPhoto,
-        foto_crlv: crlvPhoto,
+        cnh_frente: finalCnhFrontUrl,
+        cnh_verso: finalCnhBackUrl,
+        crlv: finalCrlvUrl,
+        foto_moto: !isCarCategory ? finalVehicleUrl : undefined,
+        foto_carro: isCarCategory ? finalVehicleUrl : undefined,
+        foto_veiculo: finalVehicleUrl,
+        foto_cnh: finalCnhFrontUrl,
+        foto_cnh_frente: finalCnhFrontUrl,
+        foto_cnh_verso: finalCnhBackUrl,
+        foto_crlv: finalCrlvUrl,
         exigencias_confirmadas: true,
         tipo: selectedCategory.userTipo,
         documentos_aceitos: true,
@@ -834,12 +962,18 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           cnh: validatedCnh,
           cpf: validatedCpf,
           chave_pix: cleanPix,
+          foto_perfil: finalAvatarUrl,
           foto: finalAvatarUrl,
-          foto_veiculo: vehiclePhoto,
-          foto_cnh: cnhFrontPhoto,
-          foto_cnh_frente: cnhFrontPhoto,
-          foto_cnh_verso: cnhBackPhoto,
-          foto_crlv: crlvPhoto,
+          cnh_frente: finalCnhFrontUrl,
+          cnh_verso: finalCnhBackUrl,
+          crlv: finalCrlvUrl,
+          foto_moto: !isCarCategory ? finalVehicleUrl : undefined,
+          foto_carro: isCarCategory ? finalVehicleUrl : undefined,
+          foto_veiculo: finalVehicleUrl,
+          foto_cnh: finalCnhFrontUrl,
+          foto_cnh_frente: finalCnhFrontUrl,
+          foto_cnh_verso: finalCnhBackUrl,
+          foto_crlv: finalCrlvUrl,
           exigencias_confirmadas: true,
           documentos_aceitos: true,
           aceitou_contrato: true,
@@ -1116,7 +1250,19 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               if (f) opts.onSelectFile(f);
             }}
           />
-          {opts.photoUrl ? (
+          {uploadingStep === wizardStep ? (
+            <>
+              <Loader2 className="w-10 h-10 text-[#ff6a00] animate-spin" />
+              <div className="space-y-1">
+                <span className="block text-base font-heading font-black text-slate-900">
+                  Salvando {opts.label} no Supabase...
+                </span>
+                <span className="block text-xs font-medium text-slate-600">
+                  Aguarde alguns segundos até concluir o envio da foto.
+                </span>
+              </div>
+            </>
+          ) : opts.photoUrl ? (
             <>
               <img
                 src={opts.photoUrl}
@@ -1163,8 +1309,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         <div className="flex items-center justify-between gap-3 pt-2">
           <button
             type="button"
+            disabled={uploadingStep === wizardStep}
             onClick={handlePrevWizardStep}
-            className="px-5 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-black text-sm flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-5 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-black text-sm flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Voltar</span>
@@ -1172,14 +1319,17 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
 
           <button
             type="button"
+            disabled={uploadingStep === wizardStep}
             onClick={handleNextWizardStep}
-            className={`flex-1 py-3.5 px-6 rounded-2xl font-heading font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md ${
+            className={`flex-1 py-3.5 px-6 rounded-2xl font-heading font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md disabled:opacity-60 ${
               opts.photoUrl
                 ? 'bg-[#ff6a00] hover:bg-[#e05e00] text-white active:scale-[0.99]'
                 : 'bg-slate-900 hover:bg-slate-800 text-white'
             }`}
           >
-            <span>Continuar para Passo {wizardStep + 1}</span>
+            <span>
+              {uploadingStep === wizardStep ? 'Enviando foto...' : `Continuar para Passo ${wizardStep + 1}`}
+            </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -1335,11 +1485,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               label: 'Foto de perfil (rosto)',
               hint: 'Centralize seu rosto em local iluminado. Essa foto aparecerá para os passageiros e no ADM.',
               isCircular: true,
-              onSelectFile: (file) => {
-                setProfilePhotoFile(file);
-                setErrorMessage(null);
-                compressUploadImage(file, setProfilePhoto);
-              },
+              onSelectFile: (file) =>
+                handleSelectAndUploadStepPhoto(1, file, 'foto_perfil', setProfilePhoto),
             })}
           </div>
         )}
@@ -1350,10 +1497,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               photoUrl: cnhFrontPhoto,
               label: 'CNH Frente',
               hint: `Envie uma foto nítida da frente da sua ${isCarCategory ? 'CNH B' : 'CNH A'}, sem cortes e sem reflexo.`,
-              onSelectFile: (file) => {
-                setErrorMessage(null);
-                compressUploadImage(file, setCnhFrontPhoto);
-              },
+              onSelectFile: (file) =>
+                handleSelectAndUploadStepPhoto(2, file, 'cnh_frente', setCnhFrontPhoto),
             })}
           </div>
         )}
@@ -1364,10 +1509,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               photoUrl: cnhBackPhoto,
               label: 'CNH Verso',
               hint: 'Envie uma foto nítida do verso da sua CNH com todos os dados legíveis.',
-              onSelectFile: (file) => {
-                setErrorMessage(null);
-                compressUploadImage(file, setCnhBackPhoto);
-              },
+              onSelectFile: (file) =>
+                handleSelectAndUploadStepPhoto(3, file, 'cnh_verso', setCnhBackPhoto),
             })}
           </div>
         )}
@@ -1378,10 +1521,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               photoUrl: crlvPhoto,
               label: `CRLV (documento ${isCarCategory ? 'do carro' : 'da moto'})`,
               hint: 'Envie foto ou print legível do CRLV (documento do veículo) em dia.',
-              onSelectFile: (file) => {
-                setErrorMessage(null);
-                compressUploadImage(file, setCrlvPhoto);
-              },
+              onSelectFile: (file) =>
+                handleSelectAndUploadStepPhoto(4, file, 'crlv', setCrlvPhoto),
             })}
           </div>
         )}
@@ -1394,10 +1535,13 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               hint: isCarCategory
                 ? 'Apenas 1 foto da frente do carro mostrando a placa e o para-brisa. Não precisa tirar 4 lados.'
                 : 'Apenas 1 foto nítida da moto mostrando a placa.',
-              onSelectFile: (file) => {
-                setErrorMessage(null);
-                compressUploadImage(file, setVehiclePhoto);
-              },
+              onSelectFile: (file) =>
+                handleSelectAndUploadStepPhoto(
+                  5,
+                  file,
+                  isCarCategory ? 'foto_carro' : 'foto_moto',
+                  setVehiclePhoto
+                ),
             })}
           </div>
         )}

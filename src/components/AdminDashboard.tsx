@@ -643,32 +643,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .trim()
       .toUpperCase();
 
+    const initialProfile =
+      appRec?.avatar ||
+      matchedDriver?.avatar ||
+      u.avatar ||
+      u.raw?.foto_perfil ||
+      u.raw?.foto ||
+      u.raw?.avatar ||
+      '';
     const initialCnhFront =
       appRec?.cnhFrontPhoto ||
       matchedDriver?.cnhFrontPhoto ||
       matchedDriver?.cnhPhoto ||
+      u.raw?.cnh_frente ||
       u.raw?.foto_cnh_frente ||
       u.raw?.foto_cnh ||
-      u.raw?.cnh_frente ||
       u.raw?.cnhFrontPhoto ||
       '';
     const initialCnhBack =
       appRec?.cnhBackPhoto ||
       matchedDriver?.cnhBackPhoto ||
-      u.raw?.foto_cnh_verso ||
       u.raw?.cnh_verso ||
+      u.raw?.foto_cnh_verso ||
       u.raw?.cnhBackPhoto ||
       '';
     const initialCrlv =
       appRec?.crlvPhoto ||
       matchedDriver?.crlvPhoto ||
-      u.raw?.foto_crlv ||
       u.raw?.crlv ||
+      u.raw?.foto_crlv ||
       u.raw?.crlvPhoto ||
       '';
     const initialVehicle =
       appRec?.vehiclePhoto ||
       matchedDriver?.vehiclePhoto ||
+      u.raw?.foto_moto ||
+      u.raw?.foto_carro ||
       u.raw?.foto_veiculo ||
       u.raw?.vehiclePhoto ||
       '';
@@ -689,7 +699,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       approvalStatus: appRec?.approvalStatus || matchedDriver?.approvalStatus || '',
     });
 
-    if (!u.isPassenger && !u.isAdminRow && emKey && (!initialCnhFront || !initialCnhBack || !initialCrlv || !initialVehicle || !appRec?.cpf || !appRec?.pixKey)) {
+    if (!u.isPassenger && !u.isAdminRow && emKey && (!initialProfile || !initialCnhFront || !initialCnhBack || !initialCrlv || !initialVehicle || !appRec?.cpf || !appRec?.pixKey)) {
       fetchDriverApplicationsSupabase(emKey)
         .then((freshMap) => {
           const fresh = freshMap?.[emKey];
@@ -1128,11 +1138,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             cnh: existingApp?.cnh || match?.cnh || u.cnh || '',
             cpf: existingApp?.cpf || match?.cpf || u.cpf || '',
             pixKey: existingApp?.pixKey || match?.pixKey || u.chave_pix || u.pix || '',
-            avatar: existingApp?.avatar || match?.avatar || extractPhotoFromRow(u) || '',
-            cnhFrontPhoto: existingApp?.cnhFrontPhoto || match?.cnhFrontPhoto || u.foto_cnh_frente || u.foto_cnh || '',
-            cnhBackPhoto: existingApp?.cnhBackPhoto || match?.cnhBackPhoto || u.foto_cnh_verso || '',
-            crlvPhoto: existingApp?.crlvPhoto || match?.crlvPhoto || u.foto_crlv || '',
-            vehiclePhoto: existingApp?.vehiclePhoto || match?.vehiclePhoto || u.foto_veiculo || '',
+            avatar: existingApp?.avatar || match?.avatar || u.foto_perfil || extractPhotoFromRow(u) || '',
+            cnhFrontPhoto: existingApp?.cnhFrontPhoto || match?.cnhFrontPhoto || u.cnh_frente || u.foto_cnh_frente || u.foto_cnh || '',
+            cnhBackPhoto: existingApp?.cnhBackPhoto || match?.cnhBackPhoto || u.cnh_verso || u.foto_cnh_verso || '',
+            crlvPhoto: existingApp?.crlvPhoto || match?.crlvPhoto || u.crlv || u.foto_crlv || '',
+            vehiclePhoto: existingApp?.vehiclePhoto || match?.vehiclePhoto || u.foto_moto || u.foto_carro || u.foto_veiculo || '',
           },
         });
       }
@@ -1623,11 +1633,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         cnh: (existing?.cnh && !existing.cnh.includes('*') ? existing.cnh : '') || safeRawCnh || '',
         cpf: (existing?.cpf && !existing.cpf.includes('*') ? existing.cpf : '') || safeRawCpf || '',
         pixKey: existing?.pixKey || u.raw?.chave_pix || u.raw?.pix || '',
-        avatar: existing?.avatar || u.avatar || '',
-        cnhFrontPhoto: existing?.cnhFrontPhoto || u.raw?.foto_cnh_frente || u.raw?.foto_cnh || u.raw?.cnh_frente || '',
-        cnhBackPhoto: existing?.cnhBackPhoto || u.raw?.foto_cnh_verso || u.raw?.cnh_verso || '',
-        crlvPhoto: existing?.crlvPhoto || u.raw?.foto_crlv || u.raw?.crlv || '',
-        vehiclePhoto: existing?.vehiclePhoto || u.raw?.foto_veiculo || u.raw?.vehiclePhoto || '',
+        avatar: existing?.avatar || u.avatar || u.raw?.foto_perfil || '',
+        cnhFrontPhoto: existing?.cnhFrontPhoto || u.raw?.cnh_frente || u.raw?.foto_cnh_frente || u.raw?.foto_cnh || '',
+        cnhBackPhoto: existing?.cnhBackPhoto || u.raw?.cnh_verso || u.raw?.foto_cnh_verso || '',
+        crlvPhoto: existing?.crlvPhoto || u.raw?.crlv || u.raw?.foto_crlv || '',
+        vehiclePhoto: existing?.vehiclePhoto || u.raw?.foto_moto || u.raw?.foto_carro || u.raw?.foto_veiculo || u.raw?.vehiclePhoto || '',
         approvalStatus: existing?.approvalStatus || 'pendente',
         rejectionReason: existing?.rejectionReason || '',
         approvedAt: existing?.approvedAt || '',
@@ -6325,7 +6335,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </span>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                         {[
-                          { label: 'Perfil', url: liveUser.avatar },
+                          { label: 'Perfil', url: liveUser.avatar || driverApplicationsMap[String(liveUser.email || '').trim().toLowerCase()]?.avatar || '' },
                           { label: 'CNH Frente', url: detailUserMeta.cnhFrontPhoto },
                           { label: 'CNH Verso', url: detailUserMeta.cnhBackPhoto },
                           { label: 'CRLV', url: detailUserMeta.crlvPhoto },
@@ -6361,19 +6371,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 )}
 
                 {/* Botões de Ação ADM */}
-                <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleLiberar7Dias(liveUser.raw)}
-                    className="flex-1 min-w-[100px] py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs shadow-xs cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {!liveUser.isPassenger && !liveUser.isAdminRow && detailUserMeta.approvalStatus !== 'aprovado'
-                        ? 'Aprovar'
-                        : 'Ativar'}
-                    </span>
-                  </button>
+                {(() => {
+                  const isPendingConductorDetail =
+                    !liveUser.isPassenger &&
+                    !liveUser.isAdminRow &&
+                    detailUserMeta.approvalStatus !== 'aprovado';
+                  const detailHasAll5Photos = Boolean(
+                    (liveUser.avatar ||
+                      driverApplicationsMap[String(liveUser.email || '').trim().toLowerCase()]?.avatar) &&
+                      detailUserMeta.cnhFrontPhoto &&
+                      detailUserMeta.cnhBackPhoto &&
+                      detailUserMeta.crlvPhoto &&
+                      detailUserMeta.vehiclePhoto
+                  );
+                  const activateBlocked = isPendingConductorDetail && !detailHasAll5Photos;
+                  return (
+                    <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={activateBlocked}
+                        onClick={() => handleLiberar7Dias(liveUser.raw)}
+                        title={
+                          activateBlocked
+                            ? 'Bloqueado: aguarde todas as 5 fotos obrigatórias estarem enviadas'
+                            : 'Ativar e aprovar condutor'
+                        }
+                        className={`flex-1 min-w-[100px] py-2.5 px-3 rounded-xl font-heading font-black text-xs flex items-center justify-center gap-1.5 ${
+                          activateBlocked
+                            ? 'bg-slate-300 text-slate-500 border border-slate-300 cursor-not-allowed shadow-none'
+                            : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{isPendingConductorDetail ? 'Aprovar' : 'Ativar'}</span>
+                      </button>
 
                   <button
                     type="button"
@@ -6411,6 +6442,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <span>Excluir</span>
                   </button>
                 </div>
+                  );
+                })()}
               </div>
             </div>
           </div>

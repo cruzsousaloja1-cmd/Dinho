@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Driver, Ride, VehicleCategory, PendingPayment, AppUser, UserRole, UserTipo } from '../types';
 import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCode } from '../services/pricingService';
 import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin } from '../services/userService';
-import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
+import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
 import {
   isDriverInLaunchZeroFeePromo,
   calculateRideSplitForDriver,
@@ -1158,33 +1158,44 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const [isRegistering, setIsRegistering] = useState(false);
   const [registeredSuccess, setRegisteredSuccess] = useState(false);
 
-  const handleRegAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const [uploadingRegDoc, setUploadingRegDoc] = useState<string | null>(null);
+
+  const handleRegAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      if (typeof reader.result === 'string') {
-        const compressed = await compressImageToMax200KB(reader.result);
-        setRegAvatar(compressed);
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploadingRegDoc('foto_perfil');
+    try {
+      const res = await uploadConductorDocumentPhotoSupabase({
+        photo: file,
+        docType: 'foto_perfil',
+        identifier: regEmail.trim().toLowerCase() || 'condutor_reg',
+      });
+      const resolved = res.url || res.compressedDataUrl || '';
+      if (resolved) setRegAvatar(resolved);
+    } finally {
+      setUploadingRegDoc((prev) => (prev === 'foto_perfil' ? null : prev));
+    }
   };
 
-  const handleRegDocPhotoUpload = (
+  const handleRegDocPhotoUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
+    docType: ConductorPhotoType,
     setter: (v: string) => void
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      if (typeof reader.result === 'string') {
-        const compressed = await compressImageToMax200KB(reader.result);
-        setter(compressed);
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploadingRegDoc(docType);
+    try {
+      const res = await uploadConductorDocumentPhotoSupabase({
+        photo: file,
+        docType,
+        identifier: regEmail.trim().toLowerCase() || 'condutor_reg',
+      });
+      const resolved = res.url || res.compressedDataUrl || '';
+      if (resolved) setter(resolved);
+    } finally {
+      setUploadingRegDoc((prev) => (prev === docType ? null : prev));
+    }
   };
 
   const handleCategoryChange = (newCat: VehicleCategory) => {
@@ -1458,12 +1469,38 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       const finalCategory = regCategory;
       const comfortEligible = finalCategory === 'confort';
       const reason = comfortEligible ? 'Aprovado para Confort (2020+).' : '';
+      const isMotoReg = finalCategory === 'moto_passageiro' || finalCategory === 'moto_entrega';
+
+      const ensureRegRemoteUrl = async (raw: string, docType: ConductorPhotoType) => {
+        if (!raw) return '';
+        if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+        const up = await uploadConductorDocumentPhotoSupabase({
+          photo: raw,
+          docType,
+          identifier: cleanEmail,
+        }).catch(() => null);
+        return up?.url || up?.compressedDataUrl || raw;
+      };
+
+      const [
+        finalRegAvatar,
+        finalRegCnhFront,
+        finalRegCnhBack,
+        finalRegCrlv,
+        finalRegVehicle,
+      ] = await Promise.all([
+        ensureRegRemoteUrl(regAvatar, 'foto_perfil'),
+        ensureRegRemoteUrl(regCnhFrontPhoto, 'cnh_frente'),
+        ensureRegRemoteUrl(regCnhBackPhoto, 'cnh_verso'),
+        ensureRegRemoteUrl(regCrlvPhoto, 'crlv'),
+        ensureRegRemoteUrl(regVehiclePhoto, isMotoReg ? 'foto_moto' : 'foto_carro'),
+      ]);
 
       const confirmedNow = new Date().toISOString();
       const newDriver: Driver = {
         id: '',
         name: regName.trim(),
-        avatar: regAvatar,
+        avatar: finalRegAvatar,
         phone: cleanWhatsApp,
         email: cleanEmail,
         cpf: validatedCpf,
@@ -1478,11 +1515,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         vehiclePlate: validatedPlate,
         vehicleColor: regColor.trim(),
         vehicleYear: yearNum,
-        vehiclePhoto: regVehiclePhoto,
-        cnhPhoto: regCnhFrontPhoto,
-        cnhFrontPhoto: regCnhFrontPhoto,
-        cnhBackPhoto: regCnhBackPhoto,
-        crlvPhoto: regCrlvPhoto,
+        vehiclePhoto: finalRegVehicle,
+        cnhPhoto: finalRegCnhFront,
+        cnhFrontPhoto: finalRegCnhFront,
+        cnhBackPhoto: finalRegCnhBack,
+        crlvPhoto: finalRegCrlv,
         approvalStatus: 'pendente',
         rating: 0,
         totalRides: 0,
@@ -1558,16 +1595,27 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         cnh: newDriver.cnh,
         cpf: newDriver.cpf,
         pixKey: newDriver.pixKey,
-        avatar: newDriver.avatar,
-        cnhFrontPhoto: regCnhFrontPhoto,
-        cnhBackPhoto: regCnhBackPhoto,
-        crlvPhoto: regCrlvPhoto,
-        vehiclePhoto: regVehiclePhoto,
+        avatar: finalRegAvatar,
+        cnhFrontPhoto: finalRegCnhFront,
+        cnhBackPhoto: finalRegCnhBack,
+        crlvPhoto: finalRegCrlv,
+        vehiclePhoto: finalRegVehicle,
         approvalStatus: 'pendente',
         online: false,
         driverStatus: 'pending_approval',
         documentosAceitos: true,
         dataAceite: confirmedNow,
+      }).catch(() => {});
+
+      await saveUsuarioDocPhotoColumnsSupabase({
+        email: cleanEmail,
+        userId: newDriver.id,
+        isMoto: isMotoReg,
+        foto_perfil: finalRegAvatar,
+        cnh_frente: finalRegCnhFront,
+        cnh_verso: finalRegCnhBack,
+        crlv: finalRegCrlv,
+        foto_veiculo: finalRegVehicle,
       }).catch(() => {});
 
       onRegisterDriver(newDriver);
@@ -4147,7 +4195,13 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     </label>
                     <div className="text-xs">
                       <span className="font-bold text-slate-900 block">Foto de Perfil * (Obrigatória)</span>
-                      <span className="text-slate-600">{regAvatar ? 'Foto anexada com sucesso' : 'Toque ao lado para enviar sua foto'}</span>
+                      <span className="text-slate-600">
+                        {uploadingRegDoc === 'foto_perfil'
+                          ? 'Enviando foto...'
+                          : regAvatar
+                          ? 'Foto anexada com sucesso ✓'
+                          : 'Toque ao lado para enviar sua foto'}
+                      </span>
                     </div>
                   </div>
 
@@ -4352,9 +4406,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleRegDocPhotoUpload(e, setRegCnhFrontPhoto)}
+                        onChange={(e) => handleRegDocPhotoUpload(e, 'cnh_frente', setRegCnhFrontPhoto)}
                       />
-                      {regCnhFrontPhoto ? (
+                      {uploadingRegDoc === 'cnh_frente' ? (
+                        <span className="text-xs font-bold text-amber-700">Enviando CNH Frente...</span>
+                      ) : regCnhFrontPhoto ? (
                         <>
                           <img src={regCnhFrontPhoto} alt="CNH Frente" className="w-full h-24 object-cover rounded-xl" />
                           <span className="text-xs font-bold text-emerald-700">CNH (Frente) ✓</span>
@@ -4373,9 +4429,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleRegDocPhotoUpload(e, setRegCnhBackPhoto)}
+                        onChange={(e) => handleRegDocPhotoUpload(e, 'cnh_verso', setRegCnhBackPhoto)}
                       />
-                      {regCnhBackPhoto ? (
+                      {uploadingRegDoc === 'cnh_verso' ? (
+                        <span className="text-xs font-bold text-amber-700">Enviando CNH Verso...</span>
+                      ) : regCnhBackPhoto ? (
                         <>
                           <img src={regCnhBackPhoto} alt="CNH Verso" className="w-full h-24 object-cover rounded-xl" />
                           <span className="text-xs font-bold text-emerald-700">CNH (Verso) ✓</span>
@@ -4394,9 +4452,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleRegDocPhotoUpload(e, setRegCrlvPhoto)}
+                        onChange={(e) => handleRegDocPhotoUpload(e, 'crlv', setRegCrlvPhoto)}
                       />
-                      {regCrlvPhoto ? (
+                      {uploadingRegDoc === 'crlv' ? (
+                        <span className="text-xs font-bold text-amber-700">Enviando CRLV...</span>
+                      ) : regCrlvPhoto ? (
                         <>
                           <img src={regCrlvPhoto} alt="CRLV" className="w-full h-24 object-cover rounded-xl" />
                           <span className="text-xs font-bold text-emerald-700">CRLV do Veículo ✓</span>
@@ -4415,9 +4475,19 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleRegDocPhotoUpload(e, setRegVehiclePhoto)}
+                        onChange={(e) =>
+                          handleRegDocPhotoUpload(
+                            e,
+                            regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+                              ? 'foto_moto'
+                              : 'foto_carro',
+                            setRegVehiclePhoto
+                          )
+                        }
                       />
-                      {regVehiclePhoto ? (
+                      {uploadingRegDoc === 'foto_moto' || uploadingRegDoc === 'foto_carro' ? (
+                        <span className="text-xs font-bold text-amber-700">Enviando foto...</span>
+                      ) : regVehiclePhoto ? (
                         <>
                           <img src={regVehiclePhoto} alt="Veículo" className="w-full h-24 object-cover rounded-xl" />
                           <span className="text-xs font-bold text-emerald-700">

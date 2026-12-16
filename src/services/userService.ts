@@ -411,11 +411,31 @@ export async function saveUserAccount(
       cpf: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cpf || undefined),
       chave_pix: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.pixKey || undefined),
       foto_veiculo: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.vehiclePhoto || undefined),
+      foto_moto:
+        account.role === 'passenger' || isAdminAccount
+          ? undefined
+          : (account.role === 'motoboy' ||
+              account.driverData?.category === 'moto_passageiro' ||
+              account.driverData?.category === 'moto_entrega')
+          ? (account.driverData?.vehiclePhoto || undefined)
+          : undefined,
+      foto_carro:
+        account.role === 'passenger' || isAdminAccount
+          ? undefined
+          : account.role === 'driver' &&
+            account.driverData?.category !== 'moto_passageiro' &&
+            account.driverData?.category !== 'moto_entrega'
+          ? (account.driverData?.vehiclePhoto || undefined)
+          : undefined,
+      cnh_frente: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cnhFrontPhoto || account.driverData?.cnhPhoto || undefined),
+      cnh_verso: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cnhBackPhoto || undefined),
+      crlv: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.crlvPhoto || undefined),
       foto_cnh: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cnhFrontPhoto || account.driverData?.cnhPhoto || undefined),
       foto_cnh_frente: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cnhFrontPhoto || account.driverData?.cnhPhoto || undefined),
       foto_cnh_verso: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.cnhBackPhoto || undefined),
       foto_crlv: account.role === 'passenger' || isAdminAccount ? undefined : (account.driverData?.crlvPhoto || undefined),
       exigencias_confirmadas: account.role === 'passenger' || isAdminAccount ? undefined : account.driverData?.requirementsConfirmed,
+      foto_perfil: account.avatar || '',
       foto: account.avatar || '',
       avatar: account.avatar || '',
       rating: account.rating || 0,

@@ -47,6 +47,7 @@ const SAFE_USUARIO_COLS_LIST = [
   'ano',
   'cnh',
   'foto',
+  'foto_perfil',
   'foto_url',
   'avatar_url',
   'avatar',
@@ -54,8 +55,18 @@ const SAFE_USUARIO_COLS_LIST = [
   'saldo',
   'divida',
   'data_cadastro',
+  'cor',
+  'cpf',
+  'chave_pix',
+  'cnh_frente',
+  'cnh_verso',
+  'crlv',
+  'foto_moto',
+  'foto_carro',
   'foto_veiculo',
   'foto_cnh',
+  'foto_cnh_frente',
+  'foto_cnh_verso',
   'foto_crlv',
   'exigencias_confirmadas',
   'bloqueado_divida',
@@ -88,7 +99,9 @@ const FORBIDDEN_INVENTED_COLS = new Set([
 
 export function extractPhotoFromRow(row: any): string {
   if (!row || typeof row !== 'object') return '';
-  return String(row.foto || row.avatar || row.foto_url || row.photo || row.avatar_url || '').trim();
+  return String(
+    row.foto_perfil || row.foto || row.avatar || row.foto_url || row.photo || row.avatar_url || ''
+  ).trim();
 }
 
 export function withPhotoCacheBuster(url: string): string {
@@ -146,6 +159,16 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
 );
 
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS auth_uid UUID;
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS cor TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS cpf TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS chave_pix TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_perfil TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS cnh_frente TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS cnh_verso TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS crlv TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_moto TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_carro TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_veiculo TEXT DEFAULT '';
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS documentos_aceitos BOOLEAN DEFAULT false;
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aceitou_contrato BOOLEAN DEFAULT false;
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aceitou_termos BOOLEAN DEFAULT false;
@@ -1586,11 +1609,11 @@ END;
 $$;
 
 -- ============================================================================
--- STORAGE BUCKETS PÚBLICOS ('avatars' e 'fotos') + POLÍTICAS DE UPLOAD E LEITURA
--- Permite INSERT, UPDATE, SELECT para authenticated e anon (fotos de perfil e cadastro)
+-- STORAGE BUCKETS PÚBLICOS ('avatars', 'documentos' e 'fotos') + POLÍTICAS DE UPLOAD E LEITURA
+-- Permite INSERT, UPDATE, SELECT para authenticated e anon (fotos de perfil e documentos)
 -- ============================================================================
 INSERT INTO storage.buckets (id, name, public)
-VALUES ('avatars', 'avatars', true), ('fotos', 'fotos', true)
+VALUES ('avatars', 'avatars', true), ('documentos', 'documentos', true), ('fotos', 'fotos', true)
 ON CONFLICT (id) DO UPDATE SET public = true;
 
 DROP POLICY IF EXISTS "avatars_fotos_select_anon_auth" ON storage.objects;
@@ -1600,18 +1623,18 @@ DROP POLICY IF EXISTS "avatars_fotos_update_anon_auth" ON storage.objects;
 CREATE POLICY "avatars_fotos_select_anon_auth" ON storage.objects
   FOR SELECT
   TO anon, authenticated
-  USING (bucket_id IN ('avatars', 'fotos'));
+  USING (bucket_id IN ('avatars', 'documentos', 'fotos'));
 
 CREATE POLICY "avatars_fotos_insert_anon_auth" ON storage.objects
   FOR INSERT
   TO anon, authenticated
-  WITH CHECK (bucket_id IN ('avatars', 'fotos'));
+  WITH CHECK (bucket_id IN ('avatars', 'documentos', 'fotos'));
 
 CREATE POLICY "avatars_fotos_update_anon_auth" ON storage.objects
   FOR UPDATE
   TO anon, authenticated
-  USING (bucket_id IN ('avatars', 'fotos'))
-  WITH CHECK (bucket_id IN ('avatars', 'fotos'));
+  USING (bucket_id IN ('avatars', 'documentos', 'fotos'))
+  WITH CHECK (bucket_id IN ('avatars', 'documentos', 'fotos'));
 
 -- BACKUP AUTOMÁTICO DIÁRIO NO SUPABASE:
 -- No Painel do Supabase -> Settings -> Database -> Backups -> Ative Daily Backups (ou Point-in-Time Recovery).
@@ -1634,11 +1657,20 @@ export interface SupabaseUsuarioRow {
   cor?: string;
   cnh?: string;
   cpf?: string;
+  chave_pix?: string;
   bau?: string;
   foto?: string;
+  foto_perfil?: string;
   avatar?: string;
+  cnh_frente?: string;
+  cnh_verso?: string;
+  crlv?: string;
+  foto_moto?: string;
+  foto_carro?: string;
   foto_veiculo?: string;
   foto_cnh?: string;
+  foto_cnh_frente?: string;
+  foto_cnh_verso?: string;
   foto_crlv?: string;
   exigencias_confirmadas?: boolean;
   rating?: number;
@@ -1874,12 +1906,26 @@ function buildSafeReturnCols(knownCols: Set<string> | null): string[] {
     'categoria',
     'placa',
     'modelo',
+    'cor',
     'ano',
+    'cpf',
     'cnh',
+    'chave_pix',
     'foto',
+    'foto_perfil',
     'foto_url',
     'avatar_url',
     'avatar',
+    'cnh_frente',
+    'cnh_verso',
+    'crlv',
+    'foto_moto',
+    'foto_carro',
+    'foto_veiculo',
+    'foto_cnh',
+    'foto_cnh_frente',
+    'foto_cnh_verso',
+    'foto_crlv',
     'rating',
     'saldo',
     'divida',
@@ -1896,12 +1942,21 @@ function buildSafeReturnCols(knownCols: Set<string> | null): string[] {
   return ['id', 'nome', 'tipo', 'email', 'celular', 'whatsapp', 'login', 'foto'];
 }
 
+export type ConductorPhotoType =
+  | 'foto_perfil'
+  | 'cnh_frente'
+  | 'cnh_verso'
+  | 'crlv'
+  | 'foto_moto'
+  | 'foto_carro';
+
 /**
- * Faz upload da foto de perfil para o Supabase Storage (buckets 'avatars' / 'fotos') com compressão e limite de 2MB.
- * Retorna a URL pública (com cache-buster) quando o Storage aceitar, ou a imagem comprimida + erro real caso o Storage falhe.
+ * Faz upload imediato de qualquer foto obrigatória do condutor (foto_perfil, cnh_frente, cnh_verso, crlv, foto_moto, foto_carro)
+ * para o Supabase Storage (buckets 'avatars' / 'documentos' / 'fotos') retornando a URL pública persistente.
  */
-export async function uploadProfilePhotoSupabase(params: {
+export async function uploadConductorDocumentPhotoSupabase(params: {
   photo: File | string;
+  docType: ConductorPhotoType;
   identifier?: string;
 }): Promise<{
   url: string;
@@ -1909,7 +1964,7 @@ export async function uploadProfilePhotoSupabase(params: {
   storageUploaded: boolean;
   error?: string;
 }> {
-  const { photo, identifier } = params;
+  const { photo, docType, identifier } = params;
   if (!photo) {
     return { url: '', compressedDataUrl: '', storageUploaded: false, error: 'Nenhuma foto selecionada.' };
   }
@@ -1975,8 +2030,14 @@ export async function uploadProfilePhotoSupabase(params: {
     .replace(/[^a-z0-9]/g, '_')
     .replace(/_+/g, '_')
     .slice(0, 40) || 'usuario';
-  const filePath = `perfis/${safeSlug}_${Date.now()}.jpg`;
-  const candidateBuckets = ['avatars', 'fotos'];
+  const filePath =
+    docType === 'foto_perfil'
+      ? `perfis/${safeSlug}_${Date.now()}.jpg`
+      : `documentos/${docType}/${safeSlug}_${Date.now()}.jpg`;
+  const candidateBuckets =
+    docType === 'foto_perfil'
+      ? ['avatars', 'fotos', 'documentos']
+      : ['avatars', 'documentos', 'fotos'];
   let lastStorageError = '';
 
   for (const bucket of candidateBuckets) {
@@ -2025,6 +2086,186 @@ export async function uploadProfilePhotoSupabase(params: {
     storageUploaded: false,
     error: lastStorageError || 'Falha no upload para o Storage do Supabase.',
   };
+}
+
+/**
+ * Faz upload da foto de perfil para o Supabase Storage (buckets 'avatars' / 'fotos') com compressão e limite de 2MB.
+ * Retorna a URL pública quando o Storage aceitar, ou a imagem comprimida + erro real caso o Storage falhe.
+ */
+export async function uploadProfilePhotoSupabase(params: {
+  photo: File | string;
+  identifier?: string;
+}): Promise<{
+  url: string;
+  compressedDataUrl: string;
+  storageUploaded: boolean;
+  error?: string;
+}> {
+  return uploadConductorDocumentPhotoSupabase({
+    photo: params.photo,
+    docType: 'foto_perfil',
+    identifier: params.identifier,
+  });
+}
+
+function buildDriverDocsCloudStoragePath(email: string): string {
+  const safeKey = String(email || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '_');
+  return `driver-docs/${safeKey}.json`;
+}
+
+async function saveDriverDocsManifestCloud(params: {
+  email: string;
+  avatar?: string;
+  cnhFrontPhoto?: string;
+  cnhBackPhoto?: string;
+  crlvPhoto?: string;
+  vehiclePhoto?: string;
+  isMoto?: boolean;
+}): Promise<void> {
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+  if (!cleanEmail) return;
+  try {
+    const path = buildDriverDocsCloudStoragePath(cleanEmail);
+    let prevData: Record<string, string> = {};
+    try {
+      const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+      if (data?.publicUrl) {
+        const res = await fetch(`${data.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const parsed = await res.json();
+          if (parsed && typeof parsed === 'object') prevData = parsed;
+        }
+      }
+    } catch {}
+
+    const payload = {
+      email: cleanEmail,
+      foto_perfil: params.avatar || prevData.foto_perfil || '',
+      cnh_frente: params.cnhFrontPhoto || prevData.cnh_frente || '',
+      cnh_verso: params.cnhBackPhoto || prevData.cnh_verso || '',
+      crlv: params.crlvPhoto || prevData.crlv || '',
+      foto_moto: params.isMoto ? (params.vehiclePhoto || prevData.foto_moto || '') : prevData.foto_moto || '',
+      foto_carro: !params.isMoto ? (params.vehiclePhoto || prevData.foto_carro || '') : prevData.foto_carro || '',
+      foto_veiculo: params.vehiclePhoto || prevData.foto_veiculo || '',
+      updatedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    await supabase.storage.from('avatars').upload(path, blob, {
+      upsert: true,
+      contentType: 'application/json',
+      cacheControl: '15',
+    });
+  } catch {}
+}
+
+async function fetchDriverDocsManifestCloud(email: string): Promise<{
+  foto_perfil?: string;
+  cnh_frente?: string;
+  cnh_verso?: string;
+  crlv?: string;
+  foto_moto?: string;
+  foto_carro?: string;
+  foto_veiculo?: string;
+} | null> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
+  try {
+    const { data } = supabase.storage
+      .from('avatars')
+      .getPublicUrl(buildDriverDocsCloudStoragePath(cleanEmail));
+    if (!data?.publicUrl) return null;
+    const res = await fetch(`${data.publicUrl}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const parsed = await res.json();
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persiste imediatamente as URLs das 5 fotos do condutor nas colunas certas de public.usuarios,
+ * public.motoristas e Storage manifest assim que cada foto é enviada.
+ */
+export async function saveUsuarioDocPhotoColumnsSupabase(params: {
+  email: string;
+  userId?: string | number;
+  isMoto?: boolean;
+  foto_perfil?: string;
+  cnh_frente?: string;
+  cnh_verso?: string;
+  crlv?: string;
+  foto_veiculo?: string;
+}): Promise<void> {
+  const cleanEmail = String(params.email || '').trim().toLowerCase();
+  if (!cleanEmail) return;
+
+  try {
+    await saveDriverDocsManifestCloud({
+      email: cleanEmail,
+      avatar: params.foto_perfil,
+      cnhFrontPhoto: params.cnh_frente,
+      cnhBackPhoto: params.cnh_verso,
+      crlvPhoto: params.crlv,
+      vehiclePhoto: params.foto_veiculo,
+      isMoto: params.isMoto,
+    });
+  } catch {}
+
+  try {
+    const knownCols = await getUsuariosTableColumns();
+    const updatePayload: Record<string, any> = {};
+    const assignIfColExists = (col: string, val?: string) => {
+      if (!val || (knownCols && knownCols.size > 0 && !knownCols.has(col))) return;
+      updatePayload[col] = val;
+    };
+
+    if (params.foto_perfil) {
+      assignIfColExists('foto_perfil', params.foto_perfil);
+      assignIfColExists('foto', params.foto_perfil);
+      assignIfColExists('foto_url', params.foto_perfil);
+      assignIfColExists('avatar_url', params.foto_perfil);
+      assignIfColExists('avatar', params.foto_perfil);
+    }
+    if (params.cnh_frente) {
+      assignIfColExists('cnh_frente', params.cnh_frente);
+      assignIfColExists('foto_cnh_frente', params.cnh_frente);
+      assignIfColExists('foto_cnh', params.cnh_frente);
+    }
+    if (params.cnh_verso) {
+      assignIfColExists('cnh_verso', params.cnh_verso);
+      assignIfColExists('foto_cnh_verso', params.cnh_verso);
+    }
+    if (params.crlv) {
+      assignIfColExists('crlv', params.crlv);
+      assignIfColExists('foto_crlv', params.crlv);
+    }
+    if (params.foto_veiculo) {
+      if (params.isMoto) {
+        assignIfColExists('foto_moto', params.foto_veiculo);
+      } else {
+        assignIfColExists('foto_carro', params.foto_veiculo);
+      }
+      assignIfColExists('foto_veiculo', params.foto_veiculo);
+    }
+
+    if (Object.keys(updatePayload).length > 0) {
+      if (params.userId !== undefined && /^\d+$/.test(String(params.userId))) {
+        await supabase.from('usuarios').update(updatePayload).eq('id', Number(params.userId));
+      } else {
+        const matchCol =
+          knownCols && knownCols.has('email')
+            ? 'email'
+            : knownCols && knownCols.has('e-mail')
+            ? 'e-mail'
+            : 'email';
+        await supabase.from('usuarios').update(updatePayload).eq(matchCol, cleanEmail);
+      }
+    }
+  } catch {}
 }
 
 function filterPayloadToExistingColumns(
@@ -2920,11 +3161,20 @@ export async function insertUsuarioSupabase(params: {
   cor?: string;
   cnh?: string;
   cpf?: string;
+  chave_pix?: string;
   bau?: string;
   foto?: string;
+  foto_perfil?: string;
   avatar?: string;
+  cnh_frente?: string;
+  cnh_verso?: string;
+  crlv?: string;
+  foto_moto?: string;
+  foto_carro?: string;
   foto_veiculo?: string;
   foto_cnh?: string;
+  foto_cnh_frente?: string;
+  foto_cnh_verso?: string;
   foto_crlv?: string;
   exigencias_confirmadas?: boolean;
   status?: string;
@@ -2975,25 +3225,65 @@ export async function insertUsuarioSupabase(params: {
       setDriverRequirementsConfirmedLocal(cleanEmail, true);
     }
 
-    // Comprime fotos enviadas para no máximo 200KB e sobe foto de perfil ao Storage quando disponível
-    const rawPhoto = params.foto || params.avatar || '';
+    const rawTipoLower = String(params.tipo || '').toLowerCase();
+    const rawCatLower = String(params.categoria || '').toLowerCase();
+    const isMotoSignup = rawTipoLower.includes('moto') || rawCatLower.includes('moto');
+
+    // Comprime e sobe TODAS as fotos ao Supabase Storage retornando URLs públicas persistentes
+    const rawPhoto = params.foto_perfil || params.foto || params.avatar || '';
     let finalSignupPhoto = '';
     if (rawPhoto) {
-      const uploadedSignupPhoto = await uploadProfilePhotoSupabase({
+      const uploadedSignupPhoto = await uploadConductorDocumentPhotoSupabase({
         photo: rawPhoto,
+        docType: 'foto_perfil',
         identifier: cleanEmail,
       });
       finalSignupPhoto = uploadedSignupPhoto.url || uploadedSignupPhoto.compressedDataUrl || (await compressImageToMax200KB(rawPhoto));
     }
-    const compressedVehiclePhoto = params.foto_veiculo
-      ? await compressImageToMax200KB(params.foto_veiculo)
-      : '';
-    const compressedCnhPhoto = params.foto_cnh
-      ? await compressImageToMax200KB(params.foto_cnh)
-      : '';
-    const compressedCrlvPhoto = params.foto_crlv
-      ? await compressImageToMax200KB(params.foto_crlv)
-      : '';
+
+    const rawVehicleInput = params.foto_moto || params.foto_carro || params.foto_veiculo || '';
+    let uploadedVehiclePhoto = '';
+    if (rawVehicleInput) {
+      const up = await uploadConductorDocumentPhotoSupabase({
+        photo: rawVehicleInput,
+        docType: isMotoSignup ? 'foto_moto' : 'foto_carro',
+        identifier: cleanEmail,
+      });
+      uploadedVehiclePhoto = up.url || up.compressedDataUrl || '';
+    }
+
+    const rawCnhFrontInput = params.cnh_frente || params.foto_cnh_frente || params.foto_cnh || '';
+    let uploadedCnhFrontPhoto = '';
+    if (rawCnhFrontInput) {
+      const up = await uploadConductorDocumentPhotoSupabase({
+        photo: rawCnhFrontInput,
+        docType: 'cnh_frente',
+        identifier: cleanEmail,
+      });
+      uploadedCnhFrontPhoto = up.url || up.compressedDataUrl || '';
+    }
+
+    const rawCnhBackInput = params.cnh_verso || params.foto_cnh_verso || '';
+    let uploadedCnhBackPhoto = '';
+    if (rawCnhBackInput) {
+      const up = await uploadConductorDocumentPhotoSupabase({
+        photo: rawCnhBackInput,
+        docType: 'cnh_verso',
+        identifier: cleanEmail,
+      });
+      uploadedCnhBackPhoto = up.url || up.compressedDataUrl || '';
+    }
+
+    const rawCrlvInput = params.crlv || params.foto_crlv || '';
+    let uploadedCrlvPhoto = '';
+    if (rawCrlvInput) {
+      const up = await uploadConductorDocumentPhotoSupabase({
+        photo: rawCrlvInput,
+        docType: 'crlv',
+        identifier: cleanEmail,
+      });
+      uploadedCrlvPhoto = up.url || up.compressedDataUrl || '';
+    }
 
     const knownCols = await getUsuariosTableColumns();
     const useEmailCol =
@@ -3165,12 +3455,9 @@ export async function insertUsuarioSupabase(params: {
       row.avatar = finalSignupPhoto || '';
     }
     if (finalSignupPhoto) {
-      if (knownCols && knownCols.has('foto_url')) {
-        row.foto_url = finalSignupPhoto;
-      }
-      if (knownCols && knownCols.has('avatar_url')) {
-        row.avatar_url = finalSignupPhoto;
-      }
+      if (knownCols && knownCols.has('foto_perfil')) row.foto_perfil = finalSignupPhoto;
+      if (knownCols && knownCols.has('foto_url')) row.foto_url = finalSignupPhoto;
+      if (knownCols && knownCols.has('avatar_url')) row.avatar_url = finalSignupPhoto;
     }
     // Se a coluna `senha` existir em public.usuarios, envia junto para manter compatibilidade (nunca usada no login)
     if (!knownCols || knownCols.size === 0 || knownCols.has('senha')) {
@@ -3186,18 +3473,36 @@ export async function insertUsuarioSupabase(params: {
       if (params.categoria && params.categoria.trim()) row.categoria = params.categoria.trim();
       if (params.placa && params.placa.trim()) row.placa = params.placa.trim();
       if (params.modelo && params.modelo.trim()) row.modelo = params.modelo.trim();
+      if (params.cor && params.cor.trim() && knownCols && knownCols.has('cor')) row.cor = params.cor.trim();
       if (params.ano !== undefined && params.ano !== null && String(params.ano).trim() !== '') {
         row.ano = Number(params.ano) || String(params.ano);
       }
       if (params.cnh && params.cnh.trim()) row.cnh = params.cnh.trim();
+      if (params.cpf && params.cpf.trim() && knownCols && knownCols.has('cpf')) row.cpf = params.cpf.trim();
+      if (params.chave_pix && params.chave_pix.trim() && knownCols && knownCols.has('chave_pix')) row.chave_pix = params.chave_pix.trim();
     }
 
     // Só inclui campos opcionais se explicitamente presentes E existentes no schema real do banco
     if (knownCols && knownCols.size > 0) {
       if (!isAdminTipo) {
-        if (compressedVehiclePhoto && knownCols.has('foto_veiculo')) row.foto_veiculo = compressedVehiclePhoto;
-        if (compressedCnhPhoto && knownCols.has('foto_cnh')) row.foto_cnh = compressedCnhPhoto;
-        if (compressedCrlvPhoto && knownCols.has('foto_crlv')) row.foto_crlv = compressedCrlvPhoto;
+        if (uploadedVehiclePhoto) {
+          if (isMotoSignup && knownCols.has('foto_moto')) row.foto_moto = uploadedVehiclePhoto;
+          if (!isMotoSignup && knownCols.has('foto_carro')) row.foto_carro = uploadedVehiclePhoto;
+          if (knownCols.has('foto_veiculo')) row.foto_veiculo = uploadedVehiclePhoto;
+        }
+        if (uploadedCnhFrontPhoto) {
+          if (knownCols.has('cnh_frente')) row.cnh_frente = uploadedCnhFrontPhoto;
+          if (knownCols.has('foto_cnh_frente')) row.foto_cnh_frente = uploadedCnhFrontPhoto;
+          if (knownCols.has('foto_cnh')) row.foto_cnh = uploadedCnhFrontPhoto;
+        }
+        if (uploadedCnhBackPhoto) {
+          if (knownCols.has('cnh_verso')) row.cnh_verso = uploadedCnhBackPhoto;
+          if (knownCols.has('foto_cnh_verso')) row.foto_cnh_verso = uploadedCnhBackPhoto;
+        }
+        if (uploadedCrlvPhoto) {
+          if (knownCols.has('crlv')) row.crlv = uploadedCrlvPhoto;
+          if (knownCols.has('foto_crlv')) row.foto_crlv = uploadedCrlvPhoto;
+        }
         if (typeof params.exigencias_confirmadas === 'boolean' && knownCols.has('exigencias_confirmadas')) {
           row.exigencias_confirmadas = params.exigencias_confirmadas;
         }
@@ -3593,6 +3898,11 @@ export async function updateMotoristaSupabase(
     chave_pix?: string;
     bau?: string;
     foto_perfil?: string;
+    cnh_frente?: string;
+    cnh_verso?: string;
+    crlv?: string;
+    foto_moto?: string;
+    foto_carro?: string;
     foto_veiculo?: string;
     foto_cnh?: string;
     foto_cnh_frente?: string;
@@ -3627,6 +3937,28 @@ export async function updateMotoristaSupabase(
     setDriverRequirementsConfirmedLocal(cleanEmail, true);
   }
   try {
+    const isMotoUpdate =
+      String(params.tipo || '').toLowerCase().includes('moto') ||
+      String(params.categoria || '').toLowerCase().includes('moto');
+
+    const resolveDocUrl = async (raw: string | undefined, docType: ConductorPhotoType) => {
+      if (!raw) return '';
+      const up = await uploadConductorDocumentPhotoSupabase({
+        photo: raw,
+        docType,
+        identifier: cleanEmail,
+      });
+      return up.url || up.compressedDataUrl || '';
+    };
+
+    const [profileUrl, cnhFrontUrl, cnhBackUrl, crlvUrl, vehicleUrl] = await Promise.all([
+      resolveDocUrl(params.foto_perfil, 'foto_perfil'),
+      resolveDocUrl(params.cnh_frente || params.foto_cnh_frente || params.foto_cnh, 'cnh_frente'),
+      resolveDocUrl(params.cnh_verso || params.foto_cnh_verso, 'cnh_verso'),
+      resolveDocUrl(params.crlv || params.foto_crlv, 'crlv'),
+      resolveDocUrl(params.foto_moto || params.foto_carro || params.foto_veiculo, isMotoUpdate ? 'foto_moto' : 'foto_carro'),
+    ]);
+
     const knownCols = await getUsuariosTableColumns();
     const updatePayload: Record<string, any> = {
       categoria: params.categoria,
@@ -3647,23 +3979,30 @@ export async function updateMotoristaSupabase(
       if (params.chave_pix && knownCols.has('chave_pix')) {
         updatePayload.chave_pix = params.chave_pix;
       }
-      if (params.foto_perfil && knownCols.has('foto_perfil')) {
-        updatePayload.foto_perfil = await compressImageToMax200KB(params.foto_perfil);
+      if (profileUrl) {
+        if (knownCols.has('foto_perfil')) updatePayload.foto_perfil = profileUrl;
+        if (knownCols.has('foto')) updatePayload.foto = profileUrl;
+        if (knownCols.has('foto_url')) updatePayload.foto_url = profileUrl;
+        if (knownCols.has('avatar_url')) updatePayload.avatar_url = profileUrl;
+        if (knownCols.has('avatar')) updatePayload.avatar = profileUrl;
       }
-      if (params.foto_veiculo && knownCols.has('foto_veiculo')) {
-        updatePayload.foto_veiculo = await compressImageToMax200KB(params.foto_veiculo);
+      if (vehicleUrl) {
+        if (isMotoUpdate && knownCols.has('foto_moto')) updatePayload.foto_moto = vehicleUrl;
+        if (!isMotoUpdate && knownCols.has('foto_carro')) updatePayload.foto_carro = vehicleUrl;
+        if (knownCols.has('foto_veiculo')) updatePayload.foto_veiculo = vehicleUrl;
       }
-      if (params.foto_cnh && knownCols.has('foto_cnh')) {
-        updatePayload.foto_cnh = await compressImageToMax200KB(params.foto_cnh);
+      if (cnhFrontUrl) {
+        if (knownCols.has('cnh_frente')) updatePayload.cnh_frente = cnhFrontUrl;
+        if (knownCols.has('foto_cnh_frente')) updatePayload.foto_cnh_frente = cnhFrontUrl;
+        if (knownCols.has('foto_cnh')) updatePayload.foto_cnh = cnhFrontUrl;
       }
-      if (params.foto_cnh_frente && knownCols.has('foto_cnh_frente')) {
-        updatePayload.foto_cnh_frente = await compressImageToMax200KB(params.foto_cnh_frente);
+      if (cnhBackUrl) {
+        if (knownCols.has('cnh_verso')) updatePayload.cnh_verso = cnhBackUrl;
+        if (knownCols.has('foto_cnh_verso')) updatePayload.foto_cnh_verso = cnhBackUrl;
       }
-      if (params.foto_cnh_verso && knownCols.has('foto_cnh_verso')) {
-        updatePayload.foto_cnh_verso = await compressImageToMax200KB(params.foto_cnh_verso);
-      }
-      if (params.foto_crlv && knownCols.has('foto_crlv')) {
-        updatePayload.foto_crlv = await compressImageToMax200KB(params.foto_crlv);
+      if (crlvUrl) {
+        if (knownCols.has('crlv')) updatePayload.crlv = crlvUrl;
+        if (knownCols.has('foto_crlv')) updatePayload.foto_crlv = crlvUrl;
       }
       if (typeof params.exigencias_confirmadas === 'boolean' && knownCols.has('exigencias_confirmadas')) {
         updatePayload.exigencias_confirmadas = params.exigencias_confirmadas;
@@ -3802,7 +4141,13 @@ export async function saveUsuarioSupabase(user: {
   chave_pix?: string;
   bau?: string;
   foto?: string;
+  foto_perfil?: string;
   avatar?: string;
+  cnh_frente?: string;
+  cnh_verso?: string;
+  crlv?: string;
+  foto_moto?: string;
+  foto_carro?: string;
   foto_veiculo?: string;
   foto_cnh?: string;
   foto_cnh_frente?: string;
@@ -3893,6 +4238,19 @@ export async function saveUsuarioSupabase(user: {
         if (allowedCols.has('placa')) updateData.placa = '';
         if (allowedCols.has('modelo')) updateData.modelo = '';
       } else {
+        const isMotoUser =
+          String(user.tipo || existing.tipo || '').toLowerCase().includes('moto') ||
+          String(user.categoria || existing.categoria || '').toLowerCase().includes('moto');
+        const resolveDocUrlUpdate = async (raw: string | undefined, docType: ConductorPhotoType) => {
+          if (!raw) return '';
+          const up = await uploadConductorDocumentPhotoSupabase({
+            photo: raw,
+            docType,
+            identifier: cleanEmail || prevEmail || String(existing.id || ''),
+          });
+          return up.url || up.compressedDataUrl || '';
+        };
+
         if (user.categoria !== undefined && user.categoria !== '') updateData.categoria = user.categoria;
         if (user.placa !== undefined && user.placa !== '') updateData.placa = user.placa;
         if (user.modelo !== undefined && user.modelo !== '') updateData.modelo = user.modelo;
@@ -3901,20 +4259,40 @@ export async function saveUsuarioSupabase(user: {
         if (user.cnh !== undefined && user.cnh !== '') updateData.cnh = user.cnh;
         if (user.cpf !== undefined && user.cpf !== '' && allowedCols.has('cpf')) updateData.cpf = user.cpf;
         if (user.chave_pix !== undefined && user.chave_pix !== '' && allowedCols.has('chave_pix')) updateData.chave_pix = user.chave_pix;
-        if (user.foto_veiculo && allowedCols.has('foto_veiculo')) {
-          updateData.foto_veiculo = await compressImageToMax200KB(user.foto_veiculo);
+
+        const rawVehicleUp = user.foto_moto || user.foto_carro || user.foto_veiculo;
+        if (rawVehicleUp) {
+          const vehicleUrl = await resolveDocUrlUpdate(rawVehicleUp, isMotoUser ? 'foto_moto' : 'foto_carro');
+          if (vehicleUrl) {
+            if (isMotoUser && allowedCols.has('foto_moto')) updateData.foto_moto = vehicleUrl;
+            if (!isMotoUser && allowedCols.has('foto_carro')) updateData.foto_carro = vehicleUrl;
+            if (allowedCols.has('foto_veiculo')) updateData.foto_veiculo = vehicleUrl;
+          }
         }
-        if (user.foto_cnh && allowedCols.has('foto_cnh')) {
-          updateData.foto_cnh = await compressImageToMax200KB(user.foto_cnh);
+        const rawCnhFrontUp = user.cnh_frente || user.foto_cnh_frente || user.foto_cnh;
+        if (rawCnhFrontUp) {
+          const cnhFrontUrl = await resolveDocUrlUpdate(rawCnhFrontUp, 'cnh_frente');
+          if (cnhFrontUrl) {
+            if (allowedCols.has('cnh_frente')) updateData.cnh_frente = cnhFrontUrl;
+            if (allowedCols.has('foto_cnh_frente')) updateData.foto_cnh_frente = cnhFrontUrl;
+            if (allowedCols.has('foto_cnh')) updateData.foto_cnh = cnhFrontUrl;
+          }
         }
-        if (user.foto_cnh_frente && allowedCols.has('foto_cnh_frente')) {
-          updateData.foto_cnh_frente = await compressImageToMax200KB(user.foto_cnh_frente);
+        const rawCnhBackUp = user.cnh_verso || user.foto_cnh_verso;
+        if (rawCnhBackUp) {
+          const cnhBackUrl = await resolveDocUrlUpdate(rawCnhBackUp, 'cnh_verso');
+          if (cnhBackUrl) {
+            if (allowedCols.has('cnh_verso')) updateData.cnh_verso = cnhBackUrl;
+            if (allowedCols.has('foto_cnh_verso')) updateData.foto_cnh_verso = cnhBackUrl;
+          }
         }
-        if (user.foto_cnh_verso && allowedCols.has('foto_cnh_verso')) {
-          updateData.foto_cnh_verso = await compressImageToMax200KB(user.foto_cnh_verso);
-        }
-        if (user.foto_crlv && allowedCols.has('foto_crlv')) {
-          updateData.foto_crlv = await compressImageToMax200KB(user.foto_crlv);
+        const rawCrlvUp = user.crlv || user.foto_crlv;
+        if (rawCrlvUp) {
+          const crlvUrl = await resolveDocUrlUpdate(rawCrlvUp, 'crlv');
+          if (crlvUrl) {
+            if (allowedCols.has('crlv')) updateData.crlv = crlvUrl;
+            if (allowedCols.has('foto_crlv')) updateData.foto_crlv = crlvUrl;
+          }
         }
         if (typeof user.exigencias_confirmadas === 'boolean' && allowedCols.has('exigencias_confirmadas')) {
           updateData.exigencias_confirmadas = user.exigencias_confirmadas;
@@ -3942,7 +4320,7 @@ export async function saveUsuarioSupabase(user: {
         updateData.indicado_por_codigo = user.indicado_por_codigo.trim();
       }
 
-      const rawProfilePhoto = String(user.foto || user.avatar || '').trim();
+      const rawProfilePhoto = String(user.foto_perfil || user.foto || user.avatar || '').trim();
       let finalProfilePhoto = '';
       if (rawProfilePhoto) {
         if (rawProfilePhoto.startsWith('http://') || rawProfilePhoto.startsWith('https://')) {
@@ -3960,6 +4338,7 @@ export async function saveUsuarioSupabase(user: {
       }
 
       if (finalProfilePhoto) {
+        if (allowedCols.has('foto_perfil')) updateData.foto_perfil = finalProfilePhoto;
         if (allowedCols.has('foto')) updateData.foto = finalProfilePhoto;
         if (allowedCols.has('foto_url')) updateData.foto_url = finalProfilePhoto;
         if (allowedCols.has('avatar_url')) updateData.avatar_url = finalProfilePhoto;
@@ -4127,12 +4506,23 @@ export async function saveUsuarioSupabase(user: {
         categoria: user.categoria,
         placa: user.placa,
         modelo: user.modelo,
+        cor: user.cor,
         ano: user.ano,
         cnh: user.cnh,
-        foto: user.foto || user.avatar,
-        avatar: user.avatar || user.foto,
+        cpf: user.cpf,
+        chave_pix: user.chave_pix,
+        foto: user.foto_perfil || user.foto || user.avatar,
+        foto_perfil: user.foto_perfil || user.foto || user.avatar,
+        avatar: user.avatar || user.foto_perfil || user.foto,
+        cnh_frente: user.cnh_frente || user.foto_cnh_frente || user.foto_cnh,
+        cnh_verso: user.cnh_verso || user.foto_cnh_verso,
+        crlv: user.crlv || user.foto_crlv,
+        foto_moto: user.foto_moto,
+        foto_carro: user.foto_carro,
         foto_veiculo: user.foto_veiculo,
         foto_cnh: user.foto_cnh,
+        foto_cnh_frente: user.foto_cnh_frente,
+        foto_cnh_verso: user.foto_cnh_verso,
         foto_crlv: user.foto_crlv,
         exigencias_confirmadas: user.exigencias_confirmadas,
         aceitou_contrato: user.aceitou_contrato,
@@ -4885,12 +5275,33 @@ export async function saveDriverApplicationSupabase(params: {
   }
   const localMap = cleanEmail ? getLocalDriverApprovalsMap() : {};
   const prevLocal = cleanEmail ? localMap[cleanEmail] : undefined;
+  const isMotoApp =
+    params.category === 'moto_passageiro' || params.category === 'moto_entrega';
 
-  const compressedAvatar = params.avatar ? await compressImageToMax200KB(params.avatar).catch(() => params.avatar) : (prevLocal?.avatar || '');
-  const compressedCnhFront = params.cnhFrontPhoto ? await compressImageToMax200KB(params.cnhFrontPhoto).catch(() => params.cnhFrontPhoto) : (prevLocal?.cnhFrontPhoto || '');
-  const compressedCnhBack = params.cnhBackPhoto ? await compressImageToMax200KB(params.cnhBackPhoto).catch(() => params.cnhBackPhoto) : (prevLocal?.cnhBackPhoto || '');
-  const compressedCrlv = params.crlvPhoto ? await compressImageToMax200KB(params.crlvPhoto).catch(() => params.crlvPhoto) : (prevLocal?.crlvPhoto || '');
-  const compressedVehicle = params.vehiclePhoto ? await compressImageToMax200KB(params.vehiclePhoto).catch(() => params.vehiclePhoto) : (prevLocal?.vehiclePhoto || '');
+  const uploadDocIfNeeded = async (raw: string | undefined, prevVal: string | undefined, docType: ConductorPhotoType) => {
+    const src = raw || prevVal || '';
+    if (!src) return '';
+    if (src.startsWith('http://') || src.startsWith('https://')) return src;
+    const up = await uploadConductorDocumentPhotoSupabase({
+      photo: src,
+      docType,
+      identifier: cleanEmail || 'condutor',
+    }).catch(() => null);
+    return up?.url || up?.compressedDataUrl || src;
+  };
+
+  const [compressedAvatar, compressedCnhFront, compressedCnhBack, compressedCrlv, compressedVehicle] =
+    await Promise.all([
+      uploadDocIfNeeded(params.avatar, prevLocal?.avatar, 'foto_perfil'),
+      uploadDocIfNeeded(params.cnhFrontPhoto, prevLocal?.cnhFrontPhoto, 'cnh_frente'),
+      uploadDocIfNeeded(params.cnhBackPhoto, prevLocal?.cnhBackPhoto, 'cnh_verso'),
+      uploadDocIfNeeded(params.crlvPhoto, prevLocal?.crlvPhoto, 'crlv'),
+      uploadDocIfNeeded(
+        params.vehiclePhoto,
+        prevLocal?.vehiclePhoto,
+        isMotoApp ? 'foto_moto' : 'foto_carro'
+      ),
+    ]);
 
   const resolvedApproval: DriverApprovalStatus =
     params.preserveExistingApproval && prevLocal?.approvalStatus
@@ -4944,6 +5355,16 @@ export async function saveDriverApplicationSupabase(params: {
 
   if (cleanEmail) {
     setLocalDriverApprovalRecord(record);
+    await saveUsuarioDocPhotoColumnsSupabase({
+      email: cleanEmail,
+      userId: params.id,
+      isMoto: isMotoApp,
+      foto_perfil: record.avatar,
+      cnh_frente: record.cnhFrontPhoto,
+      cnh_verso: record.cnhBackPhoto,
+      crlv: record.crlvPhoto,
+      foto_veiculo: record.vehiclePhoto,
+    }).catch(() => {});
   }
 
   // 1. Tenta persistir na tabela public.motoristas (tolerando ausência de colunas antigas/novas)
@@ -5194,10 +5615,10 @@ export async function fetchDriverApplicationsSupabase(
           cpf: String(m.cpf || prev?.cpf || ''),
           pixKey: String(m.chave_pix || m.pix_key || prev?.pixKey || ''),
           avatar: String(m.foto_perfil || prev?.avatar || ''),
-          cnhFrontPhoto: String(m.foto_cnh_frente || prev?.cnhFrontPhoto || ''),
-          cnhBackPhoto: String(m.foto_cnh_verso || prev?.cnhBackPhoto || ''),
-          crlvPhoto: String(m.foto_crlv || prev?.crlvPhoto || ''),
-          vehiclePhoto: String(m.foto_veiculo || prev?.vehiclePhoto || ''),
+          cnhFrontPhoto: String(m.cnh_frente || m.foto_cnh_frente || prev?.cnhFrontPhoto || ''),
+          cnhBackPhoto: String(m.cnh_verso || m.foto_cnh_verso || prev?.cnhBackPhoto || ''),
+          crlvPhoto: String(m.crlv || m.foto_crlv || prev?.crlvPhoto || ''),
+          vehiclePhoto: String(m.foto_moto || m.foto_carro || m.foto_veiculo || prev?.vehiclePhoto || ''),
           approvalStatus: status,
           rejectionReason: String(m.motivo_reprovacao || prev?.rejectionReason || ''),
           approvedAt: String(m.aprovado_em || prev?.approvedAt || ''),
@@ -5219,6 +5640,100 @@ export async function fetchDriverApplicationsSupabase(
           dataAceite: String(m.data_aceite || prev?.dataAceite || ''),
         };
       }
+    }
+  } catch {}
+
+  // 3. Lê public.usuarios (colunas foto_perfil, cnh_frente, cnh_verso, crlv, foto_moto, foto_carro)
+  try {
+    const emailColFilter = (q: any) => (cleanTargetEmail ? q.eq('email', cleanTargetEmail) : q);
+    const { data: uRows } = await selectSafeUsuariosRows(cleanTargetEmail ? emailColFilter : undefined);
+    if (Array.isArray(uRows)) {
+      for (const u of uRows as any[]) {
+        const email = String(u.email || u['e-mail'] || '').trim().toLowerCase();
+        if (!email) continue;
+        if (cleanTargetEmail && email !== cleanTargetEmail) continue;
+        const tipoLower = String(u.tipo || '').toLowerCase();
+        const isDriverRow =
+          tipoLower.includes('moto') ||
+          tipoLower.includes('motorista') ||
+          tipoLower.includes('driver');
+        if (!isDriverRow && !result[email]) continue;
+        const prev = result[email];
+        const uAvatar = extractPhotoFromRow(u);
+        const uCnhFront = String(u.cnh_frente || u.foto_cnh_frente || u.foto_cnh || '').trim();
+        const uCnhBack = String(u.cnh_verso || u.foto_cnh_verso || '').trim();
+        const uCrlv = String(u.crlv || u.foto_crlv || '').trim();
+        const uVehicle = String(u.foto_moto || u.foto_carro || u.foto_veiculo || '').trim();
+        const inferredCat = normalizeRideCategory(u.categoria || u.tipo || 'economica');
+        result[email] = prev
+          ? {
+              ...prev,
+              avatar: prev.avatar || uAvatar || '',
+              cnhFrontPhoto: prev.cnhFrontPhoto || uCnhFront || '',
+              cnhBackPhoto: prev.cnhBackPhoto || uCnhBack || '',
+              crlvPhoto: prev.crlvPhoto || uCrlv || '',
+              vehiclePhoto: prev.vehiclePhoto || uVehicle || '',
+              cpf: prev.cpf || String(u.cpf || '').trim(),
+              cnh: prev.cnh || String(u.cnh || '').trim(),
+              pixKey: prev.pixKey || String(u.chave_pix || '').trim(),
+              vehicleColor: prev.vehicleColor || String(u.cor || '').trim(),
+              vehicleModel: prev.vehicleModel || String(u.modelo || '').trim(),
+              vehiclePlate: (prev.vehiclePlate || String(u.placa || '').trim()).toUpperCase(),
+              vehicleYear: prev.vehicleYear || Number(u.ano) || 0,
+            }
+          : {
+              id: u.id !== undefined ? String(u.id) : undefined,
+              email,
+              name: String(u.nome || '').trim(),
+              phone: String(u.celular || u.whatsapp || '').trim(),
+              whatsapp: String(u.whatsapp || u.celular || '').trim(),
+              category: inferredCat,
+              vehicleModel: String(u.modelo || '').trim(),
+              vehicleColor: String(u.cor || '').trim(),
+              vehiclePlate: String(u.placa || '').trim().toUpperCase(),
+              vehicleYear: Number(u.ano) || 0,
+              cnh: String(u.cnh || '').trim(),
+              cpf: String(u.cpf || '').trim(),
+              pixKey: String(u.chave_pix || '').trim(),
+              avatar: uAvatar || '',
+              cnhFrontPhoto: uCnhFront || '',
+              cnhBackPhoto: uCnhBack || '',
+              crlvPhoto: uCrlv || '',
+              vehiclePhoto: uVehicle || '',
+              approvalStatus: 'pendente',
+              online: false,
+              driverStatus: 'pending_approval',
+              submittedAt: String(u.created_at || ''),
+            };
+      }
+    }
+  } catch {}
+
+  // 4. Hidrata URLs salvas no Supabase Storage (avatars/driver-docs/<email>.json) para registros com alguma foto faltante
+  try {
+    const emailsToCheck = cleanTargetEmail
+      ? [cleanTargetEmail]
+      : Object.keys(result).filter((em) => {
+          const r = result[em];
+          return r && (!r.avatar || !r.cnhFrontPhoto || !r.cnhBackPhoto || !r.crlvPhoto || !r.vehiclePhoto);
+        });
+    if (emailsToCheck.length > 0) {
+      await Promise.all(
+        emailsToCheck.map(async (em) => {
+          const manifest = await fetchDriverDocsManifestCloud(em);
+          if (!manifest) return;
+          const prev = result[em];
+          if (!prev) return;
+          result[em] = {
+            ...prev,
+            avatar: prev.avatar || manifest.foto_perfil || '',
+            cnhFrontPhoto: prev.cnhFrontPhoto || manifest.cnh_frente || '',
+            cnhBackPhoto: prev.cnhBackPhoto || manifest.cnh_verso || '',
+            crlvPhoto: prev.crlvPhoto || manifest.crlv || '',
+            vehiclePhoto: prev.vehiclePhoto || manifest.foto_moto || manifest.foto_carro || manifest.foto_veiculo || '',
+          };
+        })
+      );
     }
   } catch {}
 
@@ -5482,11 +5997,11 @@ export function mapSupabaseRowToDriver(u: any): Driver {
     vehiclePlate: u.placa || '',
     vehicleColor: u.cor || localApp?.vehicleColor || '',
     vehicleYear: Number(u.ano) || localApp?.vehicleYear || 0,
-    vehiclePhoto: u.foto_veiculo || '',
-    cnhPhoto: u.foto_cnh_frente || u.foto_cnh || '',
-    cnhFrontPhoto: u.foto_cnh_frente || u.foto_cnh || '',
-    cnhBackPhoto: u.foto_cnh_verso || '',
-    crlvPhoto: u.foto_crlv || '',
+    vehiclePhoto: u.foto_moto || u.foto_carro || u.foto_veiculo || localApp?.vehiclePhoto || '',
+    cnhPhoto: u.cnh_frente || u.foto_cnh_frente || u.foto_cnh || localApp?.cnhFrontPhoto || '',
+    cnhFrontPhoto: u.cnh_frente || u.foto_cnh_frente || u.foto_cnh || localApp?.cnhFrontPhoto || '',
+    cnhBackPhoto: u.cnh_verso || u.foto_cnh_verso || localApp?.cnhBackPhoto || '',
+    crlvPhoto: u.crlv || u.foto_crlv || localApp?.crlvPhoto || '',
     approvalStatus,
     rejectionReason: u.motivo_reprovacao || '',
     approvedAt: u.aprovado_em || '',
