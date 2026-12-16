@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { getRaceCircleIconUrl } from '../utils/brandAssets';
+import { getRaceSplashLogoUrl } from '../utils/brandAssets';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -12,7 +12,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 }) => {
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
-  const raceIconUrl = getRaceCircleIconUrl();
+  const raceLogoUrl = getRaceSplashLogoUrl();
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -26,20 +26,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[9999] bg-[#000000] flex flex-col items-center justify-center px-4 select-none overflow-hidden"
+      className="fixed inset-0 z-[9999] bg-[#000000] flex items-center justify-center p-4 select-none overflow-hidden"
       role="status"
-      aria-label="RACE - Indaiatuba - SP"
+      aria-label="RACE"
     >
-      <div className="flex flex-col items-center justify-center text-center">
-        <img
-          src={raceIconUrl}
-          alt="RACE"
-          className="w-56 h-56 sm:w-64 sm:h-64 rounded-full object-contain drop-shadow-[0_0_32px_rgba(255,20,40,0.45)]"
-        />
-        <p className="mt-5 text-xs sm:text-sm font-semibold text-white/90 tracking-widest text-center">
-          Indaiatuba - SP
-        </p>
-      </div>
+      <img
+        src={raceLogoUrl}
+        alt="RACE"
+        className="w-64 h-64 sm:w-72 sm:h-72 object-contain"
+      />
     </div>
   );
 };

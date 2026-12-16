@@ -11,3 +11,12 @@ export const getRaceCircleIconUrl = (): string => {
   const normalized = base.endsWith('/') ? base : `${base}/`;
   return `${normalized}race-icon-circle.png`;
 };
+
+export const getRaceSplashLogoUrl = (): string => {
+  const base =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+    './';
+  const normalized = base.endsWith('/') ? base : `${base}/`;
+  return `${normalized}logo-race-indaiatuba.png`;
+};
