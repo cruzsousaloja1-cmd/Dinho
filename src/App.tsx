@@ -225,8 +225,23 @@ export default function App() {
   }>({ debtAmount: 0, isBlocked: false, unpaidRideIds: [] });
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [loginSuccessBanner, setLoginSuccessBanner] = useState<string | null>(null);
-  const [showStartupSplash, setShowStartupSplash] = useState(true);
-  const [showPostAuthSplash, setShowPostAuthSplash] = useState(false);
+  const [showStartupSplash, setShowStartupSplash] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const isAndroidStandalonePwa =
+        window.matchMedia?.('(display-mode: standalone)')?.matches &&
+        /Android/i.test(navigator.userAgent || '');
+      if (isAndroidStandalonePwa) return false;
+
+      const lastShownRaw = window.sessionStorage?.getItem('race_splash_shown_at');
+      const lastShown = lastShownRaw ? Number(lastShownRaw) : 0;
+      if (lastShown && Date.now() - lastShown < 30000) {
+        return false;
+      }
+      window.sessionStorage?.setItem('race_splash_shown_at', String(Date.now()));
+    } catch {}
+    return true;
+  });
 
   // Map and Route States
   const [pickup, setPickup] = useState<LocationPoint | null>(null);
@@ -2007,7 +2022,6 @@ export default function App() {
     setCurrentUser(sanitizedUser);
     saveSessionUser(sanitizedUser);
     setHasSearchedRoute(false);
-    setShowPostAuthSplash(true);
     if (!isAdminUser && driver) {
       const isConfigured =
         driver.categoryConfigured !== false &&
@@ -2069,7 +2083,6 @@ export default function App() {
     clearWalletMemoryCache();
     clearReviewsCache();
     setCurrentUser(null);
-    setShowPostAuthSplash(false);
     setHasSearchedRoute(false);
     setPickup(null);
     setDestination(null);
@@ -2115,14 +2128,13 @@ export default function App() {
     return <PrivacyPolicyPage onBack={closePrivacyPage} />;
   }
 
-  // Tela preta Splash com logo RACE vermelho/laranja grande (90px) por 3 segundos toda vez que entrar no app
-  if (showStartupSplash || showPostAuthSplash) {
+  // Tela preta Splash única com logo RACE vermelho grande por 3 segundos ao abrir o app
+  if (showStartupSplash) {
     return (
       <SplashScreen
         durationMs={3000}
         onComplete={() => {
           setShowStartupSplash(false);
-          setShowPostAuthSplash(false);
         }}
       />
     );
@@ -2191,7 +2203,6 @@ export default function App() {
             setCurrentUser(cleanAdminUser);
             saveSessionUser(cleanAdminUser);
             setHasSearchedRoute(false);
-            setShowPostAuthSplash(true);
             setCurrentDriver(DEFAULT_NEW_DRIVER);
             setActiveTab('admin');
             loadRoleScopedDataAfterLogin(cleanAdminUser);
@@ -2204,7 +2215,6 @@ export default function App() {
           setCurrentUser(user);
           saveSessionUser(user);
           setHasSearchedRoute(false);
-          setShowPostAuthSplash(true);
           loadRoleScopedDataAfterLogin(user);
 
           const loginTipoLower = String(user.tipo || '').toLowerCase().trim();
@@ -2604,7 +2614,6 @@ export default function App() {
                   return;
                 }
                 setCurrentUser(user);
-                setShowPostAuthSplash(true);
                 if (driver) {
                   const isConfigured =
                     driver.categoryConfigured !== false &&
