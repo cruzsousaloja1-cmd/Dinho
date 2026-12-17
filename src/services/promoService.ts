@@ -1,5 +1,5 @@
 export const LAUNCH_PROMO_BANNER_TEXT =
-  '⚡ RACE! Indique agora e ganhe R$250 por cada Motoboy Passageiro (10 corridas), R$50 por Motorista ou Motoboy Entregas (10 corridas) e R$10 de crédito por passageiro na 1ª corrida!';
+  '⚡ RACE! BENEFÍCIOS RACE - TODO MUNDO GANHA: R$10 (Passageiro 1ª corrida - ele ganha R$10!) e R$50 (Motorista / Motoboy 10 corridas - ele ganha R$20)!';
 
 export const LAUNCH_PROMO_EARNINGS_BADGE_TEXT =
   'Repasse toda sexta via PIX';
@@ -21,13 +21,12 @@ export const getLaunchPromoDaysRemaining = (now: Date = new Date()): number => {
 };
 
 export const getLaunchPromoCountdownText = (_now: Date = new Date()): string => {
-  return 'Indique e ganhe R$250 (Motoboy Passageiro), R$50 (Motorista/Entregas) e R$10 (Passageiro)!';
+  return 'BENEFÍCIOS RACE - TODO MUNDO GANHA: R$10 Passageiro e R$50 Motorista / Motoboy!';
 };
 
 export const STANDARD_COMMISSION_RATE = 0.15;
 export const REFERRAL_REQUIRED_RIDES = 10;
 export const REFERRAL_BONUS_AMOUNT = 50;
-export const MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT = 250;
 export const PASSENGER_REFERRAL_REQUIRED_RIDES = 1;
 export const PASSENGER_REFERRAL_BONUS_AMOUNT = 10;
 
@@ -245,10 +244,9 @@ export const isMotoPassengerReferralRole = (
 
 export const getReferralBonusAmountForTarget = (
   tipo?: string | null,
-  categoria?: string | null
+  _categoria?: string | null
 ): number => {
   if (isPassengerReferralRole(tipo)) return PASSENGER_REFERRAL_BONUS_AMOUNT;
-  if (isMotoPassengerReferralRole(tipo, categoria)) return MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT;
   return REFERRAL_BONUS_AMOUNT;
 };
 
@@ -289,10 +287,8 @@ export const parseReferralBonusMeta = (
   const inferredRoleFromAmount: 'passenger' | 'driver' =
     Number(bonusAmount) === PASSENGER_REFERRAL_BONUS_AMOUNT ? 'passenger' : 'driver';
   const inferredAmount =
-    Number(bonusAmount) === PASSENGER_REFERRAL_BONUS_AMOUNT
+    inferredRoleFromAmount === 'passenger'
       ? PASSENGER_REFERRAL_BONUS_AMOUNT
-      : Number(bonusAmount) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-      ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
       : REFERRAL_BONUS_AMOUNT;
 
   if (comprovanteUrl && typeof comprovanteUrl === 'string') {
@@ -309,23 +305,10 @@ export const parseReferralBonusMeta = (
             : inferredRoleFromAmount;
         const defaultRequired =
           resolvedRole === 'passenger' ? PASSENGER_REFERRAL_REQUIRED_RIDES : REFERRAL_REQUIRED_RIDES;
-        const isMotoPass =
-          Number(bonusAmount) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT ||
-          isMotoPassengerReferralRole(rawRole, rawCategory);
         const defaultName =
-          resolvedRole === 'passenger'
-            ? 'Passageiro indicado'
-            : isMotoPass
-            ? 'Motoboy Passageiro indicado'
-            : 'Motorista OU Motoboy indicado';
+          resolvedRole === 'passenger' ? 'Passageiro indicado' : 'Motorista OU Motoboy indicado';
         const resolvedBonusAmount =
-          Number(bonusAmount) > 0
-            ? Number(bonusAmount)
-            : resolvedRole === 'passenger'
-            ? PASSENGER_REFERRAL_BONUS_AMOUNT
-            : isMotoPass
-            ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-            : REFERRAL_BONUS_AMOUNT;
+          resolvedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT;
         return {
           indicatedId: String(parsed.indicatedId ?? indicatedId ?? '').trim(),
           indicatedName: String(parsed.indicatedName || defaultName).trim(),
@@ -348,11 +331,7 @@ export const parseReferralBonusMeta = (
   return {
     indicatedId,
     indicatedName:
-      inferredRoleFromAmount === 'passenger'
-        ? 'Passageiro indicado'
-        : inferredAmount === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-        ? 'Motoboy Passageiro indicado'
-        : 'Motorista OU Motoboy indicado',
+      inferredRoleFromAmount === 'passenger' ? 'Passageiro indicado' : 'Motorista OU Motoboy indicado',
     indicatedEmail: '',
     indicatedRole: inferredRoleFromAmount,
     bonusAmount: inferredAmount,
@@ -363,16 +342,9 @@ export const parseReferralBonusMeta = (
   };
 };
 
-export const formatReferralBonusMessage = (
-  indicatedName?: string | null,
-  amount?: number | null
-): string => {
+export const formatReferralBonusMessage = (indicatedName?: string | null): string => {
   const cleanName = (indicatedName || 'Motorista OU Motoboy indicado').trim();
-  const resolvedAmount =
-    Number(amount) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-      ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-      : REFERRAL_BONUS_AMOUNT;
-  return `Bônus Indicação: + R$${resolvedAmount} - ${cleanName} fez 10 corridas!`;
+  return `Bônus Indicação: + R$50 - ${cleanName} fez 10 corridas!`;
 };
 
 export const formatPassengerReferralBonusMessage = (indicatedName?: string | null): string => {
@@ -398,6 +370,15 @@ export const generateReferralCodeCandidate = (name?: string | null): string => {
 export type ReferralAudienceTab = 'passenger' | 'driver' | 'motoboy';
 export type PersonalShareRole = ReferralAudienceTab | 'admin';
 
+export const RACE_BENEFITS_TITLE = 'BENEFÍCIOS RACE - TODO MUNDO GANHA:';
+
+export const RACE_BENEFITS_LINES = [
+  '🚶 Passageiro: indique um passageiro e VOCÊ ganha R$10 de crédito quando ele fizer a 1ª corrida! E ELE também ganha R$10 de crédito na 1ª corrida!',
+  '🚗 Motorista: indique um motorista e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus nas primeiras corridas!',
+  '🛵 Motoboy Entregas: indique um motoboy entregas e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus!',
+  '🏍️ Motoboy Passageiro: indique um motoboy passageiro e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus!',
+] as const;
+
 export const buildPersonalInstallShareText = (
   code?: string | null,
   _role: PersonalShareRole = 'passenger'
@@ -408,10 +389,8 @@ export const buildPersonalInstallShareText = (
   return [
     `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite meu código no cadastro!`,
     '',
-    'BENEFÍCIOS:',
-    'Passageiro: indique um passageiro e ganhe R$10 de crédito quando ele fizer a 1ª corrida!',
-    'Motorista / Motoboy Entregas: indique um motorista ou motoboy entregas e ganhe R$50 quando ele fizer 10 corridas!',
-    'Motoboy Passageiro: indique um Motoboy Passageiro e ganhe R$250 quando ele fizer 10 corridas!',
+    RACE_BENEFITS_TITLE,
+    ...RACE_BENEFITS_LINES,
   ].join('\n');
 };
 

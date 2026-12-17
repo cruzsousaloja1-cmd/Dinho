@@ -71,6 +71,8 @@ import {
   preloadRaceLogoBlob,
   downloadRaceLogoPng,
   shareReferralWithLogo,
+  RACE_BENEFITS_TITLE,
+  RACE_BENEFITS_LINES,
 } from '../services/promoService';
 
 interface PassengerAccountViewProps {
@@ -1059,17 +1061,16 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                 Indicação Premiada RACE
               </span>
               <h3 className="text-xl sm:text-2xl font-heading font-black leading-tight">
-                {isDriverOrMoto ? 'Indicar e Ganhar até R$ 250,00' : 'Indicar e Ganhar Crédito!'}
+                {isDriverOrMoto ? 'Indicar e Ganhar R$ 50,00' : 'Indicar e Ganhar Crédito!'}
               </h3>
-              {isDriverOrMoto ? (
-                <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
-                  Indique <strong>Motoboy Passageiro</strong> com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 250,00</strong> ao efetivar <strong>10 corridas</strong>, indique Motoristas ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
-                </p>
-              ) : (
-                <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
-                  Indique 1 <strong>Motoboy Passageiro</strong> com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 250,00</strong> de crédito/bônus ao finalizar 10 corridas! Indique 1 Motorista ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou 1 Passageiro e ganhe <strong>R$ 10,00</strong> de crédito na 1ª corrida!
-                </p>
-              )}
+              <p className="text-xs sm:text-sm font-black text-yellow-200">
+                {RACE_BENEFITS_TITLE}
+              </p>
+              <div className="space-y-1 text-xs sm:text-sm font-semibold text-amber-50 leading-snug">
+                {RACE_BENEFITS_LINES.map((line, i) => (
+                  <p key={i}>{line}</p>
+                ))}
+              </div>
               {!isDriverOrMoto && (
                 <div className="pt-0.5 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 bg-emerald-950/70 border border-emerald-300/70 text-emerald-100 text-xs font-black px-3 py-1 rounded-full">
@@ -1102,11 +1103,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
             isLoading={isLoadingMyReferrals}
             onRefresh={loadMyPassengerReferrals}
             titleSubtitle={
-              isUserMotoboy
-                ? 'Motoboy pode indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
-                : isDriverOrMoto
-                ? 'Motorista pode indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
-                : 'Passageiro pode indicar Motoboy Passageiro (R$250), Motorista ou Motoboy Entregas (R$50) e Passageiro (R$10 crédito imediato).'
+              'TODO MUNDO GANHA: Passageiro R$10 (ele ganha R$10) • Motorista, Motoboy Entregas e Motoboy Passageiro R$50 nas 10 corridas (ele ganha R$20).'
             }
           />
         </div>

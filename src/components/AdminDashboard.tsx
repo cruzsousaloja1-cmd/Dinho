@@ -122,7 +122,8 @@ import {
   getRaceLogoPublicUrl,
   shareReferralWithLogo,
   downloadRaceLogoPng,
-  MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT,
+  RACE_BENEFITS_TITLE,
+  RACE_BENEFITS_LINES,
   REFERRAL_BONUS_AMOUNT,
   REFERRAL_REQUIRED_RIDES,
   PASSENGER_REFERRAL_BONUS_AMOUNT,
@@ -2107,7 +2108,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return null;
   };
 
-  // Controle Geral dos Beneficiados (TODOS os usuários: R$250 Motoboy Passageiro, R$50 Motorista/Motoboy Entregas e R$10 Passageiro com trava 1 indicado = 1 bônus só)
+  // Controle Geral dos Beneficiados (TODOS os usuários: R$50 Motorista/Motoboy e R$10 Passageiro com trava 1 indicado = 1 bônus só)
   const allBeneficiaryRows = mergedReferralsAdmin.map((item) => {
     const isPass = isPassengerReferralRole(item.tipo);
     const requiredRides = isPass ? PASSENGER_REFERRAL_REQUIRED_RIDES : REFERRAL_REQUIRED_RIDES;
@@ -2122,11 +2123,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ? parseReferralBonusMeta(matchedPayment.comprovante_url, matchedPayment.chave_pix, matchedPayment.valor)
       : null;
     const resolvedCategoria = item.categoria || meta?.indicatedCategory;
-    const computedBonus = getReferralBonusAmountForTarget(item.tipo, resolvedCategoria);
-    const bonusAmount =
-      Number(matchedPayment?.valor) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-        ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
-        : computedBonus;
+    const bonusAmount = getReferralBonusAmountForTarget(item.tipo, resolvedCategoria);
 
     const referrerUser = resolveReferrerForCode(item.indicadoPor);
     const referrerName = String(
@@ -4940,7 +4937,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-6 animate-fade-in">
           {/* BLOCO DO PRÓPRIO ADM: CÓDIGO + COMPARTILHAR + MEUS BENEFICIADOS / MINHAS INDICAÇÕES */}
           <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <span className="text-[11px] font-black uppercase tracking-widest bg-black/25 px-3 py-1 rounded-full inline-block">
                 Indicar e Ganhar (ADM) &bull; Seu código: {admReferralCode}
               </span>
@@ -4948,6 +4945,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Gift className="w-6 h-6" />
                 <span>Seu código: {admReferralCode}</span>
               </h3>
+              <p className="text-xs sm:text-sm font-black text-yellow-200 pt-1">
+                {RACE_BENEFITS_TITLE}
+              </p>
+              <div className="space-y-1 text-xs sm:text-sm font-semibold text-amber-50 leading-snug">
+                {RACE_BENEFITS_LINES.map((line, i) => (
+                  <p key={i}>{line}</p>
+                ))}
+              </div>
             </div>
 
             <PersonalReferralShareBox
@@ -4965,15 +4970,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             titleSubtitle={`Somente indicações confirmadas vinculadas ao código ${admReferralCode} (motoristas pendentes só aparecem aqui após aprovação).`}
           />
 
-          {/* SEÇÃO 1 (LARANJA): R$250 MOTOBOY PASSAGEIRO & R$50 MOTORISTA / MOTOBOY ENTREGAS */}
+          {/* SEÇÃO 1 (LARANJA): R$50 MOTORISTA / MOTOBOY ENTREGAS / MOTOBOY PASSAGEIRO */}
           <div className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
                 <Gift className="w-6 h-6" />
-                <span>Indicação R$250 / R$50 &bull; Motoboy Passageiro, Motorista &amp; Entregas</span>
+                <span>Indicação R$50 &bull; TODO MUNDO GANHA</span>
               </h3>
               <p className="text-xs sm:text-sm text-amber-50 font-medium">
-                Acompanhe as indicações e os bônus de R$ 250,00 (Motoboy Passageiro) e R$ 50,00 (Motorista ou Motoboy Entregas) gerados automaticamente ao completar 10 corridas finalizadas.
+                VOCÊ ganha R$ 50,00 por Motorista, Motoboy Entregas ou Motoboy Passageiro ao completar 10 corridas (e ELE ganha R$ 20,00 de bônus)!
               </p>
             </div>
             <button
@@ -4992,7 +4997,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-3xl font-heading font-black text-slate-950">{driverReferralsAdmin.length}</span>
             </div>
             <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase text-emerald-700 block">Bônus Pagos (R$250 / R$50)</span>
+              <span className="text-xs font-bold uppercase text-emerald-700 block">Bônus Pagos (R$50)</span>
               <span className="text-3xl font-heading font-black text-emerald-700">{driverBonusesAdmin.length}</span>
             </div>
             <div className="bg-white border border-orange-200 rounded-2xl p-5 shadow-xs">
@@ -5057,7 +5062,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </h4>
             {driverBonusesAdmin.length === 0 ? (
               <p className="text-xs text-slate-500 py-6 text-center">
-                Nenhum bônus de indicação (R$250 / R$50) criado em public.pagamentos ainda.
+                Nenhum bônus de indicação R$50 criado em public.pagamentos ainda.
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -5074,7 +5079,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Indicador: {bonus.nome_motorista || bonus.email_motorista}
                         </p>
                         <p className="text-xs text-emerald-800 font-medium">
-                          {formatReferralBonusMessage(meta.indicatedName, resolvedBonusVal)}
+                          {formatReferralBonusMessage(meta.indicatedName)}
                         </p>
                       </div>
                       <span className="font-mono font-black text-emerald-700 text-base shrink-0">
@@ -5272,7 +5277,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span>Controle Geral dos Beneficiados (Todos os Usuários)</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                  Audite todas as indicações: R$250 (Motoboy Passageiro), R$50 (Motorista/Motoboy Entregas) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
+                  Audite todas as indicações R$50 (Motorista, Motoboy Entregas e Motoboy Passageiro) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
                 </p>
               </div>
               <button
@@ -5295,7 +5300,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {totalBeneficiariesCount}
                 </span>
                 <span className="text-xs text-slate-500 block mt-0.5">
-                  R$250: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass && r.bonusAmount === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT).length} &bull; R$50: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass && r.bonusAmount === REFERRAL_BONUS_AMOUNT).length} &bull; R$10: {allBeneficiaryRowsWithUsage.filter((r) => r.isPass).length}
+                  R$50: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass).length} &bull; R$10: {allBeneficiaryRowsWithUsage.filter((r) => r.isPass).length}
                 </span>
               </div>
               <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-xs">
@@ -5422,7 +5427,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-heading font-black uppercase text-slate-700">
                         <th className="py-3 px-4">Quem indicou (nome + código)</th>
                         <th className="py-3 px-4">Quem foi indicado (nome + tipo)</th>
-                        <th className="py-3 px-4">Bônus (R$10 / R$50 / R$250)</th>
+                        <th className="py-3 px-4">Bônus R$10 ou R$50</th>
                         <th className="py-3 px-4">Data</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4 text-right">Marcar como Pago</th>

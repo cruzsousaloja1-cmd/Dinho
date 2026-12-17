@@ -20,6 +20,8 @@ import {
   formatPassengerReferralBonusMessage,
   REFERRAL_BONUS_AMOUNT,
   PASSENGER_REFERRAL_BONUS_AMOUNT,
+  RACE_BENEFITS_TITLE,
+  RACE_BENEFITS_LINES,
 } from '../services/promoService';
 import { compressImageToMax200KB, validateAndCompressPhotoFile, validatePhotoMax2MB } from '../utils/imageCompression';
 import { isValidEmail, isValidPassword, isValidWhatsApp11 } from '../utils/security';
@@ -3080,10 +3082,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <span className="font-bold text-emerald-200">
                                 {meta.indicatedRole === 'passenger'
                                   ? formatPassengerReferralBonusMessage(meta.indicatedName)
-                                  : formatReferralBonusMessage(meta.indicatedName, Number(bonus.valor || meta.bonusAmount || REFERRAL_BONUS_AMOUNT))}
+                                  : formatReferralBonusMessage(meta.indicatedName)}
                               </span>
                               <span className="font-mono font-black text-emerald-400 shrink-0">
-                                +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : meta.bonusAmount || REFERRAL_BONUS_AMOUNT)))}
+                                +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT)))}
                               </span>
                             </div>
                           );
@@ -3221,11 +3223,16 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         Indicação Premiada RACE
                       </span>
                       <h3 className="text-2xl sm:text-3xl font-heading font-black leading-tight">
-                        Indicar e Ganhar até R$ 250,00
+                        Indicar e Ganhar R$ 50,00
                       </h3>
-                      <p className="text-xs sm:text-sm font-semibold text-amber-50">
-                        Indique <strong>Motoboy Passageiro</strong> e ganhe <strong>R$ 250,00</strong> (10 corridas), indique Motoristas ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
+                      <p className="text-xs sm:text-sm font-black text-yellow-200">
+                        {RACE_BENEFITS_TITLE}
                       </p>
+                      <div className="space-y-1 text-xs sm:text-sm font-semibold text-amber-50 leading-snug">
+                        {RACE_BENEFITS_LINES.map((line, i) => (
+                          <p key={i}>{line}</p>
+                        ))}
+                      </div>
                     </div>
                     <div className="w-12 h-12 rounded-2xl bg-black/20 border border-white/30 flex items-center justify-center shrink-0">
                       <Gift className="w-6 h-6 text-white" />
@@ -3265,10 +3272,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                             <span className="text-xs sm:text-sm font-bold text-emerald-950">
                               {meta.indicatedRole === 'passenger'
                                 ? formatPassengerReferralBonusMessage(meta.indicatedName)
-                                : formatReferralBonusMessage(meta.indicatedName, Number(bonus.valor || meta.bonusAmount || REFERRAL_BONUS_AMOUNT))}
+                                : formatReferralBonusMessage(meta.indicatedName)}
                             </span>
                             <span className="font-mono font-black text-emerald-700 text-sm shrink-0">
-                              +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : meta.bonusAmount || REFERRAL_BONUS_AMOUNT)))}
+                              +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT)))}
                             </span>
                           </div>
                         );
@@ -3312,7 +3319,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       })
                       .finally(() => setIsLoadingReferrals(false));
                   }}
-                  titleSubtitle="Motorista e Motoboy podem indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX na sexta) e Passageiro (R$10 crédito imediato)."
+                  titleSubtitle="TODO MUNDO GANHA: Passageiro R$10 (ele ganha R$10) • Motorista, Motoboy Entregas e Motoboy Passageiro R$50 nas 10 corridas (ele ganha R$20)."
                 />
               </div>
             );

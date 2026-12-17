@@ -1070,8 +1070,7 @@ END;
 $$;
 
 -- Processa bônus automático de indicação:
--- • Motoboy Passageiro indicado: 10 corridas finalizadas -> R$ 250,00
--- • Motorista/Motoboy Entregas indicado: 10 corridas finalizadas -> R$ 50,00
+-- • Motorista/Motoboy indicado: 10 corridas finalizadas -> R$ 50,00
 -- • Passageiro indicado: 1 corrida finalizada -> R$ 10,00
 CREATE OR REPLACE FUNCTION public.rpc_process_referral_bonus(
   p_indicated_id bigint DEFAULT NULL,
@@ -1090,7 +1089,6 @@ DECLARE
   v_referrer public.usuarios%ROWTYPE;
   v_referrer_email text := '';
   v_is_passenger boolean := false;
-  v_is_moto_passenger boolean := false;
   v_required_rides integer := 10;
   v_bonus_amount numeric := 50;
   v_rides_count integer := 0;
@@ -1128,15 +1126,8 @@ BEGIN
   END IF;
 
   v_is_passenger := lower(coalesce(v_indicated.tipo, '')) IN ('passenger', 'passageiro');
-  v_is_moto_passenger := (NOT v_is_passenger)
-    AND lower(coalesce(v_indicated.categoria, '')) NOT LIKE '%entrega%'
-    AND lower(coalesce(v_indicated.tipo, '')) NOT LIKE '%entrega%'
-    AND (
-      lower(coalesce(v_indicated.categoria, '')) IN ('moto_passageiro', 'motoboy_passageiro', 'moto passageiro')
-      OR lower(coalesce(v_indicated.tipo, '')) IN ('motoboy_passageiro', 'moto_passageiro', 'moto passageiro')
-    );
   v_required_rides := CASE WHEN v_is_passenger THEN 1 ELSE 10 END;
-  v_bonus_amount := CASE WHEN v_is_passenger THEN 10 WHEN v_is_moto_passenger THEN 250 ELSE 50 END;
+  v_bonus_amount := CASE WHEN v_is_passenger THEN 10 ELSE 50 END;
 
   IF v_is_passenger THEN
     SELECT count(*)::integer INTO v_rides_count
@@ -1223,7 +1214,7 @@ BEGIN
     v_dedup_key,
     jsonb_build_object(
       'indicatedId', v_indicated.id::text,
-      'indicatedName', coalesce(v_indicated.nome, CASE WHEN v_is_passenger THEN 'Passageiro indicado' WHEN v_is_moto_passenger THEN 'Motoboy Passageiro indicado' ELSE 'Motorista indicado' END),
+      'indicatedName', coalesce(v_indicated.nome, CASE WHEN v_is_passenger THEN 'Passageiro indicado' ELSE 'Motorista indicado' END),
       'indicatedEmail', v_clean_email,
       'indicatedRole', CASE WHEN v_is_passenger THEN 'passenger' ELSE 'driver' END,
       'indicatedCategory', coalesce(v_indicated.categoria, ''),
@@ -8871,8 +8862,7 @@ export async function deductPassengerCreditSupabase(params: {
 
 /**
  * Promoção 2 — Indicação Premiada:
- * - Motoboy Passageiro indicado: 10 corridas 'finalizada' -> R$ 250,00 para quem indicou
- * - Motorista / Motoboy Entregas indicado: 10 corridas 'finalizada' -> R$ 50,00 para quem indicou
+ * - Motorista / Motoboy indicado: 10 corridas 'finalizada' -> R$ 50,00 para quem indicou
  * - Passageiro indicado: 1 corrida 'finalizada' -> R$ 10,00 de crédito para quem indicou
  */
 export async function checkAndAwardReferralBonusSupabase(params: {
