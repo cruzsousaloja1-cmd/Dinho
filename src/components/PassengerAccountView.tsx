@@ -33,8 +33,6 @@ import {
 import {
   requestCurrentLocationFast,
   openAppLocationSettings,
-  DEFAULT_MANUAL_PICKUP_EXAMPLE,
-  DEFAULT_MANUAL_PICKUP_COORDS,
   GPS_MANUAL_FALLBACK_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
 } from '../services/addressSearchService';
@@ -550,16 +548,6 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
         return;
       }
       setGpsPermissionDenied(result.errorCode === 'PERMISSION_DENIED');
-      if (!activeAddress || !activeAddress.trim()) {
-        setActiveAddress(DEFAULT_MANUAL_PICKUP_EXAMPLE);
-        if (onUpdateAddress) {
-          onUpdateAddress(
-            DEFAULT_MANUAL_PICKUP_EXAMPLE,
-            DEFAULT_MANUAL_PICKUP_COORDS.lat,
-            DEFAULT_MANUAL_PICKUP_COORDS.lng
-          );
-        }
-      }
       setGpsStatus(GPS_MANUAL_FALLBACK_MESSAGE);
     } catch {
       setGpsPermissionDenied(false);

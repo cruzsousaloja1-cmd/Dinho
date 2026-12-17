@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   Phone,
@@ -6,59 +6,132 @@ import {
   MapPin,
   Radio,
   MessageCircle,
+  Loader2,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
-import { getLastKnownGpsLocation } from '../services/addressSearchService';
+import {
+  isMedianWebView,
+  requestMedianRuntimeLocationPermission,
+  reverseGeocodeLiveCoordinates,
+  waitForMedianGeolocationReady,
+} from '../services/addressSearchService';
 
 interface SosModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentLocation?: string;
-  currentLat?: number;
-  currentLng?: number;
 }
 
-export const SosModal: React.FC<SosModalProps> = ({
-  isOpen,
-  onClose,
-  currentLocation,
-  currentLat,
-  currentLng,
-}) => {
+type GpsLookupState =
+  | { status: 'loading' }
+  | {
+      status: 'success';
+      lat: number;
+      lng: number;
+      address: string;
+      updatedTime: string;
+    }
+  | {
+      status: 'error';
+      errorMessage: string;
+    };
+
+export const SosModal: React.FC<SosModalProps> = ({ isOpen, onClose }) => {
   const [sosTriggered, setSosTriggered] = useState(false);
   const [shared, setShared] = useState(false);
-  const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsState, setGpsState] = useState<GpsLookupState>({ status: 'loading' });
+  const requestSeqRef = useRef(0);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    if (typeof currentLat === 'number' && typeof currentLng === 'number') {
-      setLiveCoords({ lat: currentLat, lng: currentLng });
+  const fetchFreshGpsLocation = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
+    setGpsState({ status: 'loading' });
+
+    if (isMedianWebView()) {
+      await Promise.allSettled([
+        waitForMedianGeolocationReady(2500),
+        requestMedianRuntimeLocationPermission(),
+      ]);
+      if (seq !== requestSeqRef.current) return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (seq === requestSeqRef.current) {
+        setGpsState({
+          status: 'error',
+          errorMessage: 'GPS indisponível neste dispositivo ou navegador.',
+        });
+      }
       return;
     }
-    const saved = getLastKnownGpsLocation();
-    if (saved) {
-      setLiveCoords({ lat: saved.lat, lng: saved.lng });
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        if (seq !== requestSeqRef.current) return;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+
+        let resolvedAddress = '';
+        try {
+          resolvedAddress = await reverseGeocodeLiveCoordinates(lat, lng);
+        } catch {
+          resolvedAddress = `Lat ${lat.toFixed(6)}, Lng ${lng.toFixed(6)}`;
+        }
+        if (seq !== requestSeqRef.current) return;
+
+        const nowTime = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        });
+
+        setGpsState({
+          status: 'success',
+          lat,
+          lng,
+          address: resolvedAddress || `Lat ${lat.toFixed(6)}, Lng ${lng.toFixed(6)}`,
+          updatedTime: nowTime,
+        });
+      },
+      (err) => {
+        if (seq !== requestSeqRef.current) return;
+        const msg =
+          err?.code === 1
+            ? 'Permissão de localização negada. Ative o GPS do celular e tente novamente.'
+            : err?.code === 3
+            ? 'Tempo esgotado ao buscar o sinal de GPS.'
+            : 'Não foi possível obter sua localização GPS atual.';
+        setGpsState({
+          status: 'error',
+          errorMessage: msg,
+        });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      requestSeqRef.current += 1;
+      setSosTriggered(false);
+      setShared(false);
+      return;
     }
-  }, [isOpen, currentLat, currentLng]);
+    void fetchFreshGpsLocation();
+  }, [isOpen, fetchFreshGpsLocation]);
 
   if (!isOpen) return null;
 
-  const savedGps = getLastKnownGpsLocation();
-  const resolvedLocation =
-    (currentLocation && currentLocation.trim()) ||
-    savedGps?.fullAddress ||
-    'Av. Presidente Vargas, 1250 - Centro, Indaiatuba-SP';
-
-  const resolvedLat =
-    typeof currentLat === 'number'
-      ? currentLat
-      : liveCoords?.lat ?? savedGps?.lat ?? -23.0842;
-  const resolvedLng =
-    typeof currentLng === 'number'
-      ? currentLng
-      : liveCoords?.lng ?? savedGps?.lng ?? -47.2118;
-
-  const googleMapsLink = `https://maps.google.com/?q=${resolvedLat.toFixed(6)},${resolvedLng.toFixed(6)}`;
-  const emergencyShareText = `Preciso de ajuda! Estou em ${resolvedLocation} - Localização RACE: ${googleMapsLink}`;
+  const hasLiveLocation = gpsState.status === 'success';
+  const googleMapsLink = hasLiveLocation
+    ? `https://maps.google.com/?q=${gpsState.lat.toFixed(6)},${gpsState.lng.toFixed(6)}`
+    : '';
+  const emergencyShareText = hasLiveLocation
+    ? `Preciso de ajuda! Estou em ${gpsState.address} - Localização RACE: ${googleMapsLink}`
+    : 'Preciso de ajuda! Acionei a Central de Segurança RACE.';
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(emergencyShareText)}`;
 
   const handleTriggerEmergency = () => {
@@ -77,7 +150,7 @@ export const SosModal: React.FC<SosModalProps> = ({
         await navigator.share({
           title: 'Pedido de Ajuda - RACE',
           text: emergencyShareText,
-          url: googleMapsLink,
+          ...(googleMapsLink ? { url: googleMapsLink } : {}),
         });
         setShared(true);
         setTimeout(() => setShared(false), 3000);
@@ -122,24 +195,70 @@ export const SosModal: React.FC<SosModalProps> = ({
           </button>
         </div>
 
-        {/* Current GPS Coordinates - Endereço completo sem cortar */}
+        {/* Current GPS Coordinates - Somente localização real atual (sem cache nem endereço fixo) */}
         <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex items-start gap-3 text-sm w-full min-w-0">
-          <MapPin className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0 w-full">
-            <span className="text-xs text-slate-500 block uppercase font-black mb-1">
+          {gpsState.status === 'loading' ? (
+            <Loader2 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5 animate-spin" />
+          ) : gpsState.status === 'error' ? (
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          ) : (
+            <MapPin className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          )}
+          <div className="flex-1 min-w-0 w-full space-y-1.5">
+            <span className="text-xs text-slate-500 block uppercase font-black">
               Localização GPS Atual Registrada
             </span>
-            <span
-              style={{
-                width: '100%',
-                whiteSpace: 'normal',
-                wordWrap: 'break-word',
-                overflowWrap: 'anywhere',
-              }}
-              className="text-slate-900 font-mono text-xs sm:text-sm font-bold leading-snug block whitespace-normal break-words"
-            >
-              {resolvedLocation}
-            </span>
+
+            {gpsState.status === 'loading' && (
+              <span className="text-amber-700 font-bold text-xs sm:text-sm block">
+                Buscando sua localização atual...
+              </span>
+            )}
+
+            {gpsState.status === 'success' && (
+              <>
+                <span
+                  style={{
+                    width: '100%',
+                    whiteSpace: 'normal',
+                    wordWrap: 'break-word',
+                    overflowWrap: 'anywhere',
+                  }}
+                  className="text-slate-900 font-mono text-xs sm:text-sm font-bold leading-snug block whitespace-normal break-words"
+                >
+                  {gpsState.address}
+                </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    Atualizado agora • {gpsState.updatedTime}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void fetchFreshGpsLocation()}
+                    className="inline-flex items-center gap-1 text-[11px] font-black text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Atualizar</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {gpsState.status === 'error' && (
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-rose-700 leading-snug">
+                  {gpsState.errorMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void fetchFreshGpsLocation()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-95 text-white font-heading font-black text-xs uppercase tracking-wide cursor-pointer shadow-sm transition-all"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>TENTAR NOVAMENTE</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

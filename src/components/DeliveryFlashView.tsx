@@ -6,8 +6,6 @@ import {
   calculateDistanceKm, 
   requestCurrentLocationFast,
   openAppLocationSettings,
-  DEFAULT_MANUAL_PICKUP_EXAMPLE,
-  DEFAULT_MANUAL_PICKUP_COORDS,
   GPS_MANUAL_FALLBACK_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
   AddressSuggestion, 
@@ -153,16 +151,6 @@ export const DeliveryFlashView: React.FC<DeliveryFlashViewProps> = ({
   const applyManualPickupFallback = (permissionDenied: boolean) => {
     setGpsPermissionDenied(permissionDenied);
     setGpsErrorNotice(GPS_MANUAL_FALLBACK_MESSAGE);
-    if (!pickupInput.trim()) {
-      setPickupInput(DEFAULT_MANUAL_PICKUP_EXAMPLE);
-      if (setPickup) {
-        setPickup({
-          address: DEFAULT_MANUAL_PICKUP_EXAMPLE,
-          lat: DEFAULT_MANUAL_PICKUP_COORDS.lat,
-          lng: DEFAULT_MANUAL_PICKUP_COORDS.lng,
-        });
-      }
-    }
   };
 
   const handleUseCurrentLocation = async () => {

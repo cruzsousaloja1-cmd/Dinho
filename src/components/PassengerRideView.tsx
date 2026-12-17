@@ -23,8 +23,6 @@ import {
   hasAddressNumber,
   extractAddressNumber,
   openAppLocationSettings,
-  DEFAULT_MANUAL_PICKUP_EXAMPLE,
-  DEFAULT_MANUAL_PICKUP_COORDS,
   GPS_MANUAL_FALLBACK_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
   AddressSuggestion, 
@@ -654,14 +652,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setGpsErrorNotice(
       permissionDenied ? GPS_PERMISSION_DENIED_MESSAGE : GPS_MANUAL_FALLBACK_MESSAGE
     );
-    if (!pickupInput.trim()) {
-      setPickupInput(DEFAULT_MANUAL_PICKUP_EXAMPLE);
-      setPickup({
-        address: DEFAULT_MANUAL_PICKUP_EXAMPLE,
-        lat: DEFAULT_MANUAL_PICKUP_COORDS.lat,
-        lng: DEFAULT_MANUAL_PICKUP_COORDS.lng,
-      });
-    }
     setTimeout(() => {
       pickupTextareaRef.current?.focus();
     }, 80);
@@ -809,7 +799,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     const modalityDetailsPayload = buildModalityDetailsPayload(finalCategory);
 
     const finalPickup: LocationPoint = pickup || {
-      address: pickupInput || 'Av. Presidente Vargas, 1250 - Centro, Indaiatuba-SP',
+      address: pickupInput.trim(),
       lat: -23.0842,
       lng: -47.2118,
     };

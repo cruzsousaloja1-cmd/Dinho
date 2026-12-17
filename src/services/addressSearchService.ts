@@ -49,11 +49,11 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
   },
   {
     id: 'ind-pres-1',
-    label: 'Av. Presidente Vargas, 1250 - Centro, Indaiatuba-SP',
-    mainText: 'Av. Presidente Vargas, 1250',
+    label: 'Av. Presidente Vargas, 1180 - Centro, Indaiatuba-SP',
+    mainText: 'Av. Presidente Vargas, 1180',
     secondaryText: 'Centro, Indaiatuba - SP • Corredor Gastronômico',
     streetName: 'Av. Presidente Vargas',
-    streetNumber: '1250',
+    streetNumber: '1180',
     neighborhood: 'Centro',
     lat: -23.0842,
     lng: -47.2118,
@@ -296,11 +296,11 @@ export async function searchAddressAutocomplete(query: string): Promise<AddressS
             });
             remoteResults.push({
               id: `remote-ind-alt2-${idx}`,
-              label: `${road}, 1250 - ${neighborhood}, Indaiatuba-SP`,
-              mainText: `${road}, 1250`,
+              label: `${road}, 850 - ${neighborhood}, Indaiatuba-SP`,
+              mainText: `${road}, 850`,
               secondaryText: `${neighborhood}, Indaiatuba - SP`,
               streetName: road,
-              streetNumber: '1250',
+              streetNumber: '850',
               neighborhood,
               lat: parseFloat(item.lat) - 0.0015,
               lng: parseFloat(item.lon) - 0.0015,
@@ -1020,6 +1020,130 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<{
     number: finalNumber,
     neighborhood: finalNeighborhood,
   };
+}
+
+/**
+ * Converte latitude e longitude reais em endereço real para Central de Segurança (sem cache e sem endereço fixo).
+ */
+export async function reverseGeocodeLiveCoordinates(
+  lat: number,
+  lng: number
+): Promise<string> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+
+  let road = '';
+  let houseNumber = '';
+  let neighborhood = '';
+  let city = '';
+  let state = '';
+  let displayNameFallback = '';
+
+  const nominatimPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+        String(lat)
+      )}&lon=${encodeURIComponent(String(lng))}&addressdetails=1&zoom=18&accept-language=pt-BR`;
+      const res = await fetch(url, {
+        signal: controller.signal,
+        cache: 'no-store',
+        headers: {
+          'Accept-Language': 'pt-BR,pt;q=0.9',
+        },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  })();
+
+  const photonPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    try {
+      const photonUrl = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(
+        String(lat)
+      )}&lon=${encodeURIComponent(String(lng))}`;
+      const res = await fetch(photonUrl, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  })();
+
+  const [nomRes, phoRes] = await Promise.allSettled([nominatimPromise, photonPromise]);
+
+  if (nomRes.status === 'fulfilled' && nomRes.value) {
+    const addr = nomRes.value?.address || {};
+    road = String(
+      addr.road ||
+        addr.pedestrian ||
+        addr.residential ||
+        addr.footway ||
+        addr.path ||
+        addr.street ||
+        addr.cycleway ||
+        ''
+    ).trim();
+    houseNumber = String(addr.house_number || '').trim();
+    neighborhood = String(
+      addr.suburb ||
+        addr.neighbourhood ||
+        addr.quarter ||
+        addr.city_district ||
+        addr.residential ||
+        ''
+    ).trim();
+    city = String(addr.city || addr.town || addr.municipality || addr.village || '').trim();
+    const rawState = String(addr['ISO3166-2-lvl4'] || addr.state || '').trim();
+    state = rawState.includes('-') ? rawState.split('-').pop() || rawState : rawState;
+    if (nomRes.value?.display_name) {
+      displayNameFallback = String(nomRes.value.display_name).trim();
+    }
+  }
+
+  if (phoRes.status === 'fulfilled' && phoRes.value && (!road || !houseNumber || !neighborhood || !city)) {
+    const feat = Array.isArray(phoRes.value?.features) ? phoRes.value.features[0] : null;
+    const props = feat?.properties || {};
+    if (!road && props.street) road = String(props.street).trim();
+    if (!road && props.name) road = String(props.name).trim();
+    if (!houseNumber && props.housenumber) houseNumber = String(props.housenumber).trim();
+    if (!neighborhood && (props.district || props.locality)) {
+      neighborhood = String(props.district || props.locality).trim();
+    }
+    if (!city && (props.city || props.county)) {
+      city = String(props.city || props.county).trim();
+    }
+    if (!state && props.state) {
+      state = String(props.state).trim();
+    }
+  }
+
+  if (city.toLowerCase() === 'indaiatuba' && road) {
+    neighborhood = correctNeighborhoodForIndaiatubaStreet(road, neighborhood);
+    if (!state || state.toLowerCase() === 'são paulo' || state.toLowerCase() === 'sao paulo') {
+      state = 'SP';
+    }
+  }
+
+  if (road) {
+    const streetPart = houseNumber ? `${road}, ${houseNumber}` : road;
+    const areaPart = neighborhood ? ` - ${neighborhood}` : '';
+    const cityPart = city ? `, ${city}${state ? `-${state}` : ''}` : '';
+    return `${streetPart}${areaPart}${cityPart}`;
+  }
+
+  if (displayNameFallback) {
+    return displayNameFallback;
+  }
+
+  return `Lat ${lat.toFixed(6)}, Lng ${lng.toFixed(6)}`;
 }
 
 export type GpsErrorCode =
