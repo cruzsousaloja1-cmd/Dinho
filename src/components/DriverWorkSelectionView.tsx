@@ -34,7 +34,19 @@ import {
 } from '../supabase';
 import { isBasicPopularOneLiterModel } from '../services/vehicleValidationService';
 import { LegalConsentSection } from './LegalConsentSection';
-import { validateCPF, validateCNH, validatePlate } from '../utils/documentValidation';
+import {
+  CNH_INVALID_ERROR,
+  CPF_INVALID_ERROR,
+  DUPLICATE_PHOTO_ERROR,
+  PLATE_INVALID_ERROR,
+  PhotoFingerprint,
+  arePhotoFingerprintsDuplicate,
+  computePhotoFingerprint,
+  findDuplicateDocumentPhotos,
+  validateCNH,
+  validateCPF,
+  validatePlate,
+} from '../utils/documentValidation';
 import { evaluateConductorMissingFields } from '../services/conductorRegistrationCheckService';
 
 export type WorkCategoryKey =
@@ -349,6 +361,12 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [uploadingStep, setUploadingStep] = useState<1 | 2 | 3 | 4 | 5 | null>(null);
+  const [photoFingerprints, setPhotoFingerprints] = useState<
+    Partial<Record<1 | 2 | 3 | 4 | 5, PhotoFingerprint | null>>
+  >({});
+  const [plateTouched, setPlateTouched] = useState(false);
+  const [cpfTouched, setCpfTouched] = useState(false);
+  const [cnhTouched, setCnhTouched] = useState(false);
 
   const selectedCategory = WORK_CATEGORIES[selectedKey];
   const isCarCategoryGlobal = selectedCategory.role === 'driver';
@@ -383,6 +401,29 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     };
   }, [currentUser.email]);
 
+  useEffect(() => {
+    let active = true;
+    const entries: Array<[1 | 2 | 3 | 4 | 5, string]> = [
+      [1, profilePhoto],
+      [2, cnhFrontPhoto],
+      [3, cnhBackPhoto],
+      [4, crlvPhoto],
+      [5, vehiclePhoto],
+    ];
+    entries.forEach(([stepNum, url]) => {
+      if (!url || photoFingerprints[stepNum]) return;
+      computePhotoFingerprint(url)
+        .then((fp) => {
+          if (!active || !fp) return;
+          setPhotoFingerprints((prev) => (prev[stepNum] ? prev : { ...prev, [stepNum]: fp }));
+        })
+        .catch(() => {});
+    });
+    return () => {
+      active = false;
+    };
+  }, [profilePhoto, cnhFrontPhoto, cnhBackPhoto, crlvPhoto, vehiclePhoto, photoFingerprints]);
+
   const handleSelectAndUploadStepPhoto = async (
     step: 1 | 2 | 3 | 4 | 5,
     file: File,
@@ -392,6 +433,27 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     setErrorMessage(null);
     setUploadingStep(step);
     try {
+      const candidateFp = await computePhotoFingerprint(file);
+      const existingSteps: Array<{ step: 1 | 2 | 3 | 4 | 5; url: string }> = [
+        { step: 1, url: profilePhoto },
+        { step: 2, url: cnhFrontPhoto },
+        { step: 3, url: cnhBackPhoto },
+        { step: 4, url: crlvPhoto },
+        { step: 5, url: vehiclePhoto },
+      ];
+      for (const other of existingSteps) {
+        if (other.step === step || !other.url) continue;
+        const otherFp =
+          photoFingerprints[other.step] || (await computePhotoFingerprint(other.url));
+        if (otherFp && !photoFingerprints[other.step]) {
+          setPhotoFingerprints((prev) => ({ ...prev, [other.step]: otherFp }));
+        }
+        if (arePhotoFingerprintsDuplicate(candidateFp, otherFp)) {
+          setErrorMessage(DUPLICATE_PHOTO_ERROR);
+          return;
+        }
+      }
+
       const cleanEm = String(currentUser.email || '').trim().toLowerCase();
       const uploadRes = await uploadConductorDocumentPhotoSupabase({
         photo: file,
@@ -403,7 +465,31 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         setErrorMessage(uploadRes.error || 'Não foi possível processar a foto. Tente outra imagem.');
         return;
       }
+
+      const resolvedFp =
+        candidateFp || (await computePhotoFingerprint(uploadRes.compressedDataUrl || resolvedUrl));
+      const nextStepUrls: Record<1 | 2 | 3 | 4 | 5, string> = {
+        1: step === 1 ? resolvedUrl : profilePhoto,
+        2: step === 2 ? resolvedUrl : cnhFrontPhoto,
+        3: step === 3 ? resolvedUrl : cnhBackPhoto,
+        4: step === 4 ? resolvedUrl : crlvPhoto,
+        5: step === 5 ? resolvedUrl : vehiclePhoto,
+      };
+      for (const otherStep of [1, 2, 3, 4, 5] as const) {
+        if (otherStep === step || !nextStepUrls[otherStep]) continue;
+        if (
+          nextStepUrls[otherStep] === resolvedUrl ||
+          arePhotoFingerprintsDuplicate(resolvedFp, photoFingerprints[otherStep])
+        ) {
+          setErrorMessage(DUPLICATE_PHOTO_ERROR);
+          return;
+        }
+      }
+
       setter(resolvedUrl);
+      if (resolvedFp) {
+        setPhotoFingerprints((prev) => ({ ...prev, [step]: resolvedFp }));
+      }
       if (step === 1) {
         setProfilePhotoFile(file);
       }
@@ -590,6 +676,31 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     return null;
   };
 
+  const duplicatePhotoCheck = useMemo(
+    () =>
+      findDuplicateDocumentPhotos([
+        { key: '1', label: 'Foto de Perfil', value: profilePhoto, fingerprint: photoFingerprints[1] },
+        { key: '2', label: 'CNH Frente', value: cnhFrontPhoto, fingerprint: photoFingerprints[2] },
+        { key: '3', label: 'CNH Verso', value: cnhBackPhoto, fingerprint: photoFingerprints[3] },
+        { key: '4', label: 'CRLV', value: crlvPhoto, fingerprint: photoFingerprints[4] },
+        {
+          key: '5',
+          label: isCarCategoryGlobal ? 'Foto do carro' : 'Foto da moto',
+          value: vehiclePhoto,
+          fingerprint: photoFingerprints[5],
+        },
+      ]),
+    [
+      profilePhoto,
+      cnhFrontPhoto,
+      cnhBackPhoto,
+      crlvPhoto,
+      vehiclePhoto,
+      photoFingerprints,
+      isCarCategoryGlobal,
+    ]
+  );
+
   const handleAttemptStepNavigation = (targetStep: 1 | 2 | 3 | 4 | 5 | 6) => {
     if (uploadingStep !== null) {
       setErrorMessage('Aguarde o envio da foto atual terminar antes de avançar.');
@@ -608,6 +719,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         return;
       }
     }
+    if (duplicatePhotoCheck.hasDuplicates) {
+      setErrorMessage(DUPLICATE_PHOTO_ERROR);
+      return;
+    }
     setErrorMessage(null);
     setWizardStep(targetStep);
   };
@@ -621,6 +736,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     const missingMsg = getStepMissingMessage(wizardStep as 1 | 2 | 3 | 4 | 5);
     if (missingMsg) {
       setErrorMessage(missingMsg);
+      return;
+    }
+    if (duplicatePhotoCheck.hasDuplicates) {
+      setErrorMessage(DUPLICATE_PHOTO_ERROR);
       return;
     }
     setErrorMessage(null);
@@ -693,7 +812,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       return;
     }
 
-    // Garante que nenhum dos 5 passos de foto foi pulado
+    // Garante que nenhum dos 5 passos de foto foi pulado ou repetido
     for (const stepNum of [1, 2, 3, 4, 5] as const) {
       const missingMsg = getStepMissingMessage(stepNum);
       if (missingMsg) {
@@ -701,6 +820,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
         setWizardStep(stepNum);
         return;
       }
+    }
+    if (duplicatePhotoCheck.hasDuplicates) {
+      setErrorMessage(DUPLICATE_PHOTO_ERROR);
+      return;
     }
 
     const isCarCategory = selectedCategory.role === 'driver';
@@ -1304,6 +1427,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               if (f) opts.onSelectFile(f);
             }}
           />
@@ -1682,10 +1806,24 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
                   required
                   value={plate}
                   onChange={(e) => setPlate(e.target.value.toUpperCase())}
+                  onBlur={() => setPlateTouched(true)}
                   placeholder={isCarCategory ? 'Ex: ABC1D23' : 'Ex: RCE9M22'}
                   maxLength={8}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-[#ff6a00] uppercase"
+                  className={`w-full bg-slate-50 border rounded-xl px-4 py-3 text-sm font-mono font-bold text-slate-900 focus:outline-none uppercase ${
+                    plate.trim() &&
+                    (plateTouched || plate.replace(/[^A-Za-z0-9]/g, '').length >= 7) &&
+                    !validatePlate(plate).valid
+                      ? 'border-rose-500 bg-rose-50 text-rose-900'
+                      : 'border-slate-300 focus:border-[#ff6a00]'
+                  }`}
                 />
+                {plate.trim() &&
+                  (plateTouched || plate.replace(/[^A-Za-z0-9]/g, '').length >= 7) &&
+                  !validatePlate(plate).valid && (
+                    <span className="text-[11px] font-bold text-rose-600 block">
+                      {PLATE_INVALID_ERROR} (ABC-1234 ou ABC1D23)
+                    </span>
+                  )}
               </div>
 
               <div className="space-y-1.5">
@@ -1720,9 +1858,23 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
                   required
                   value={cpf}
                   onChange={(e) => setCpf(e.target.value)}
+                  onBlur={() => setCpfTouched(true)}
                   placeholder="000.000.000-00"
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono font-medium text-slate-900 focus:outline-none focus:border-[#ff6a00]"
+                  className={`w-full bg-slate-50 border rounded-xl px-4 py-3 text-sm font-mono font-medium text-slate-900 focus:outline-none ${
+                    cpf.trim() &&
+                    (cpfTouched || cpf.replace(/\D/g, '').length >= 11 || /[a-zA-Z]/.test(cpf)) &&
+                    !validateCPF(cpf).valid
+                      ? 'border-rose-500 bg-rose-50 text-rose-900'
+                      : 'border-slate-300 focus:border-[#ff6a00]'
+                  }`}
                 />
+                {cpf.trim() &&
+                  (cpfTouched || cpf.replace(/\D/g, '').length >= 11 || /[a-zA-Z]/.test(cpf)) &&
+                  !validateCPF(cpf).valid && (
+                    <span className="text-[11px] font-bold text-rose-600 block">
+                      {CPF_INVALID_ERROR}
+                    </span>
+                  )}
               </div>
 
               <div className="space-y-1.5">
@@ -1748,9 +1900,23 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
                   required
                   value={cnh}
                   onChange={(e) => setCnh(e.target.value)}
-                  placeholder={isCarCategory ? 'Número da CNH B válida' : 'Número da CNH A válida'}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-3 text-sm font-mono font-medium text-slate-900 focus:outline-none focus:border-[#ff6a00]"
+                  onBlur={() => setCnhTouched(true)}
+                  placeholder={isCarCategory ? '11 dígitos numéricos da CNH B' : '11 dígitos numéricos da CNH A'}
+                  className={`w-full bg-slate-50 border rounded-xl px-4 py-3 text-sm font-mono font-medium text-slate-900 focus:outline-none ${
+                    cnh.trim() &&
+                    (cnhTouched || cnh.replace(/\D/g, '').length >= 11 || /[a-zA-Z]/.test(cnh)) &&
+                    !validateCNH(cnh).valid
+                      ? 'border-rose-500 bg-rose-50 text-rose-900'
+                      : 'border-slate-300 focus:border-[#ff6a00]'
+                  }`}
                 />
+                {cnh.trim() &&
+                  (cnhTouched || cnh.replace(/\D/g, '').length >= 11 || /[a-zA-Z]/.test(cnh)) &&
+                  !validateCNH(cnh).valid && (
+                    <span className="text-[11px] font-bold text-rose-600 block">
+                      {CNH_INVALID_ERROR} (11 dígitos numéricos válidos)
+                    </span>
+                  )}
               </div>
 
               {!isCarCategory && (
@@ -1804,6 +1970,13 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               theme="light"
             />
 
+            {duplicatePhotoCheck.hasDuplicates && (
+              <div className="bg-rose-50 border-2 border-rose-500 text-rose-900 text-xs sm:text-sm p-3.5 rounded-2xl font-bold flex items-center gap-2.5 shadow-sm">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                <span>{DUPLICATE_PHOTO_ERROR}</span>
+              </div>
+            )}
+
             {errorMessage && (
               <div className="bg-rose-50 border-2 border-rose-400 text-rose-900 text-xs sm:text-sm p-3.5 rounded-2xl font-bold flex items-center gap-2.5 shadow-sm">
                 <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
@@ -1811,49 +1984,74 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
               </div>
             )}
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handlePrevWizardStep}
-                className="px-5 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-black text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Voltar</span>
-              </button>
+            {(() => {
+              const all5PhotosPresent = Boolean(
+                profilePhoto && cnhFrontPhoto && cnhBackPhoto && crlvPhoto && vehiclePhoto
+              );
+              const isAllDocumentsValid =
+                all5PhotosPresent &&
+                !duplicatePhotoCheck.hasDuplicates &&
+                Boolean(model.trim()) &&
+                Boolean(color.trim()) &&
+                validatePlate(plate).valid &&
+                year.trim().length === 4 &&
+                !Number.isNaN(parsedYear) &&
+                parsedYear >= selectedCategory.minYear &&
+                validateCPF(cpf).valid &&
+                Boolean(pixKey.trim()) &&
+                validateCNH(cnh).valid &&
+                !liveBlockingAlert &&
+                all4CheckboxesMarked;
 
-              <button
-                type="submit"
-                disabled={isSaving || Boolean(liveBlockingAlert)}
-                className={`flex-1 py-4 px-6 rounded-2xl font-heading font-black text-sm sm:text-base transition-all shadow-lg flex items-center justify-center gap-2 ${
-                  isSaving || Boolean(liveBlockingAlert)
-                    ? 'bg-slate-300 text-slate-600 border-2 border-slate-400 cursor-not-allowed opacity-85'
-                    : !all4CheckboxesMarked
-                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-2 border-amber-500 cursor-pointer'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-[0.99]'
-                }`}
-              >
-                {isSaving ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Enviando cadastro...</span>
-                  </>
-                ) : !all4CheckboxesMarked ? (
-                  <>
-                    <Lock className="w-5 h-5" />
-                    <span>Marque os 4 documentos para enviar</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>
-                      {currentUser.driverData?.approvalStatus === 'aprovado'
-                        ? 'Salvar alterações do veículo'
-                        : 'Enviar cadastro para aprovação do ADM'}
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
+              return (
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handlePrevWizardStep}
+                    className="px-5 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-black text-sm flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Voltar</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isSaving || !isAllDocumentsValid}
+                    className={`flex-1 py-4 px-6 rounded-2xl font-heading font-black text-sm sm:text-base transition-all shadow-lg flex items-center justify-center gap-2 ${
+                      isSaving || !isAllDocumentsValid
+                        ? 'bg-slate-300 text-slate-600 border-2 border-slate-400 cursor-not-allowed opacity-85'
+                        : 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer active:scale-[0.99]'
+                    }`}
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <span>Enviando cadastro...</span>
+                      </>
+                    ) : !all4CheckboxesMarked ? (
+                      <>
+                        <Lock className="w-5 h-5" />
+                        <span>Marque os 4 documentos para enviar</span>
+                      </>
+                    ) : !isAllDocumentsValid ? (
+                      <>
+                        <Lock className="w-5 h-5" />
+                        <span>Complete e valide os documentos para enviar</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-5 h-5" />
+                        <span>
+                          {currentUser.driverData?.approvalStatus === 'aprovado'
+                            ? 'Salvar alterações do veículo'
+                            : 'Enviar cadastro para aprovação do ADM'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })()}
           </form>
         )}
       </div>

@@ -30,6 +30,7 @@ import { isValidEmail, isValidWhatsApp11, isValidPassword } from '../utils/secur
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { getReferralCodeFromUrl, normalizeReferralDigits } from '../services/promoService';
 import { getRaceCircleIconUrl } from '../utils/brandAssets';
+import { APP_VERSION } from '../utils/appVersion';
 import { LegalDocumentModal, FullLegalDocType } from './LegalDocumentModal';
 
 interface DriverLoginScreenProps {
@@ -1730,6 +1731,9 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
           }
         }}
       />
+      <p className="mt-5 text-[11px] font-mono text-zinc-600 text-center select-none">
+        RACE • v{APP_VERSION}
+      </p>
       </div>
     </div>
   );

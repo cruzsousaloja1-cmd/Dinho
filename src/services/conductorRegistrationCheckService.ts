@@ -1,6 +1,13 @@
 import { Driver } from '../types';
 import { supabase } from '../supabase';
-import { validateCNH, validateCPF, validatePlate } from '../utils/documentValidation';
+import {
+  DUPLICATE_PHOTO_ERROR,
+  findDuplicateDocumentPhotos,
+  normalizeLegacyStoredCnh,
+  validateCNH,
+  validateCPF,
+  validatePlate,
+} from '../utils/documentValidation';
 
 export const RACE_APP_PUBLIC_LINK = 'https://www.raceindaiatuba.com.br';
 
@@ -40,6 +47,9 @@ export interface ConductorMissingCheckResult {
   missingItems: string[];
   missingDetails: ConductorMissingItem[];
   completedItems: string[];
+  invalidItems: string[];
+  duplicatePhotoLabels: string[];
+  hasSuspiciousOrInvalidDocs: boolean;
   isComplete: boolean;
   title: string;
   message: string;
@@ -76,7 +86,7 @@ const isValidYearInput = (value?: string | number | null): boolean => {
 /**
  * Verifica automaticamente todos os 12 itens obrigatórios do cadastro do condutor
  * diferenciando claramente CNH Frente/Verso (fotos) de Número da CNH (digitado),
- * sem jamais duplicar CNH na lista.
+ * validando CPF, CNH, Placa e detectando fotos repetidas.
  */
 export function evaluateConductorMissingFields(
   input: ConductorMissingCheckInput
@@ -86,7 +96,28 @@ export function evaluateConductorMissingFields(
 
   const plateValue = String(input.vehiclePlate || '').trim();
   const cpfValue = String(input.cpf || '').trim();
-  const cnhValue = String(input.cnh || '').trim();
+  const cnhRawValue = String(input.cnh || '').trim();
+  const cnhNormalizedForCheck = normalizeLegacyStoredCnh(cnhRawValue);
+
+  const isPlateValid = Boolean(plateValue) && validatePlate(plateValue).valid;
+  const isCpfValid = Boolean(cpfValue) && validateCPF(cpfValue).valid;
+  const isCnhValid = Boolean(cnhNormalizedForCheck) && validateCNH(cnhNormalizedForCheck).valid;
+
+  const invalidItems: string[] = [];
+  if (cpfValue && !isCpfValid) invalidItems.push('CPF inválido');
+  if (cnhRawValue && !isCnhValid) invalidItems.push('CNH inválida');
+  if (plateValue && !isPlateValid) invalidItems.push('Placa inválida');
+
+  const dupResult = findDuplicateDocumentPhotos([
+    { key: 'profile', label: 'Foto de Perfil', value: input.profilePhoto },
+    { key: 'cnh_frente', label: 'CNH Frente', value: input.cnhFrontPhoto },
+    { key: 'cnh_verso', label: 'CNH Verso', value: input.cnhBackPhoto },
+    { key: 'crlv', label: 'CRLV', value: input.crlvPhoto },
+    { key: 'vehicle', label: vehiclePhotoLabel, value: input.vehiclePhoto },
+  ]);
+  const duplicatePhotoLabels = dupResult.duplicatePairs.map(
+    (p) => `${p.firstLabel} e ${p.secondLabel}`
+  );
 
   const checks: Array<{ key: string; label: string; emoji: string; ok: boolean }> = [
     { key: 'profile_photo', label: 'Foto de Perfil', emoji: '🤳', ok: isNonEmptyText(input.profilePhoto) },
@@ -96,10 +127,10 @@ export function evaluateConductorMissingFields(
     { key: 'vehicle_photo', label: vehiclePhotoLabel, emoji: vehiclePhotoEmoji, ok: isNonEmptyText(input.vehiclePhoto) },
     { key: 'vehicle_model', label: 'Modelo', emoji: '🚘', ok: isNonEmptyText(input.vehicleModel) },
     { key: 'vehicle_color', label: 'Cor', emoji: '🎨', ok: isNonEmptyText(input.vehicleColor) },
-    { key: 'vehicle_plate', label: 'Placa', emoji: '🔢', ok: Boolean(plateValue) && validatePlate(plateValue).valid },
+    { key: 'vehicle_plate', label: 'Placa', emoji: '🔢', ok: isPlateValid },
     { key: 'vehicle_year', label: 'Ano', emoji: '📅', ok: isValidYearInput(input.vehicleYear) },
-    { key: 'cpf_number', label: 'CPF', emoji: '🪪', ok: Boolean(cpfValue) && validateCPF(cpfValue).valid },
-    { key: 'cnh_number', label: 'Número da CNH', emoji: '🆔', ok: Boolean(cnhValue) && validateCNH(cnhValue).valid },
+    { key: 'cpf_number', label: 'CPF', emoji: '🪪', ok: isCpfValid },
+    { key: 'cnh_number', label: 'Número da CNH', emoji: '🆔', ok: isCnhValid },
     { key: 'pix_key', label: 'Chave PIX', emoji: '💰', ok: isNonEmptyText(input.pixKey) },
   ];
 
@@ -114,7 +145,8 @@ export function evaluateConductorMissingFields(
 
   const missingItems = missingDetails.map((item) => item.label);
   const completedItems = checks.filter((item) => item.ok).map((item) => item.label);
-  const isComplete = missingItems.length === 0;
+  const hasSuspiciousOrInvalidDocs = invalidItems.length > 0 || dupResult.hasDuplicates;
+  const isComplete = missingItems.length === 0 && !dupResult.hasDuplicates;
 
   let title: string;
   let message: string;
@@ -122,6 +154,9 @@ export function evaluateConductorMissingFields(
   if (isComplete) {
     title = 'RACE • AGUARDANDO APROVAÇÃO';
     message = 'Cadastro completo! AGUARDANDO APROVAÇÃO! - Equipe RACE';
+  } else if (dupResult.hasDuplicates && missingItems.length === 0) {
+    title = 'RACE • FOTO REPETIDA';
+    message = DUPLICATE_PHOTO_ERROR;
   } else if (missingItems.length === 1) {
     title = 'RACE • FALTANDO DOCUMENTOS';
     message = `Faltando documentos - Você ainda não enviou: ${missingItems[0]}. Complete seu cadastro! - Equipe RACE`;
@@ -130,12 +165,17 @@ export function evaluateConductorMissingFields(
     message = `Faltando documentos - Você ainda não enviou: ${missingItems.join(', ')}. Complete seu cadastro para ir para aprovação! - Equipe RACE`;
   }
 
-  const signature = isComplete ? 'COMPLETE' : `MISSING:${missingItems.join('|')}`;
+  const signature = isComplete
+    ? 'COMPLETE'
+    : `MISSING:${missingItems.join('|')};DUP:${duplicatePhotoLabels.join('|')}`;
 
   return {
     missingItems,
     missingDetails,
     completedItems,
+    invalidItems,
+    duplicatePhotoLabels,
+    hasSuspiciousOrInvalidDocs,
     isComplete,
     title,
     message,

@@ -599,11 +599,8 @@ export const CategoryRegisterView: React.FC<CategoryRegisterViewProps> = ({
           <div className="bg-[#141414] border border-emerald-500/40 rounded-xl p-3 text-xs text-zinc-300 space-y-1">
             <div className="flex items-center gap-1.5 text-emerald-400 font-bold">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>{getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}</span>
+              <span>Pagamento toda sexta via PIX</span>
             </div>
-            <p className="text-[11px] text-zinc-300">
-              Seu saldo será pago toda sexta-feira via PIX • Próximo pagamento: Sexta-feira!
-            </p>
           </div>
 
           <LegalConsentSection

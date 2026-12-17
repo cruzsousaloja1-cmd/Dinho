@@ -501,19 +501,28 @@ export default function App() {
             hydratedDriver,
             emailKey ? (appsMap as Record<string, any>)[emailKey] : undefined
           );
+          const isApproved = appMergedDriver.approvalStatus === 'aprovado';
+          const hasVehicleInfo = Boolean(
+            appMergedDriver.vehiclePlate?.trim() && appMergedDriver.vehicleModel?.trim()
+          );
           const isConfigured =
             appMergedDriver.categoryConfigured !== false &&
-            Boolean(appMergedDriver.vehiclePlate?.trim() && appMergedDriver.vehicleModel?.trim()) &&
-            appMergedDriver.requirementsConfirmed === true &&
-            appMergedDriver.documentosAceitos !== false;
-          const isApproved = appMergedDriver.approvalStatus === 'aprovado';
+            hasVehicleInfo &&
+            ((appMergedDriver.requirementsConfirmed === true &&
+              appMergedDriver.documentosAceitos !== false) ||
+              (isApproved && appMergedDriver.documentosAceitos !== false));
           const currentBalance = getDriverBalance(appMergedDriver.id, appMergedDriver.walletBalance || 0);
           const updatedMatched: Driver = {
             ...appMergedDriver,
             categoryConfigured:
-              appMergedDriver.categoryConfigured !== false &&
-              Boolean(appMergedDriver.vehiclePlate?.trim() && appMergedDriver.vehicleModel?.trim()),
-            requirementsConfirmed: appMergedDriver.requirementsConfirmed === true,
+              appMergedDriver.categoryConfigured !== false && hasVehicleInfo,
+            requirementsConfirmed:
+              appMergedDriver.requirementsConfirmed === true ||
+              (isApproved && hasVehicleInfo && appMergedDriver.documentosAceitos !== false),
+            documentosAceitos:
+              isApproved && appMergedDriver.documentosAceitos !== false
+                ? true
+                : appMergedDriver.documentosAceitos,
             walletBalance: currentBalance,
             weeklyPlanActive: true,
             status:
@@ -525,6 +534,13 @@ export default function App() {
                 ? 'offline'
                 : 'pending_approval',
           };
+          const syncedDriverUser: AppUser = {
+            ...mergedUser,
+            avatar: updatedMatched.avatar || mergedUser.avatar,
+            driverData: updatedMatched,
+          };
+          setCurrentUser(syncedDriverUser);
+          saveSessionUser(syncedDriverUser);
           setCurrentDriver(updatedMatched);
           setDrivers(
             onlineRpcDrivers.filter((d) => d.status === 'online' && d.approvalStatus === 'aprovado')
@@ -2228,17 +2244,24 @@ export default function App() {
             const hasVehicleFields =
               targetDriver.categoryConfigured !== false &&
               Boolean(targetDriver.vehiclePlate?.trim() && targetDriver.vehicleModel?.trim());
+            const isApproved = targetDriver.approvalStatus === 'aprovado';
             const isConfigured =
               hasVehicleFields &&
-              targetDriver.requirementsConfirmed === true &&
-              targetDriver.documentosAceitos !== false;
-            const isApproved = targetDriver.approvalStatus === 'aprovado';
+              ((targetDriver.requirementsConfirmed === true &&
+                targetDriver.documentosAceitos !== false) ||
+                (isApproved && targetDriver.documentosAceitos !== false));
             const currentBal = getDriverBalance(targetDriver.id, targetDriver.walletBalance || 0);
             const driverWithBal: Driver = {
               ...targetDriver,
               approvalStatus: targetDriver.approvalStatus || 'pendente',
               categoryConfigured: hasVehicleFields,
-              requirementsConfirmed: targetDriver.requirementsConfirmed === true,
+              requirementsConfirmed:
+                targetDriver.requirementsConfirmed === true ||
+                (isApproved && hasVehicleFields && targetDriver.documentosAceitos !== false),
+              documentosAceitos:
+                isApproved && targetDriver.documentosAceitos !== false
+                  ? true
+                  : targetDriver.documentosAceitos,
               walletBalance: currentBal,
               weeklyPlanActive: isConfigured,
               codigoIndicacao: targetDriver.codigoIndicacao || user.codigoIndicacao || undefined,
@@ -2252,6 +2275,7 @@ export default function App() {
                   : 'pending_approval',
             };
             setCurrentDriver(driverWithBal);
+            saveSessionUser({ ...user, driverData: driverWithBal });
             if (isConfigured && isApproved && driverWithBal.status === 'online') {
               captureAndSyncDriverGps(driverWithBal, 'online');
             }
@@ -2295,8 +2319,9 @@ export default function App() {
     currentDriver.categoryConfigured !== false &&
     currentDriver.vehiclePlate?.trim() &&
     currentDriver.vehicleModel?.trim() &&
-    currentDriver.requirementsConfirmed === true &&
-    currentDriver.documentosAceitos !== false
+    ((currentDriver.requirementsConfirmed === true &&
+      currentDriver.documentosAceitos !== false) ||
+      (currentDriver.approvalStatus === 'aprovado' && currentDriver.documentosAceitos !== false))
   );
 
   // TELA FULLSCREEN OBRIGATÓRIA DE ESCOLHA DE MODALIDADE E CONFIRMAÇÃO DE EXIGÊNCIAS
@@ -2601,16 +2626,22 @@ export default function App() {
                 }
                 setCurrentUser(user);
                 if (driver) {
+                  const isApproved = driver.approvalStatus === 'aprovado';
+                  const hasVehicle = Boolean(driver.vehiclePlate?.trim() && driver.vehicleModel?.trim());
                   const isConfigured =
                     driver.categoryConfigured !== false &&
-                    Boolean(driver.vehiclePlate?.trim() && driver.vehicleModel?.trim()) &&
-                    driver.requirementsConfirmed === true &&
-                    driver.documentosAceitos !== false;
-                  const isApproved = driver.approvalStatus === 'aprovado';
+                    hasVehicle &&
+                    ((driver.requirementsConfirmed === true && driver.documentosAceitos !== false) ||
+                      (isApproved && driver.documentosAceitos !== false));
                   const nextDrv: Driver = {
                     ...driver,
                     approvalStatus: driver.approvalStatus || 'pendente',
-                    categoryConfigured: isConfigured,
+                    categoryConfigured: driver.categoryConfigured !== false && hasVehicle,
+                    requirementsConfirmed:
+                      driver.requirementsConfirmed === true ||
+                      (isApproved && hasVehicle && driver.documentosAceitos !== false),
+                    documentosAceitos:
+                      isApproved && driver.documentosAceitos !== false ? true : driver.documentosAceitos,
                     status:
                       isConfigured && isApproved && driver.status === 'online'
                         ? 'online'
@@ -2621,11 +2652,13 @@ export default function App() {
                         : 'pending_approval',
                   };
                   setCurrentDriver(nextDrv);
+                  saveSessionUser({ ...user, driverData: nextDrv });
                   if (isConfigured && isApproved && nextDrv.status === 'online') {
                     captureAndSyncDriverGps(nextDrv, 'online');
                   }
+                } else {
+                  saveSessionUser(user);
                 }
-                saveSessionUser(user);
                 setLoginSuccessBanner(
                   `Bem-vindo(a), ${user.name}! ${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}.`
                 );

@@ -215,7 +215,6 @@ import {
   UserCheck, 
   ShieldCheck, 
   DollarSign, 
-  Zap, 
   CheckCircle2, 
   Car, 
   Bike, 
@@ -257,7 +256,8 @@ import {
   Gift,
   Users,
   MessageCircle,
-  Download
+  Download,
+  RefreshCw
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { DriverGpsNavigationModal } from './DriverGpsNavigationModal';
@@ -327,18 +327,134 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const approvalStatus = currentDriver.approvalStatus || 'pendente';
   const isApprovedDriver = approvalStatus === 'aprovado';
   const [onlineBlockNotice, setOnlineBlockNotice] = useState<string | null>(null);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+  const [statusRefreshMessage, setStatusRefreshMessage] = useState<string | null>(null);
 
   const isDocumentsAccepted =
     currentDriver.documentosAceitos === true ||
+    isApprovedDriver ||
     (currentDriver.documentosAceitos !== false && currentDriver.requirementsConfirmed === true);
 
   const isCategoryConfigured = Boolean(
     currentDriver.categoryConfigured !== false &&
     currentDriver.vehiclePlate?.trim() &&
     currentDriver.vehicleModel?.trim() &&
-    currentDriver.requirementsConfirmed === true &&
+    (currentDriver.requirementsConfirmed === true || isApprovedDriver) &&
     isDocumentsAccepted
   );
+
+  const refreshDriverStatusFromSupabase = async (manualClick: boolean = false) => {
+    const targetEmail = String(currentDriver.email || currentUser?.email || '')
+      .trim()
+      .toLowerCase();
+    if (!targetEmail || isAppUserAdmin(currentUser)) return;
+    if (manualClick) {
+      setIsRefreshingStatus(true);
+      setStatusRefreshMessage(null);
+    }
+    try {
+      const [cloudUserRow, appsMap] = await Promise.all([
+        getUsuarioSupabase(targetEmail).catch(() => null),
+        fetchDriverApplicationsSupabase(targetEmail).catch(() => ({} as Record<string, any>)),
+      ]);
+      const cloudApp = appsMap[targetEmail];
+      const rawUserStatus = String(
+        cloudUserRow?.status_aprovacao || cloudUserRow?.status || ''
+      )
+        .trim()
+        .toLowerCase();
+      const userApprovedInTable =
+        rawUserStatus === 'aprovado' ||
+        rawUserStatus === 'approved' ||
+        rawUserStatus === 'ativado' ||
+        rawUserStatus === 'ativo' ||
+        rawUserStatus === 'liberado';
+
+      let nextDriver: Driver = cloudApp
+        ? mergeDriverWithApplication(currentDriver, cloudApp)
+        : { ...currentDriver };
+
+      if (userApprovedInTable && nextDriver.approvalStatus !== 'aprovado') {
+        nextDriver = {
+          ...nextDriver,
+          approvalStatus: 'aprovado',
+          rejectionReason: '',
+          approvedAt: cloudUserRow?.aprovado_em || nextDriver.approvedAt || new Date().toISOString(),
+          cnhVerified: true,
+          vehicleVerified: true,
+        };
+      }
+
+      const nowApproved = nextDriver.approvalStatus === 'aprovado';
+      if (nowApproved) {
+        const hasVehicle = Boolean(
+          nextDriver.vehiclePlate?.trim() && nextDriver.vehicleModel?.trim()
+        );
+        nextDriver = {
+          ...nextDriver,
+          categoryConfigured: hasVehicle || nextDriver.categoryConfigured,
+          requirementsConfirmed: hasVehicle ? true : nextDriver.requirementsConfirmed,
+          documentosAceitos: nextDriver.documentosAceitos !== false ? true : false,
+          status:
+            nextDriver.status === 'online' || nextDriver.status === 'in_ride'
+              ? nextDriver.status
+              : 'offline',
+        };
+        setOnlineBlockNotice(null);
+        setStatusRefreshMessage('Cadastro aprovado! Botão FICAR ONLINE liberado.');
+        if (manualClick && onTriggerToast) {
+          onTriggerToast(
+            '✅ Cadastro Aprovado!',
+            'Seu cadastro foi aprovado pelo ADM. Agora você pode clicar em FICAR ONLINE.',
+            'safety'
+          );
+        }
+      } else if (manualClick) {
+        setStatusRefreshMessage(
+          nextDriver.approvalStatus === 'reprovado'
+            ? nextDriver.rejectionReason || 'Cadastro reprovado pelo ADM. Confira seus documentos.'
+            : 'Status atualizado: seu cadastro ainda aguarda aprovação do ADM.'
+        );
+      }
+
+      onUpdateDriver(nextDriver);
+      if (currentUser && onUpdateUserProfile) {
+        const syncedUser: AppUser = {
+          ...currentUser,
+          avatar: nextDriver.avatar || currentUser.avatar,
+          driverData: nextDriver,
+        };
+        saveSessionUser(syncedUser);
+        onUpdateUserProfile(syncedUser);
+      }
+    } catch {
+      if (manualClick) {
+        setStatusRefreshMessage('Não foi possível consultar o servidor agora. Tente novamente.');
+      }
+    } finally {
+      if (manualClick) {
+        setIsRefreshingStatus(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (isAppUserAdmin(currentUser) || isApprovedDriver) return;
+    const targetEmail = String(currentDriver.email || currentUser?.email || '').trim();
+    if (!targetEmail) return;
+    refreshDriverStatusFromSupabase(false).catch(() => {});
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        refreshDriverStatusFromSupabase(false).catch(() => {});
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [currentDriver.email, currentUser?.email, isApprovedDriver]);
 
   const [dismissedTick, setDismissedTick] = useState(0);
   const dismissedRideIdsRef = useRef<Set<string>>(new Set());
@@ -1218,7 +1334,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   );
 
   // Conta sempre liberada (sem bloqueio por mensalidade)
-  const subStatus = { isActive: true, label: 'Conta Liberada • Saque toda sexta' };
 
   // Economia comparativa semanal vs outros aplicativos
   const weeklyEarnings = currentDriver.earningsWeek || 0;
@@ -1301,34 +1416,33 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     setLoginSuccessNotice(null);
     const loggedUser = verification.user;
 
-    if (onLoginDriverSuccess) {
-      onLoginDriverSuccess(loggedUser, verification.driver || loggedUser.driverData || currentDriver);
-    }
-
-    if (verification.driver) {
-      onUpdateDriver(verification.driver);
-    } else if (loggedUser.driverData) {
-      onUpdateDriver(loggedUser.driverData);
-    } else {
-      onUpdateDriver({
-        ...currentDriver,
-        email: loggedUser.email,
-        name: loggedUser.name,
-        phone: loggedUser.phone,
-        status: 'offline',
-      });
-    }
-
     const rawDriver = verification.driver || loggedUser.driverData;
     const appsMap = await fetchDriverApplicationsSupabase(loggedUser.email).catch(() => ({} as Record<string, any>));
     const appRec = appsMap[loggedUser.email.toLowerCase()];
     const resolvedDriver = rawDriver ? mergeDriverWithApplication(rawDriver, appRec) : rawDriver;
+    const syncedUser: AppUser = resolvedDriver
+      ? { ...loggedUser, avatar: resolvedDriver.avatar || loggedUser.avatar, driverData: resolvedDriver }
+      : loggedUser;
+    saveSessionUser(syncedUser);
+
+    if (onLoginDriverSuccess) {
+      onLoginDriverSuccess(syncedUser, resolvedDriver || currentDriver);
+    }
+
     if (resolvedDriver) {
       onUpdateDriver(resolvedDriver);
+    } else {
+      onUpdateDriver({
+        ...currentDriver,
+        email: syncedUser.email,
+        name: syncedUser.name,
+        phone: syncedUser.phone,
+        status: 'offline',
+      });
     }
     const canStartOnline = Boolean(
       resolvedDriver?.approvalStatus === 'aprovado' &&
-      resolvedDriver?.requirementsConfirmed === true &&
+      (resolvedDriver?.requirementsConfirmed === true || resolvedDriver?.documentosAceitos !== false) &&
       resolvedDriver?.documentosAceitos !== false &&
       resolvedDriver?.vehiclePlate?.trim() &&
       resolvedDriver?.vehicleModel?.trim()
@@ -2104,9 +2218,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <span className="text-sm text-slate-700 font-bold bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
                       {ratingStats.average.toFixed(1)} ★ ({ratingStats.totalReviews} avaliações)
                     </span>
-                    <span className="text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-black">
-                      {isPromoZeroFeeActive ? '100% seu • Taxa 0%' : '85% seu • Taxa 15%'}
-                    </span>
                     <span className="text-xs text-slate-500 font-mono">
                       Login: {currentDriver.email}
                     </span>
@@ -2220,25 +2331,41 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                           'Seu documento [CNH Frente] foi reprovado. Envie novamente.'
                         : driverMissingCheck.message}
                     </p>
+                    {statusRefreshMessage && (
+                      <p className="text-xs font-bold text-slate-800 pt-0.5">
+                        {statusRefreshMessage}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isAppUserAdmin(currentUser)) {
-                      onOpenAdminPanel?.();
-                      return;
-                    }
-                    setIsEditingCategory(true);
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-heading font-black text-xs shrink-0 cursor-pointer"
-                >
-                  {approvalStatus === 'reprovado'
-                    ? 'Reenviar Documentos'
-                    : driverMissingCheck.isComplete
-                    ? 'Editar Documentos'
-                    : 'Completar Cadastro'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isRefreshingStatus}
+                    onClick={() => refreshDriverStatusFromSupabase(true)}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-heading font-black text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingStatus ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshingStatus ? 'Atualizando...' : 'Atualizar status'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isAppUserAdmin(currentUser)) {
+                        onOpenAdminPanel?.();
+                        return;
+                      }
+                      setIsEditingCategory(true);
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-heading font-black text-xs shrink-0 cursor-pointer"
+                  >
+                    {approvalStatus === 'reprovado'
+                      ? 'Reenviar Documentos'
+                      : driverMissingCheck.isComplete
+                      ? 'Editar Documentos'
+                      : 'Completar Cadastro'}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -2285,44 +2412,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
             />
           )}
 
-          {/* Promoção Lançamento / Modelo Oficial Banner */}
+          {/* Navegação entre as 5 Seções do Dashboard do Condutor */}
           {isCategoryConfigured && !isEditingCategory && (
             <>
-          <div className={`border-2 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm ${
-            isPromoZeroFeeActive
-              ? 'bg-gradient-to-r from-orange-500/15 via-amber-500/20 to-emerald-500/15 border-orange-500'
-              : 'bg-gradient-to-r from-amber-500/10 via-amber-500/20 to-amber-500/10 border-amber-400'
-          }`}>
-            <div className="flex items-center gap-3.5">
-              <div className={`w-12 h-12 rounded-2xl font-black flex items-center justify-center shrink-0 shadow-sm ${
-                isPromoZeroFeeActive ? 'bg-[#ff6a00] text-white' : 'bg-amber-500 text-slate-950'
-              }`}>
-                <Zap className="w-6 h-6" />
-              </div>
-              <div>
-                <h4 className={`font-heading font-black text-base sm:text-lg ${
-                  isPromoZeroFeeActive ? 'text-orange-950' : 'text-amber-900'
-                }`}>
-                  {getDriverEarningsStatusText(isPromoZeroFeeActive)}
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-700 font-medium">
-                  Seu saldo será pago toda sexta-feira via PIX • Próximo pagamento: Sexta-feira
-                </p>
-              </div>
-            </div>
-
-            <div className="text-left sm:text-right shrink-0">
-              <span className="text-xs text-slate-500 font-mono block font-bold">
-                Repasse toda sexta via PIX
-              </span>
-              <span className="text-sm font-black flex items-center gap-1 sm:justify-end text-emerald-700">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                {subStatus.label}
-              </span>
-            </div>
-          </div>
-
-          {/* Navegação entre as 5 Seções do Dashboard do Condutor */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
             <button
               type="button"
@@ -2810,9 +2902,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         <h3 className="font-heading font-black text-white text-lg">Meu Saldo</h3>
                       </div>
                     </div>
-                    <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-3 py-1 rounded-full">
-                      {isPromoZeroFeeActive ? 'Taxa 0% Lançamento' : 'Corridas Pagas no App'}
-                    </span>
                   </div>
 
                   <div>
@@ -2820,27 +2909,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <div className="text-4xl sm:text-5xl font-heading font-black text-[#ff6a00] mt-1 tracking-tight">
                       {formatBRL(summary.gross)}
                     </div>
-                    {isPromoZeroFeeActive ? (
-                      <div className="mt-2 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-600/30 to-emerald-600/30 border border-orange-400/70 text-amber-100 text-xs sm:text-sm font-black">
-                        <Sparkles className="w-4 h-4 text-[#ff6a00] shrink-0" />
-                        <span>{getDriverEarningsStatusText(true)}</span>
-                      </div>
-                    ) : (
-                      <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>{getDriverEarningsStatusText(false)}</span>
-                      </div>
-                    )}
-
-                    <div className="mt-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/50 px-4 py-3 space-y-1">
-                      <p className="text-xs sm:text-sm font-black text-emerald-300 flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Seu saldo será pago toda sexta-feira via PIX</span>
-                      </p>
-                      <p className="text-xs font-bold text-white pl-6">
-                        Próximo pagamento: Sexta-feira
-                      </p>
-                    </div>
+                    <p className="mt-2 text-xs text-zinc-400 font-medium">
+                      Pagamento toda sexta via PIX
+                    </p>
                   </div>
 
                   {/* Resumo de Ganhos */}
@@ -3142,12 +3213,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </span>
                 </div>
 
-                {isPromoZeroFeeActive && (
-                  <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2.5">
-                    <Sparkles className="w-5 h-5 shrink-0" />
-                    <span>{LAUNCH_PROMO_EARNINGS_BADGE_TEXT}</span>
-                  </div>
-                )}
 
                 <div className="bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-3">
                   <div className="flex items-center justify-between text-sm">
@@ -3162,11 +3227,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-slate-600 font-medium">Regra de Pagamento:</span>
-                    <span className="font-bold text-slate-900">Seu saldo será pago toda sexta-feira via PIX</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-600 font-medium">Próximo pagamento:</span>
-                    <span className="font-bold text-emerald-700">Sexta-feira</span>
+                    <span className="font-bold text-slate-900">Pagamento toda sexta via PIX</span>
                   </div>
                 </div>
 
@@ -3549,7 +3610,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         Seu saldo: R$ {walletSummary.gross.toFixed(2)}
                       </span>
                       <span className="text-xs text-emerald-700 font-bold block mt-0.5">
-                        Seu saldo será pago toda sexta-feira via PIX • Próximo pagamento: Sexta-feira
+                        Pagamento toda sexta via PIX
                       </span>
                     </div>
                   </div>
@@ -3985,7 +4046,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
                     {isPromoZeroFeeActive
-                      ? 'Você ganha o valor integral das corridas elegíveis com pagamento toda sexta-feira via PIX.'
+                      ? 'Repasse toda sexta-feira via PIX.'
                       : selectedGuide.earningsDescription}
                   </p>
                 </div>
@@ -3996,7 +4057,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <span>Pagamento Toda Sexta via PIX</span>
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
-                    <strong>{getDriverEarningsStatusText(isPromoZeroFeeActive)}</strong>. Seu saldo será pago toda sexta-feira via PIX.
+                    Pagamento toda sexta via PIX.
                   </p>
                 </div>
 
@@ -4118,12 +4179,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 max-w-md mx-auto text-left space-y-2 shadow-xs">
                   <div className="flex items-center justify-between text-xs font-heading font-black text-slate-700">
                     <span>MODELO OFICIAL RACE</span>
-                    <span className="text-emerald-700 font-mono">
-                      {isPromoZeroFeeActive ? '100% seu • 0% taxa' : '85% seu • 15% taxa'}
-                    </span>
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
-                    {getDriverEarningsStatusText(isPromoZeroFeeActive)}.
+                    Pagamento toda sexta via PIX.
                   </p>
                 </div>
 
@@ -4726,7 +4784,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   {getDriverEarningsStatusText(isPromoZeroFeeActive)}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 font-medium mt-1">
-                  Seu saldo será pago toda sexta-feira via PIX • Próximo pagamento: Sexta-feira
+                  Pagamento toda sexta via PIX
                 </p>
               </div>
 

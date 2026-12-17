@@ -76,6 +76,10 @@ const SAFE_USUARIO_COLS_LIST = [
   'aceitou_lgpd',
   'documentos_aceitos',
   'data_aceite',
+  'status_aprovacao',
+  'status',
+  'motivo_reprovacao',
+  'aprovado_em',
   'indicado_por',
   'codigo_usado',
   'codigo_indicacao',
@@ -92,7 +96,6 @@ const FORBIDDEN_INVENTED_COLS = new Set([
   'lng',
   'online',
   'plano_ativo',
-  'status',
 ]);
 
 export function extractPhotoFromRow(row: any): string {
@@ -168,6 +171,10 @@ ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_moto TEXT DEFAULT '';
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_carro TEXT DEFAULT '';
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS foto_veiculo TEXT DEFAULT '';
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS documentos_aceitos BOOLEAN DEFAULT false;
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS status TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS status_aprovacao TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS motivo_reprovacao TEXT DEFAULT '';
+ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aprovado_em TIMESTAMP WITH TIME ZONE;
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aceitou_contrato BOOLEAN DEFAULT false;
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aceitou_termos BOOLEAN DEFAULT false;
 ALTER TABLE public.usuarios ADD COLUMN IF NOT EXISTS aceitou_lgpd BOOLEAN DEFAULT false;
@@ -2136,6 +2143,11 @@ async function saveDriverDocsManifestCloud(params: {
   crlvPhoto?: string;
   vehiclePhoto?: string;
   isMoto?: boolean;
+  status_aprovacao?: string;
+  status?: string;
+  motivo_reprovacao?: string;
+  aprovado_em?: string;
+  documentos_aceitos?: boolean;
 }): Promise<void> {
   const cleanEmail = String(params.email || '').trim().toLowerCase();
   if (!cleanEmail) return;
@@ -2152,6 +2164,11 @@ async function saveDriverDocsManifestCloud(params: {
         }
       }
     } catch {}
+
+    const prevApprovalLower = String(prevData.status_aprovacao || prevData.status || '').toLowerCase().trim();
+    const resolvedManifestApproval =
+      params.status_aprovacao ||
+      (prevApprovalLower === 'aprovado' || prevApprovalLower === 'reprovado' ? prevApprovalLower : '');
 
     const payload = {
       email: cleanEmail,
@@ -2172,6 +2189,19 @@ async function saveDriverDocsManifestCloud(params: {
       foto_moto: params.isMoto ? (params.vehiclePhoto || prevData.foto_moto || '') : prevData.foto_moto || '',
       foto_carro: !params.isMoto ? (params.vehiclePhoto || prevData.foto_carro || '') : prevData.foto_carro || '',
       foto_veiculo: params.vehiclePhoto || prevData.foto_veiculo || '',
+      status_aprovacao: resolvedManifestApproval || prevData.status_aprovacao || '',
+      status: params.status || resolvedManifestApproval || prevData.status || '',
+      motivo_reprovacao:
+        params.motivo_reprovacao !== undefined
+          ? params.motivo_reprovacao
+          : prevData.motivo_reprovacao || '',
+      aprovado_em: params.aprovado_em !== undefined ? params.aprovado_em : prevData.aprovado_em || '',
+      documentos_aceitos:
+        typeof params.documentos_aceitos === 'boolean'
+          ? params.documentos_aceitos
+          : typeof prevData.documentos_aceitos === 'boolean'
+          ? prevData.documentos_aceitos
+          : undefined,
       updatedAt: new Date().toISOString(),
     };
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
@@ -2201,6 +2231,11 @@ async function fetchDriverDocsManifestCloud(email: string): Promise<{
   foto_moto?: string;
   foto_carro?: string;
   foto_veiculo?: string;
+  status_aprovacao?: string;
+  status?: string;
+  motivo_reprovacao?: string;
+  aprovado_em?: string;
+  documentos_aceitos?: boolean;
 } | null> {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return null;
@@ -2386,6 +2421,11 @@ export async function selectSafeUsuariosRows(applyFilter?: (q: any) => any): Pro
           'rating',
           'saldo',
           'divida',
+          'status_aprovacao',
+          'status',
+          'motivo_reprovacao',
+          'aprovado_em',
+          'documentos_aceitos',
         ];
   let cols = baseList;
 
@@ -5261,9 +5301,38 @@ export interface DriverApplicationRecord {
 
 function normalizeDriverApprovalStatus(raw?: any): DriverApprovalStatus {
   const val = String(raw || '').toLowerCase().trim();
-  if (val === 'aprovado' || val === 'approved') return 'aprovado';
+  if (
+    val === 'aprovado' ||
+    val === 'approved' ||
+    val === 'ativado' ||
+    val === 'ativo' ||
+    val === 'liberado'
+  ) {
+    return 'aprovado';
+  }
   if (val === 'reprovado' || val === 'rejected' || val === 'rejeitado') return 'reprovado';
   return 'pendente';
+}
+
+function extractExplicitApprovalFromUsuarioRow(u: any): DriverApprovalStatus | undefined {
+  if (!u || typeof u !== 'object') return undefined;
+  if (u.status_aprovacao !== undefined && u.status_aprovacao !== null && String(u.status_aprovacao).trim() !== '') {
+    return normalizeDriverApprovalStatus(u.status_aprovacao);
+  }
+  const st = String(u.status || '').toLowerCase().trim();
+  if (
+    st === 'aprovado' ||
+    st === 'approved' ||
+    st === 'ativado' ||
+    st === 'ativo' ||
+    st === 'liberado' ||
+    st === 'reprovado' ||
+    st === 'rejected' ||
+    st === 'rejeitado'
+  ) {
+    return normalizeDriverApprovalStatus(st);
+  }
+  return undefined;
 }
 
 export function getLocalDriverApprovalsMap(): Record<string, DriverApplicationRecord> {
@@ -5336,7 +5405,12 @@ export function mergeDriverWithApplication(
   app?: DriverApplicationRecord | null
 ): Driver {
   if (!app) return driver;
-  const effectiveApproval = app.approvalStatus || driver.approvalStatus || 'pendente';
+  const driverAppStatus = driver.approvalStatus;
+  const appStatus = app.approvalStatus;
+  const effectiveApproval: DriverApprovalStatus =
+    driverAppStatus === 'aprovado' && (!appStatus || appStatus === 'pendente')
+      ? 'aprovado'
+      : appStatus || driverAppStatus || 'pendente';
   const isApproved = effectiveApproval === 'aprovado';
   const effectiveModel = app.vehicleModel || driver.vehicleModel || '';
   const effectivePlate = app.vehiclePlate || driver.vehiclePlate || '';
@@ -5382,18 +5456,22 @@ export function mergeDriverWithApplication(
     rejectionReason: app.rejectionReason || driver.rejectionReason,
     approvedAt: app.approvedAt || driver.approvedAt,
     status: effectiveStatus,
-    cnhVerified: isApproved && Boolean(app.cnhFrontPhoto || driver.cnhFrontPhoto || driver.cnhPhoto || driver.cnh),
+    cnhVerified: isApproved && Boolean(app.cnhFrontPhoto || driver.cnhFrontPhoto || driver.cnhPhoto || driver.cnh || driver.cnhVerified),
     vehicleVerified: isApproved && Boolean(effectivePlate && effectiveModel),
     lat: typeof app.lat === 'number' && app.lat !== 0 ? app.lat : driver.lat,
     lng: typeof app.lng === 'number' && app.lng !== 0 ? app.lng : driver.lng,
     registrationDate: app.submittedAt || driver.registrationDate,
     documentosAceitos:
-      typeof app.documentosAceitos === 'boolean'
+      isApproved && app.documentosAceitos !== false && driver.documentosAceitos !== false
+        ? true
+        : typeof app.documentosAceitos === 'boolean'
         ? app.documentosAceitos
         : driver.documentosAceitos,
     dataAceite: app.dataAceite || driver.dataAceite,
     requirementsConfirmed:
-      typeof app.documentosAceitos === 'boolean'
+      isApproved && effectivePlate && effectiveModel && app.documentosAceitos !== false && driver.documentosAceitos !== false
+        ? true
+        : typeof app.documentosAceitos === 'boolean'
         ? app.documentosAceitos
         : Boolean(
             driver.requirementsConfirmed ||
@@ -5488,9 +5566,12 @@ export async function saveDriverApplicationSupabase(params: {
       ),
     ]);
 
+  const cloudUserApproval = extractExplicitApprovalFromUsuarioRow(existingUserForApp);
   const resolvedApproval: DriverApprovalStatus =
-    params.preserveExistingApproval && prevLocal?.approvalStatus
-      ? prevLocal.approvalStatus
+    params.approvalStatus === 'aprovado' || cloudUserApproval === 'aprovado'
+      ? 'aprovado'
+      : params.preserveExistingApproval && (params.approvalStatus || prevLocal?.approvalStatus)
+      ? params.approvalStatus || prevLocal!.approvalStatus
       : params.approvalStatus || 'pendente';
 
   const resolvedDocsAceitos =
@@ -5733,9 +5814,9 @@ export async function fetchDriverApplicationsSupabase(
   const result: Record<string, DriverApplicationRecord> = {};
   if (isAdmin && !emailFilter) {
     Object.assign(result, localMap);
-  } else if (cleanTargetEmail && localMap[cleanTargetEmail]) {
-    result[cleanTargetEmail] = localMap[cleanTargetEmail];
   }
+  // Quando busca para o próprio condutor (cleanTargetEmail), NÃO pré-semeia status antigo de localStorage
+  // para nunca manter o motorista travado em 'pendente' após aprovação do ADM no Supabase.
 
   // 1. Lê public.pagamentos (tipo = 'cadastro_motorista') com filtro estrito por e-mail quando não ADM
   try {
@@ -5757,6 +5838,8 @@ export async function fetchDriverApplicationsSupabase(
         const photos = safeJsonParseObject(row.comprovante_url) || {};
         const prev = result[email];
         const status = normalizeDriverApprovalStatus(row.status);
+        const resolvedStatus: DriverApprovalStatus =
+          prev?.approvalStatus === 'aprovado' && status === 'pendente' ? 'aprovado' : status;
 
         result[email] = {
           ...(prev || {}),
@@ -5779,15 +5862,15 @@ export async function fetchDriverApplicationsSupabase(
           cnhBackPhoto: String(photos.cnhBackPhoto || prev?.cnhBackPhoto || ''),
           crlvPhoto: String(photos.crlvPhoto || prev?.crlvPhoto || ''),
           vehiclePhoto: String(photos.vehiclePhoto || prev?.vehiclePhoto || ''),
-          approvalStatus: status,
-          rejectionReason: String(meta.rejectionReason || (status === 'pendente' ? '' : prev?.rejectionReason || '')),
+          approvalStatus: resolvedStatus,
+          rejectionReason: String(meta.rejectionReason || (resolvedStatus === 'pendente' ? '' : prev?.rejectionReason || '')),
           approvedAt: String(meta.approvedAt || prev?.approvedAt || ''),
           submittedAt: String(meta.submittedAt || row.data || prev?.submittedAt || ''),
-          online: status === 'aprovado' ? prev?.online : false,
+          online: resolvedStatus === 'aprovado' ? prev?.online : false,
           driverStatus:
-            status === 'aprovado'
+            resolvedStatus === 'aprovado'
               ? (prev?.online ? 'online' : prev?.driverStatus === 'in_ride' ? 'in_ride' : 'offline')
-              : status === 'reprovado'
+              : resolvedStatus === 'reprovado'
               ? 'offline'
               : 'pending_approval',
         };
@@ -5808,9 +5891,15 @@ export async function fetchDriverApplicationsSupabase(
         if (!email) continue;
         if (cleanTargetEmail && email !== cleanTargetEmail) continue;
         const prev = result[email];
-        const status = m.status_aprovacao
+        const rowApproval = m.status_aprovacao
           ? normalizeDriverApprovalStatus(m.status_aprovacao)
-          : (prev?.approvalStatus || 'pendente');
+          : ['aprovado', 'approved', 'ativado', 'ativo', 'liberado'].includes(String(m.status || '').toLowerCase().trim())
+          ? 'aprovado'
+          : undefined;
+        const status: DriverApprovalStatus =
+          rowApproval === 'aprovado' || rowApproval === 'reprovado'
+            ? rowApproval
+            : prev?.approvalStatus || rowApproval || 'pendente';
         const isApproved = status === 'aprovado';
         const isMotoOnline = isApproved && (m.online === true || String(m.status || '').toLowerCase() === 'online');
 
@@ -5835,7 +5924,7 @@ export async function fetchDriverApplicationsSupabase(
           crlvPhoto: String(m.crlv || m.foto_crlv || prev?.crlvPhoto || ''),
           vehiclePhoto: String(m.foto_moto || m.foto_carro || m.foto_veiculo || prev?.vehiclePhoto || ''),
           approvalStatus: status,
-          rejectionReason: String(m.motivo_reprovacao || prev?.rejectionReason || ''),
+          rejectionReason: String(m.motivo_reprovacao || (status === 'pendente' ? '' : prev?.rejectionReason || '')),
           approvedAt: String(m.aprovado_em || prev?.approvedAt || ''),
           online: isMotoOnline,
           driverStatus: !isApproved
@@ -5858,7 +5947,7 @@ export async function fetchDriverApplicationsSupabase(
     }
   } catch {}
 
-  // 3. Lê public.usuarios (colunas foto_perfil, cnh_frente, cnh_verso, crlv, foto_moto, foto_carro)
+  // 3. Lê public.usuarios (status_aprovacao/status + foto_perfil, cnh_frente, cnh_verso, crlv, foto_moto, foto_carro)
   try {
     const emailColFilter = (q: any) => (cleanTargetEmail ? q.eq('email', cleanTargetEmail) : q);
     const { data: uRows } = await selectSafeUsuariosRows(cleanTargetEmail ? emailColFilter : undefined);
@@ -5880,6 +5969,15 @@ export async function fetchDriverApplicationsSupabase(
         const uCrlv = String(u.crlv || u.foto_crlv || '').trim();
         const uVehicle = String(u.foto_moto || u.foto_carro || u.foto_veiculo || '').trim();
         const inferredCat = normalizeRideCategory(u.categoria || u.tipo || 'economica');
+        const usuarioExplicitApproval = extractExplicitApprovalFromUsuarioRow(u);
+        const resolvedApproval: DriverApprovalStatus =
+          usuarioExplicitApproval === 'aprovado'
+            ? 'aprovado'
+            : prev?.approvalStatus === 'aprovado'
+            ? 'aprovado'
+            : usuarioExplicitApproval || prev?.approvalStatus || 'pendente';
+        const isApproved = resolvedApproval === 'aprovado';
+
         result[email] = prev
           ? {
               ...prev,
@@ -5895,6 +5993,16 @@ export async function fetchDriverApplicationsSupabase(
               vehicleModel: prev.vehicleModel || String(u.modelo || '').trim(),
               vehiclePlate: (prev.vehiclePlate || String(u.placa || '').trim()).toUpperCase(),
               vehicleYear: prev.vehicleYear || Number(u.ano) || 0,
+              approvalStatus: resolvedApproval,
+              approvedAt: prev.approvedAt || String(u.aprovado_em || ''),
+              rejectionReason: prev.rejectionReason || String(u.motivo_reprovacao || ''),
+              driverStatus: isApproved
+                ? prev.driverStatus === 'in_ride' || prev.driverStatus === 'online'
+                  ? prev.driverStatus
+                  : 'offline'
+                : resolvedApproval === 'reprovado'
+                ? 'offline'
+                : 'pending_approval',
             }
           : {
               id: u.id !== undefined ? String(u.id) : undefined,
@@ -5915,16 +6023,19 @@ export async function fetchDriverApplicationsSupabase(
               cnhBackPhoto: uCnhBack || '',
               crlvPhoto: uCrlv || '',
               vehiclePhoto: uVehicle || '',
-              approvalStatus: 'pendente',
+              approvalStatus: resolvedApproval,
+              approvedAt: String(u.aprovado_em || ''),
+              rejectionReason: String(u.motivo_reprovacao || ''),
               online: false,
-              driverStatus: 'pending_approval',
+              driverStatus: isApproved ? 'offline' : resolvedApproval === 'reprovado' ? 'offline' : 'pending_approval',
               submittedAt: String(u.created_at || ''),
+              documentosAceitos: typeof u.documentos_aceitos === 'boolean' ? u.documentos_aceitos : undefined,
             };
       }
     }
   } catch {}
 
-  // 4. Hidrata dados/URLs salvos no Supabase Storage (avatars/driver-docs/<email>.json) para registros com algum campo ou foto faltante
+  // 4. Hidrata dados/URLs/status salvos no Supabase Storage (avatars/driver-docs/<email>.json)
   try {
     const emailsToCheck = cleanTargetEmail
       ? [cleanTargetEmail]
@@ -5932,7 +6043,8 @@ export async function fetchDriverApplicationsSupabase(
           const r = result[em];
           return (
             r &&
-            (!r.avatar ||
+            (r.approvalStatus !== 'aprovado' ||
+              !r.avatar ||
               !r.cnhFrontPhoto ||
               !r.cnhBackPhoto ||
               !r.crlvPhoto ||
@@ -5951,30 +6063,61 @@ export async function fetchDriverApplicationsSupabase(
           const manifest = await fetchDriverDocsManifestCloud(em);
           if (!manifest) return;
           const prev = result[em];
-          if (!prev) return;
+          const manifestRawStatus = manifest.status_aprovacao || manifest.status;
+          const manifestApproval = manifestRawStatus
+            ? normalizeDriverApprovalStatus(manifestRawStatus)
+            : undefined;
+          const resolvedApproval: DriverApprovalStatus =
+            manifestApproval === 'aprovado'
+              ? 'aprovado'
+              : prev?.approvalStatus === 'aprovado'
+              ? 'aprovado'
+              : manifestApproval || prev?.approvalStatus || 'pendente';
+          const isApproved = resolvedApproval === 'aprovado';
+
+          if (!prev && !manifest.nome && !manifestApproval) return;
           result[em] = {
-            ...prev,
-            name: prev.name || manifest.nome || '',
-            whatsapp: prev.whatsapp || manifest.whatsapp || '',
-            phone: prev.phone || manifest.whatsapp || '',
-            category: manifest.categoria ? normalizeRideCategory(manifest.categoria) : prev.category,
-            vehicleModel: prev.vehicleModel || manifest.modelo || '',
-            vehicleColor: prev.vehicleColor || manifest.cor || '',
-            vehiclePlate: (prev.vehiclePlate || manifest.placa || '').toUpperCase(),
-            vehicleYear: prev.vehicleYear || Number(manifest.ano) || 0,
-            cpf: prev.cpf || manifest.cpf || '',
-            cnh: prev.cnh || manifest.cnh || '',
-            pixKey: prev.pixKey || manifest.chave_pix || '',
-            avatar: prev.avatar || manifest.foto_perfil || '',
-            cnhFrontPhoto: prev.cnhFrontPhoto || manifest.cnh_frente || '',
-            cnhBackPhoto: prev.cnhBackPhoto || manifest.cnh_verso || '',
-            crlvPhoto: prev.crlvPhoto || manifest.crlv || '',
-            vehiclePhoto: prev.vehiclePhoto || manifest.foto_moto || manifest.foto_carro || manifest.foto_veiculo || '',
+            ...(prev || { email: em, name: '', category: 'economica', vehicleModel: '', vehicleColor: '', vehiclePlate: '', vehicleYear: 0 }),
+            email: em,
+            name: prev?.name || manifest.nome || '',
+            whatsapp: prev?.whatsapp || manifest.whatsapp || '',
+            phone: prev?.phone || manifest.whatsapp || '',
+            category: prev?.category || (manifest.categoria ? normalizeRideCategory(manifest.categoria) : 'economica'),
+            vehicleModel: prev?.vehicleModel || manifest.modelo || '',
+            vehicleColor: prev?.vehicleColor || manifest.cor || '',
+            vehiclePlate: (prev?.vehiclePlate || manifest.placa || '').toUpperCase(),
+            vehicleYear: prev?.vehicleYear || Number(manifest.ano) || 0,
+            cpf: prev?.cpf || manifest.cpf || '',
+            cnh: prev?.cnh || manifest.cnh || '',
+            pixKey: prev?.pixKey || manifest.chave_pix || '',
+            avatar: prev?.avatar || manifest.foto_perfil || '',
+            cnhFrontPhoto: prev?.cnhFrontPhoto || manifest.cnh_frente || '',
+            cnhBackPhoto: prev?.cnhBackPhoto || manifest.cnh_verso || '',
+            crlvPhoto: prev?.crlvPhoto || manifest.crlv || '',
+            vehiclePhoto: prev?.vehiclePhoto || manifest.foto_moto || manifest.foto_carro || manifest.foto_veiculo || '',
+            approvalStatus: resolvedApproval,
+            approvedAt: prev?.approvedAt || manifest.aprovado_em || '',
+            rejectionReason: prev?.rejectionReason || manifest.motivo_reprovacao || '',
+            driverStatus: isApproved
+              ? prev?.driverStatus === 'in_ride' || prev?.driverStatus === 'online'
+                ? prev.driverStatus
+                : 'offline'
+              : resolvedApproval === 'reprovado'
+              ? 'offline'
+              : 'pending_approval',
+            documentosAceitos:
+              typeof manifest.documentos_aceitos === 'boolean'
+                ? manifest.documentos_aceitos
+                : prev?.documentosAceitos,
           };
         })
       );
     }
   } catch {}
+
+  if (cleanTargetEmail && result[cleanTargetEmail]) {
+    setLocalDriverApprovalRecord(result[cleanTargetEmail]);
+  }
 
   return result;
 }
@@ -6179,6 +6322,84 @@ export async function approveOrRejectDriverSupabase(params: {
     }
   } catch {}
 
+  // 4. Persiste também na tabela public.usuarios (status / status_aprovacao / aprovado_em / motivo_reprovacao)
+  try {
+    const knownCols = await getUsuariosTableColumns().catch(() => null);
+    const usuarioUpdate: Record<string, any> = {
+      status_aprovacao: params.decision,
+      status: params.decision === 'aprovado' ? 'aprovado' : 'reprovado',
+      motivo_reprovacao: reason,
+      aprovado_em: approvedAt || null,
+      ...(params.decision === 'aprovado'
+        ? { documentos_aceitos: true, exigencias_confirmadas: true }
+        : {}),
+    };
+    if (knownCols && knownCols.size > 0) {
+      for (const k of Object.keys(usuarioUpdate)) {
+        if (!knownCols.has(k)) {
+          delete usuarioUpdate[k];
+        }
+      }
+    }
+    if (Object.keys(usuarioUpdate).length > 0) {
+      const candidateUserUpdate = { ...usuarioUpdate };
+      for (let i = 0; i < 10; i++) {
+        const { error } = await supabase
+          .from('usuarios')
+          .update(candidateUserUpdate)
+          .eq('email', cleanEmail);
+        if (!error) break;
+        const msg = error.message || '';
+        if (isMissingColumnError(error)) {
+          const miss = extractMissingColumnFromSupabaseError(msg);
+          let stripped = false;
+          if (miss && miss in candidateUserUpdate) {
+            delete candidateUserUpdate[miss];
+            stripped = true;
+          }
+          for (const k of Object.keys(candidateUserUpdate)) {
+            if (msg.includes(k)) {
+              delete candidateUserUpdate[k];
+              stripped = true;
+            }
+          }
+          if (stripped && Object.keys(candidateUserUpdate).length > 0) continue;
+        }
+        break;
+      }
+    }
+  } catch {}
+
+  // 5. Atualiza também o manifest na nuvem (avatars/driver-docs/<email>.json) para sincronização imediata entre dispositivos
+  try {
+    const isMotoSnapshot =
+      updatedRecord.category === 'moto_passageiro' || updatedRecord.category === 'moto_entrega';
+    await saveDriverDocsManifestCloud({
+      email: cleanEmail,
+      nome: updatedRecord.name,
+      whatsapp: updatedRecord.whatsapp || updatedRecord.phone,
+      categoria: updatedRecord.category,
+      modelo: updatedRecord.vehicleModel,
+      cor: updatedRecord.vehicleColor,
+      placa: updatedRecord.vehiclePlate,
+      ano: updatedRecord.vehicleYear,
+      cpf: updatedRecord.cpf,
+      cnh: updatedRecord.cnh,
+      chave_pix: updatedRecord.pixKey,
+      avatar: updatedRecord.avatar,
+      cnhFrontPhoto: updatedRecord.cnhFrontPhoto,
+      cnhBackPhoto: updatedRecord.cnhBackPhoto,
+      crlvPhoto: updatedRecord.crlvPhoto,
+      vehiclePhoto: updatedRecord.vehiclePhoto,
+      isMoto: isMotoSnapshot,
+      status_aprovacao: params.decision,
+      status: params.decision === 'aprovado' ? 'aprovado' : 'reprovado',
+      motivo_reprovacao: reason,
+      aprovado_em: approvedAt || '',
+      documentos_aceitos: params.decision === 'aprovado' ? true : undefined,
+    });
+  } catch {}
+
   return { success: true, approvalStatus: params.decision, approvedAt };
 }
 
@@ -6201,10 +6422,7 @@ export function mapSupabaseRowToDriver(u: any): Driver {
   const localMap = email ? getLocalDriverApprovalsMap() : {};
   const localApp = email ? localMap[email] : undefined;
 
-  const explicitRowApproval =
-    u.status_aprovacao !== undefined && u.status_aprovacao !== null && String(u.status_aprovacao).trim() !== ''
-      ? normalizeDriverApprovalStatus(u.status_aprovacao)
-      : undefined;
+  const explicitRowApproval = extractExplicitApprovalFromUsuarioRow(u);
 
   const approvalStatus: DriverApprovalStatus =
     explicitRowApproval || localApp?.approvalStatus || 'pendente';
@@ -6214,6 +6432,8 @@ export function mapSupabaseRowToDriver(u: any): Driver {
     typeof u.documentos_aceitos === 'boolean'
       ? u.documentos_aceitos
       : u.aceitou_contrato === true && u.aceitou_termos === true && u.aceitou_lgpd === true
+      ? true
+      : isApproved && categoryConfigured
       ? true
       : typeof localApp?.documentosAceitos === 'boolean'
       ? localApp.documentosAceitos

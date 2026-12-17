@@ -2,7 +2,7 @@ export const LAUNCH_PROMO_BANNER_TEXT =
   '⚡ RACE! Indique agora e ganhe R$50 por cada Motorista OU Motoboy que fizer 10 corridas e R$10 de crédito por passageiro indicado na 1ª corrida!';
 
 export const LAUNCH_PROMO_EARNINGS_BADGE_TEXT =
-  'Você ganha 100% nas corridas elegíveis - Pagamento toda sexta';
+  'Repasse toda sexta via PIX';
 
 export const STANDARD_EARNINGS_BADGE_TEXT =
   'Você ganha 85% - taxa 15% - Pagamento toda sexta';

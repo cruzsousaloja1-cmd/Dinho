@@ -4,12 +4,41 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+function createRaceAppVersion(): string {
+  const iso = new Date().toISOString().replace(/[-:T.Z]/g, '');
+  return `1.0.${iso.slice(0, 12)}`;
+}
+
 export default defineConfig(({ command }) => {
   const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
   const basePath = isCapacitorBuild ? './' : command === 'build' ? '/Dinho/' : '/';
   const manifestScope = command === 'build' && !isCapacitorBuild ? '/Dinho/' : '/';
+  const appVersion = createRaceAppVersion();
 
-  const plugins: any[] = [react(), tailwindcss()];
+  const versionPlugin = {
+    name: 'race-version-manifest',
+    configureServer(server: any) {
+      server.middlewares.use((req: any, res: any, next: any) => {
+        const url = String(req?.url || '').split('?')[0];
+        if (url === '/version.json' || url === '/Dinho/version.json') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          res.end(JSON.stringify({ version: appVersion, builtAt: new Date().toISOString() }));
+          return;
+        }
+        next();
+      });
+    },
+    generateBundle(this: any) {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify({ version: appVersion, builtAt: new Date().toISOString() }),
+      });
+    },
+  };
+
+  const plugins: any[] = [react(), tailwindcss(), versionPlugin];
 
   if (!isCapacitorBuild) {
     plugins.push(
@@ -62,8 +91,13 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/*.zip'],
+          globIgnores: ['**/*.zip', '**/version.json', '**/registerSW.js'],
+          navigateFallbackDenylist: [/version\.json/],
           runtimeCaching: [
+            {
+              urlPattern: /\/version\.json(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -103,6 +137,9 @@ export default defineConfig(({ command }) => {
   }
 
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
     plugins,
     base: basePath,
     resolve: {
