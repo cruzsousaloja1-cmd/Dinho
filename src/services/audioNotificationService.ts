@@ -1,12 +1,13 @@
 /**
  * Serviço de Notificação por Áudio e Voz do RACE
+ * - Toque alto de chamada telefônica (WAV + Web Audio) com repetição até aceitar/recusar (máx. 30s)
+ * - Vibração tátil forte no celular via navigator.vibrate
  * - Web Speech API: Sintetizador de voz em Português (pt-BR)
- * - Web Audio API: Toque de sino/chime harmônico (ding)
- * - Vibração tátil no celular via navigator.vibrate
- * - Controle de liga/desliga persistido em localStorage (padrão: ligado)
+ * - Controle de permissão e detecção de volume baixo/bloqueado
  */
 
 const AUDIO_ENABLED_KEY = 'race_audio_enabled';
+const SOUND_PERMISSION_ASKED_KEY = 'race_driver_sound_permission_asked';
 
 // Verifica se o áudio está ligado (padrão: true)
 export function isAudioEnabled(): boolean {
@@ -34,6 +35,259 @@ export function toggleAudio(): boolean {
   const next = !isAudioEnabled();
   setAudioEnabled(next);
   return next;
+}
+
+export function hasAskedDriverSoundPermission(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return localStorage.getItem(SOUND_PERMISSION_ASKED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markDriverSoundPermissionAsked(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(SOUND_PERMISSION_ASKED_KEY, 'true');
+  } catch {}
+}
+
+// =========================================================================
+// MOTOR DE TOQUE ALTO DE CHAMADA TELEFÔNICA (ATÉ 30 SEGUNDOS)
+// =========================================================================
+let cachedRingtoneUrl: string | null = null;
+let sharedRingAudioEl: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let ringTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+let ringVibrationTimer: ReturnType<typeof setInterval> | null = null;
+let ringWebAudioTimer: ReturnType<typeof setInterval> | null = null;
+let isRingtoneActive = false;
+let lastAudioPlaybackBlocked = false;
+let activeRingRideKey: string | null = null;
+const ringListeners = new Set<() => void>();
+
+function notifyRingListeners() {
+  ringListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {}
+  });
+}
+
+export function subscribeIncomingRingState(listener: () => void): () => void {
+  ringListeners.add(listener);
+  return () => {
+    ringListeners.delete(listener);
+  };
+}
+
+export function isIncomingRingtonePlaying(): boolean {
+  return isRingtoneActive;
+}
+
+export function isAudioBlockedOrLowVolume(): boolean {
+  if (!isAudioEnabled()) return true;
+  if (lastAudioPlaybackBlocked) return true;
+  if (sharedRingAudioEl && (sharedRingAudioEl.muted || sharedRingAudioEl.volume < 0.5)) {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    const androidBridge = (window as any).Android;
+    if (androidBridge && typeof androidBridge.getMediaVolume === 'function') {
+      try {
+        const vol = Number(androidBridge.getMediaVolume());
+        if (!Number.isNaN(vol) && vol <= 2) return true;
+      } catch {}
+    }
+  }
+  return false;
+}
+
+/**
+ * Gera um WAV PCM 16-bit em memória (~2.2s) com toque alto clássico de chamada (duplo toque urgente)
+ */
+function getPhoneRingtoneWavUrl(): string {
+  if (cachedRingtoneUrl) return cachedRingtoneUrl;
+  const sampleRate = 22050;
+  const durationSec = 2.2;
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+
+  const writeString = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeString(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeString(8, 'WAVE');
+  writeString(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    // Dois toques fortes: 0.00-0.44s e 0.56-1.00s, seguidos de pausa 1.00-2.20s
+    const inBurst1 = t >= 0 && t < 0.44;
+    const inBurst2 = t >= 0.56 && t < 1.0;
+    let sample = 0;
+
+    if (inBurst1 || inBurst2) {
+      const localT = inBurst1 ? t : t - 0.56;
+      const env =
+        Math.min(1, localT / 0.015) * Math.min(1, (0.44 - localT) / 0.02);
+      // Tremolo tipo campainha eletrônica (20 Hz) + tons altos harmônicos claros no alto-falante do celular
+      const tremolo = 0.65 + 0.35 * Math.sin(2 * Math.PI * 20 * t);
+      const toneA = Math.sin(2 * Math.PI * 784.0 * t); // G5
+      const toneB = Math.sin(2 * Math.PI * 1046.5 * t); // C6
+      const toneC = Math.sin(2 * Math.PI * 1568.0 * t) * 0.45; // G6 brilho
+      sample = (toneA * 0.45 + toneB * 0.45 + toneC) * env * tremolo * 0.92;
+    }
+
+    const clamped = Math.max(-1, Math.min(1, sample));
+    view.setInt16(44 + i * 2, Math.floor(clamped * 32767), true);
+  }
+
+  const blob = new Blob([buffer], { type: 'audio/wav' });
+  cachedRingtoneUrl = URL.createObjectURL(blob);
+  return cachedRingtoneUrl;
+}
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioContextClass();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function getSharedRingAudioElement(): HTMLAudioElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedRingAudioEl) {
+    const audio = new Audio(getPhoneRingtoneWavUrl());
+    audio.loop = true;
+    audio.volume = 1.0;
+    audio.preload = 'auto';
+    sharedRingAudioEl = audio;
+  }
+  return sharedRingAudioEl;
+}
+
+function playSingleWebAudioRingBurst(): void {
+  if (!isAudioEnabled() || typeof window === 'undefined') return;
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const playPair = (startOffset: number) => {
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc1.type = 'triangle';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(784, now + startOffset);
+      osc2.frequency.setValueAtTime(1046.5, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.7, now + startOffset + 0.02);
+      gain.gain.setValueAtTime(0.7, now + startOffset + 0.36);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + 0.43);
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      osc1.start(now + startOffset);
+      osc2.start(now + startOffset);
+      osc1.stop(now + startOffset + 0.44);
+      osc2.stop(now + startOffset + 0.44);
+    };
+
+    playPair(0);
+    playPair(0.55);
+  } catch {}
+}
+
+/**
+ * Desbloqueia áudio na interação do usuário (ex: clique em FICAR ONLINE ou TESTAR SOM)
+ * e solicita permissão de Notificação quando aplicável.
+ */
+export async function unlockDriverCallAudio(requestNotifPermission: boolean = false): Promise<{
+  unlocked: boolean;
+  blocked: boolean;
+  lowVolume: boolean;
+}> {
+  if (typeof window === 'undefined') {
+    return { unlocked: false, blocked: true, lowVolume: false };
+  }
+
+  let blocked = false;
+  try {
+    const ctx = getSharedAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {
+        blocked = true;
+      });
+    }
+    if (ctx && ctx.state === 'suspended') {
+      blocked = true;
+    }
+
+    const audio = getSharedRingAudioElement();
+    if (audio) {
+      const wasPlaying = isRingtoneActive;
+      if (!wasPlaying) {
+        try {
+          audio.muted = true;
+          audio.currentTime = 0;
+          await audio.play();
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          blocked = true;
+        } finally {
+          audio.muted = false;
+          audio.volume = 1.0;
+        }
+      } else {
+        audio.muted = false;
+        audio.volume = 1.0;
+      }
+    }
+
+    if (requestNotifPermission && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {}
+    }
+  } catch {
+    blocked = true;
+  }
+
+  lastAudioPlaybackBlocked = blocked;
+  return {
+    unlocked: !blocked,
+    blocked,
+    lowVolume: isAudioBlockedOrLowVolume(),
+  };
 }
 
 // Toca som de notificação (chime / ding duplo harmônico) via Web Audio API
@@ -94,6 +348,150 @@ export function vibrateDevice(pattern: number | number[] = 500): void {
   }
 }
 
+// Para toda vibração em andamento
+export function stopVibration(): void {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(0);
+    } catch {}
+  }
+}
+
+const STRONG_CALL_VIBRATION_PATTERN = [600, 200, 600, 200, 600];
+
+/**
+ * Inicia toque alto repetitivo de chamada telefônica + vibração forte por no máximo 30 segundos.
+ */
+export function startIncomingCallRingtone(options?: {
+  rideKey?: string;
+  maxDurationMs?: number;
+  onTimeout?: () => void;
+  onPlaybackBlocked?: () => void;
+}): void {
+  if (typeof window === 'undefined') return;
+  const maxDurationMs = options?.maxDurationMs ?? 30000;
+  const nextKey = options?.rideKey || null;
+
+  if (isRingtoneActive && nextKey && activeRingRideKey === nextKey) {
+    return;
+  }
+
+  stopIncomingCallRingtone();
+
+  isRingtoneActive = true;
+  activeRingRideKey = nextKey;
+  notifyRingListeners();
+
+  // Vibração forte imediata + repetição a cada 2.6s enquanto estiver tocando
+  vibrateDevice(STRONG_CALL_VIBRATION_PATTERN);
+  ringVibrationTimer = setInterval(() => {
+    if (isRingtoneActive) {
+      vibrateDevice(STRONG_CALL_VIBRATION_PATTERN);
+    }
+  }, 2600);
+
+  if (isAudioEnabled()) {
+    const audio = getSharedRingAudioElement();
+    if (audio) {
+      audio.loop = true;
+      audio.muted = false;
+      audio.volume = 1.0;
+      audio.currentTime = 0;
+      audio.play().then(() => {
+        lastAudioPlaybackBlocked = false;
+      }).catch(() => {
+        lastAudioPlaybackBlocked = true;
+        playSingleWebAudioRingBurst();
+        ringWebAudioTimer = setInterval(() => {
+          if (isRingtoneActive) {
+            playSingleWebAudioRingBurst();
+          }
+        }, 2200);
+        options?.onPlaybackBlocked?.();
+        notifyRingListeners();
+      });
+    } else {
+      playSingleWebAudioRingBurst();
+      ringWebAudioTimer = setInterval(() => {
+        if (isRingtoneActive) {
+          playSingleWebAudioRingBurst();
+        }
+      }, 2200);
+    }
+
+    // Notificação nativa do navegador se app estiver em segundo plano
+    if (
+      typeof document !== 'undefined' &&
+      document.hidden &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification('RACE • Nova Chamada de Corrida!', {
+          body: 'Toque para aceitar ou recusar a corrida agora.',
+          requireInteraction: true,
+        });
+      } catch {}
+    }
+  }
+
+  ringTimeoutTimer = setTimeout(() => {
+    stopIncomingCallRingtone();
+    options?.onTimeout?.();
+  }, maxDurationMs);
+}
+
+/**
+ * Para imediatamente o som da chamada e a vibração (ao aceitar, recusar ou após 30s)
+ */
+export function stopIncomingCallRingtone(): void {
+  if (ringTimeoutTimer) {
+    clearTimeout(ringTimeoutTimer);
+    ringTimeoutTimer = null;
+  }
+  if (ringVibrationTimer) {
+    clearInterval(ringVibrationTimer);
+    ringVibrationTimer = null;
+  }
+  if (ringWebAudioTimer) {
+    clearInterval(ringWebAudioTimer);
+    ringWebAudioTimer = null;
+  }
+  if (sharedRingAudioEl) {
+    try {
+      sharedRingAudioEl.pause();
+      sharedRingAudioEl.currentTime = 0;
+    } catch {}
+  }
+  stopVibration();
+  cancelVoiceSpeech();
+
+  if (isRingtoneActive || activeRingRideKey !== null) {
+    isRingtoneActive = false;
+    activeRingRideKey = null;
+    notifyRingListeners();
+  }
+}
+
+/**
+ * Testa o som e vibração da chamada na tela CONTA > Som da Chamada (duração ~5s)
+ */
+export async function testIncomingCallRingtone(): Promise<{
+  played: boolean;
+  lowVolume: boolean;
+}> {
+  setAudioEnabled(true);
+  const unlockRes = await unlockDriverCallAudio(false);
+  startIncomingCallRingtone({
+    rideKey: `test_${Date.now()}`,
+    maxDurationMs: 5000,
+  });
+  return {
+    played: !unlockRes.blocked,
+    lowVolume: unlockRes.lowVolume || unlockRes.blocked,
+  };
+}
+
 /**
  * Fala uma frase em português (pt-BR) usando Web Speech API
  */
@@ -145,10 +543,12 @@ export function cancelVoiceSpeech(): void {
   } catch {}
 }
 
-// Notificação 0: Nova corrida recebida em tempo real pelo motorista (vibrar 500ms + áudio "Nova corrida!")
-export function notifyNewIncomingRide(): void {
-  vibrateDevice(500);
-  speakText('Nova corrida!', 500);
+// Notificação 0: Nova corrida recebida em tempo real pelo motorista (toque contínuo + vibração forte)
+export function notifyNewIncomingRide(rideKey?: string): void {
+  startIncomingCallRingtone({
+    rideKey: rideKey || `ride_${Date.now()}`,
+    maxDurationMs: 30000,
+  });
 }
 
 // Notificação 1: Quando o motorista/motoboy chega ao ponto de embarque

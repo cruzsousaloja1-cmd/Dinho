@@ -10,6 +10,7 @@ import {
 import {
   calculateRideSplitForDriver,
   generateReferralCodeCandidate,
+  getReferralBonusAmountForTarget,
   isPassengerReferralRole,
   normalizeReferralDigits,
   parseReferralBonusMeta,
@@ -1069,7 +1070,8 @@ END;
 $$;
 
 -- Processa bônus automático de indicação:
--- • Motorista/Motoboy indicado: 10 corridas finalizadas -> R$ 50,00
+-- • Motoboy Passageiro indicado: 10 corridas finalizadas -> R$ 250,00
+-- • Motorista/Motoboy Entregas indicado: 10 corridas finalizadas -> R$ 50,00
 -- • Passageiro indicado: 1 corrida finalizada -> R$ 10,00
 CREATE OR REPLACE FUNCTION public.rpc_process_referral_bonus(
   p_indicated_id bigint DEFAULT NULL,
@@ -1088,6 +1090,7 @@ DECLARE
   v_referrer public.usuarios%ROWTYPE;
   v_referrer_email text := '';
   v_is_passenger boolean := false;
+  v_is_moto_passenger boolean := false;
   v_required_rides integer := 10;
   v_bonus_amount numeric := 50;
   v_rides_count integer := 0;
@@ -1125,8 +1128,15 @@ BEGIN
   END IF;
 
   v_is_passenger := lower(coalesce(v_indicated.tipo, '')) IN ('passenger', 'passageiro');
+  v_is_moto_passenger := (NOT v_is_passenger)
+    AND lower(coalesce(v_indicated.categoria, '')) NOT LIKE '%entrega%'
+    AND lower(coalesce(v_indicated.tipo, '')) NOT LIKE '%entrega%'
+    AND (
+      lower(coalesce(v_indicated.categoria, '')) IN ('moto_passageiro', 'motoboy_passageiro', 'moto passageiro')
+      OR lower(coalesce(v_indicated.tipo, '')) IN ('motoboy_passageiro', 'moto_passageiro', 'moto passageiro')
+    );
   v_required_rides := CASE WHEN v_is_passenger THEN 1 ELSE 10 END;
-  v_bonus_amount := CASE WHEN v_is_passenger THEN 10 ELSE 50 END;
+  v_bonus_amount := CASE WHEN v_is_passenger THEN 10 WHEN v_is_moto_passenger THEN 250 ELSE 50 END;
 
   IF v_is_passenger THEN
     SELECT count(*)::integer INTO v_rides_count
@@ -1213,9 +1223,10 @@ BEGIN
     v_dedup_key,
     jsonb_build_object(
       'indicatedId', v_indicated.id::text,
-      'indicatedName', coalesce(v_indicated.nome, CASE WHEN v_is_passenger THEN 'Passageiro indicado' ELSE 'Motorista indicado' END),
+      'indicatedName', coalesce(v_indicated.nome, CASE WHEN v_is_passenger THEN 'Passageiro indicado' WHEN v_is_moto_passenger THEN 'Motoboy Passageiro indicado' ELSE 'Motorista indicado' END),
       'indicatedEmail', v_clean_email,
       'indicatedRole', CASE WHEN v_is_passenger THEN 'passenger' ELSE 'driver' END,
+      'indicatedCategory', coalesce(v_indicated.categoria, ''),
       'ridesCount', v_rides_count,
       'requiredRides', v_required_rides
     )::text,
@@ -1337,6 +1348,7 @@ BEGIN
       'nome', split_part(coalesce(u.nome, 'Indicado'), ' ', 1) || CASE WHEN position(' ' in trim(coalesce(u.nome, ''))) > 0 THEN ' ' || split_part(u.nome, ' ', 2) ELSE '' END,
       'email', coalesce(u.email, ''),
       'tipo', coalesce(u.tipo, 'driver'),
+      'categoria', coalesce(u.categoria, ''),
       'foto', coalesce(nullif(u.avatar, ''), nullif(u.foto, ''), ''),
       'created_at', coalesce(u.created_at, now()),
       'rides_count', (
@@ -1410,6 +1422,7 @@ BEGIN
       'indicated_name', coalesce(u.nome, 'Indicado'),
       'indicated_email', coalesce(u.email, ''),
       'indicated_tipo', coalesce(u.tipo, 'driver'),
+      'indicated_categoria', coalesce(u.categoria, ''),
       'foto', coalesce(nullif(u.avatar, ''), nullif(u.foto, ''), ''),
       'indicado_por', coalesce(nullif(trim(u.codigo_usado), ''), nullif(trim(u.indicado_por_codigo), ''), u.indicado_por, ''),
       'indicado_por_id', coalesce(u.indicado_por, ''),
@@ -8753,6 +8766,7 @@ export interface ReferralCandidateItem {
   nome: string;
   email: string;
   tipo: string;
+  categoria?: string;
   foto?: string;
   codigoIndicacao?: string;
   createdAt: string;
@@ -8857,7 +8871,8 @@ export async function deductPassengerCreditSupabase(params: {
 
 /**
  * Promoção 2 — Indicação Premiada:
- * - Motorista/Motoboy indicado: 10 corridas 'finalizada' -> R$ 50,00 para quem indicou
+ * - Motoboy Passageiro indicado: 10 corridas 'finalizada' -> R$ 250,00 para quem indicou
+ * - Motorista / Motoboy Entregas indicado: 10 corridas 'finalizada' -> R$ 50,00 para quem indicou
  * - Passageiro indicado: 1 corrida 'finalizada' -> R$ 10,00 de crédito para quem indicou
  */
 export async function checkAndAwardReferralBonusSupabase(params: {
@@ -8921,9 +8936,10 @@ export async function checkAndAwardReferralBonusSupabase(params: {
     }
 
     const tipoLower = String(indicatedRow.tipo || '').trim().toLowerCase();
-    const isPassenger = tipoLower === 'passenger' || tipoLower === 'passageiro';
+    const indicatedCategoria = String(indicatedRow.categoria || '').trim();
+    const isPassenger = isPassengerReferralRole(tipoLower);
     const requiredRides = isPassenger ? PASSENGER_REFERRAL_REQUIRED_RIDES : REFERRAL_REQUIRED_RIDES;
-    const bonusAmount = isPassenger ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT;
+    const bonusAmount = getReferralBonusAmountForTarget(indicatedRow.tipo, indicatedCategoria);
     const indicatedId = Number(indicatedRow.id || numericId || 0);
     const indicatedEmail = String(indicatedRow.email || indicatedRow['e-mail'] || cleanEmail || '').trim().toLowerCase();
 
@@ -8987,6 +9003,7 @@ export async function checkAndAwardReferralBonusSupabase(params: {
         indicatedName,
         indicatedEmail,
         indicatedRole: isPassenger ? 'passenger' : 'driver',
+        indicatedCategory: indicatedCategoria || undefined,
         ridesCount,
         requiredRides,
       }),
@@ -9156,6 +9173,7 @@ export async function getDriverReferralsAndBonusesSupabase(
       byKey.set(k, {
         ...existing,
         ...item,
+        categoria: item.categoria || existing.categoria || undefined,
         foto: item.foto || existing.foto || '',
         codigoIndicacao: item.codigoIndicacao || existing.codigoIndicacao || '',
         ridesCount: Math.max(Number(existing.ridesCount || 0), Number(item.ridesCount || 0)),
@@ -9177,6 +9195,7 @@ export async function getDriverReferralsAndBonusesSupabase(
           nome: String(item.nome || 'Indicado'),
           email: String(item.email || ''),
           tipo: String(item.tipo || 'driver'),
+          categoria: item.categoria ? String(item.categoria) : undefined,
           foto: String(item.foto || ''),
           createdAt: String(item.created_at || ''),
           ridesCount: Number(item.rides_count || 0),
@@ -9267,6 +9286,7 @@ export async function getDriverReferralsAndBonusesSupabase(
         nome: String(u?.nome || u?.login || 'Indicado'),
         email: uEmail,
         tipo: String(u?.tipo || 'driver'),
+        categoria: u?.categoria ? String(u.categoria) : undefined,
         foto: extractPhotoFromRow(u),
         codigoIndicacao: ownCode || undefined,
         createdAt: String(u?.created_at || ''),
@@ -9291,6 +9311,7 @@ export async function getAllReferralsAdminSupabase(): Promise<AdminReferralItem[
       byKey.set(k, {
         ...existing,
         ...item,
+        categoria: item.categoria || existing.categoria || undefined,
         foto: item.foto || existing.foto || '',
         codigoIndicacao: item.codigoIndicacao || existing.codigoIndicacao || '',
         indicadoPor: item.indicadoPor || existing.indicadoPor || '',
@@ -9311,6 +9332,7 @@ export async function getAllReferralsAdminSupabase(): Promise<AdminReferralItem[
           nome: String(item.indicated_name || 'Indicado'),
           email: String(item.indicated_email || ''),
           tipo: String(item.indicated_tipo || 'driver'),
+          categoria: item.indicated_categoria || item.categoria ? String(item.indicated_categoria || item.categoria) : undefined,
           foto: String(item.foto || ''),
           indicadoPor: String(item.indicado_por || ''),
           indicadoPorId: item.indicado_por_id ? String(item.indicado_por_id) : '',
@@ -9362,6 +9384,7 @@ export async function getAllReferralsAdminSupabase(): Promise<AdminReferralItem[
         nome: String(u?.nome || u?.login || 'Indicado'),
         email: uEmail,
         tipo: String(u?.tipo || 'driver'),
+        categoria: u?.categoria ? String(u.categoria) : undefined,
         foto: extractPhotoFromRow(u),
         codigoIndicacao: ownCode || undefined,
         indicadoPor: displayIndicadoPor,
@@ -9489,6 +9512,7 @@ export async function markReferralBonusPaidByAdminSupabase(params: {
   indicatedName: string;
   indicatedEmail: string;
   indicatedRole: 'passenger' | 'driver';
+  indicatedCategory?: string;
   ridesCount: number;
   requiredRides: number;
   bonusAmount: number;
@@ -9545,6 +9569,7 @@ export async function markReferralBonusPaidByAdminSupabase(params: {
       indicatedName: params.indicatedName || 'Indicado',
       indicatedEmail: cleanIndicatedEmail,
       indicatedRole: params.indicatedRole,
+      indicatedCategory: params.indicatedCategory || undefined,
       ridesCount: params.ridesCount,
       requiredRides: params.requiredRides,
       paidFriday: true,
@@ -9556,6 +9581,7 @@ export async function markReferralBonusPaidByAdminSupabase(params: {
       const { data: updatedData, error: updErr } = await supabase
         .from('pagamentos')
         .update({
+          valor: params.bonusAmount,
           status: 'pago_sexta',
           comprovante_url: metaPayload,
           data: paidAtIso,

@@ -25,7 +25,18 @@ import { compressImageToMax200KB, validateAndCompressPhotoFile, validatePhotoMax
 import { isValidEmail, isValidPassword, isValidWhatsApp11 } from '../utils/security';
 import { validateCPF, validateCNH, validatePlate } from '../utils/documentValidation';
 import { checkDriverObjectMissingFields } from '../services/conductorRegistrationCheckService';
-import { notifyNewIncomingRide } from '../services/audioNotificationService';
+import {
+  startIncomingCallRingtone,
+  stopIncomingCallRingtone,
+  unlockDriverCallAudio,
+  isAudioEnabled,
+  setAudioEnabled,
+  hasAskedDriverSoundPermission,
+  markDriverSoundPermissionAsked,
+  isAudioBlockedOrLowVolume,
+  subscribeIncomingRingState,
+  isIncomingRingtonePlaying,
+} from '../services/audioNotificationService';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { DriverWorkSelectionView } from './DriverWorkSelectionView';
 import { MyReferralsControlSection } from './MyReferralsControlSection';
@@ -257,7 +268,10 @@ import {
   Users,
   MessageCircle,
   Download,
-  RefreshCw
+  RefreshCw,
+  Volume2,
+  VolumeX,
+  PhoneIncoming
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { DriverGpsNavigationModal } from './DriverGpsNavigationModal';
@@ -330,6 +344,28 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const conductorLabel = isMotoboy ? 'Motoboy' : 'Motorista';
   const [onlineBlockNotice, setOnlineBlockNotice] = useState<string | null>(null);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+  const [isSoundPermissionPromptOpen, setIsSoundPermissionPromptOpen] = useState(false);
+  const [isLowVolumeWarning, setIsLowVolumeWarning] = useState(() => isAudioBlockedOrLowVolume());
+  const [isRingingCall, setIsRingingCall] = useState(() => isIncomingRingtonePlaying());
+
+  useEffect(() => {
+    const syncRing = () => {
+      setIsRingingCall(isIncomingRingtonePlaying());
+      if (isAudioBlockedOrLowVolume()) {
+        setIsLowVolumeWarning(true);
+      }
+    };
+    const unsubRing = subscribeIncomingRingState(syncRing);
+    const onAudioToggle = () => {
+      setIsLowVolumeWarning(isAudioBlockedOrLowVolume());
+    };
+    window.addEventListener('race_audio_toggle', onAudioToggle);
+    return () => {
+      unsubRing();
+      window.removeEventListener('race_audio_toggle', onAudioToggle);
+      stopIncomingCallRingtone();
+    };
+  }, []);
   const [statusRefreshMessage, setStatusRefreshMessage] = useState<string | null>(null);
 
   const isDocumentsAccepted =
@@ -524,7 +560,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
       if (!announcedRideIdsRef.current.has(key)) {
         announcedRideIdsRef.current.add(key);
-        notifyNewIncomingRide();
       }
     };
 
@@ -1343,26 +1378,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const raceFee = isPromoZeroFeeActive ? 0 : Math.round(weeklyEarnings * 0.15);
   const driverSavingsVsUber99 = Math.max(0, uberCut - raceFee);
 
-  const toggleOnline = () => {
-    if (!isCategoryConfigured || !isDocumentsAccepted) {
-      setIsOnline(false);
-      setOnlineBlockNotice('Marque os 4 documentos para trabalhar');
-      setIsEditingCategory(true);
-      return;
-    }
-    if (!isApprovedDriver) {
-      setIsOnline(false);
-      setOnlineBlockNotice(
-        approvalStatus === 'reprovado'
-          ? (currentDriver.rejectionReason ||
-            'Seu documento [CNH Frente] foi reprovado. Envie novamente.')
-          : 'Cadastro enviado! Aguardando aprovação do ADM. Você será avisado quando for aprovado.'
-      );
-      return;
-    }
-    setOnlineBlockNotice(null);
-    const nextStatus = !isOnline;
+  const executeToggleOnline = (nextStatus: boolean) => {
     const nextStatusStr: 'online' | 'offline' = nextStatus ? 'online' : 'offline';
+    if (!nextStatus) {
+      stopIncomingCallRingtone();
+    }
     setIsOnline(nextStatus);
     onUpdateDriver({
       ...currentDriver,
@@ -1399,6 +1419,39 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         { enableHighAccuracy: true, timeout: 8000 }
       );
     }
+  };
+
+  const toggleOnline = () => {
+    if (!isCategoryConfigured || !isDocumentsAccepted) {
+      setIsOnline(false);
+      setOnlineBlockNotice('Marque os 4 documentos para trabalhar');
+      setIsEditingCategory(true);
+      return;
+    }
+    if (!isApprovedDriver) {
+      setIsOnline(false);
+      setOnlineBlockNotice(
+        approvalStatus === 'reprovado'
+          ? (currentDriver.rejectionReason ||
+            'Seu documento [CNH Frente] foi reprovado. Envie novamente.')
+          : 'Cadastro enviado! Aguardando aprovação do ADM. Você será avisado quando for aprovado.'
+      );
+      return;
+    }
+    setOnlineBlockNotice(null);
+    const nextStatus = !isOnline;
+
+    if (nextStatus) {
+      if (!hasAskedDriverSoundPermission()) {
+        setIsSoundPermissionPromptOpen(true);
+        return;
+      }
+      unlockDriverCallAudio(false).then((res) => {
+        setIsLowVolumeWarning(res.lowVolume || res.blocked || !isAudioEnabled());
+      });
+    }
+
+    executeToggleOnline(nextStatus);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -1847,7 +1900,43 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       ? (activePropSearchingRide || cloudSearchingRide)
       : null;
 
+  const openIncomingRideKey = openIncomingRide ? getRideUniqueKey(openIncomingRide) : null;
+
+  useEffect(() => {
+    if (!openIncomingRideKey) {
+      stopIncomingCallRingtone();
+      return;
+    }
+    announcedRideIdsRef.current.add(openIncomingRideKey);
+    startIncomingCallRingtone({
+      rideKey: openIncomingRideKey,
+      maxDurationMs: 30000,
+      onPlaybackBlocked: () => {
+        setIsLowVolumeWarning(true);
+      },
+    });
+    if (isAudioBlockedOrLowVolume()) {
+      setIsLowVolumeWarning(true);
+    }
+  }, [openIncomingRideKey]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    const handleFirstGestureUnlock = () => {
+      unlockDriverCallAudio(false).then((res) => {
+        if (!res.blocked && isAudioEnabled() && !res.lowVolume) {
+          setIsLowVolumeWarning(false);
+        }
+      });
+    };
+    window.addEventListener('pointerdown', handleFirstGestureUnlock, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGestureUnlock);
+    };
+  }, [isOnline]);
+
   const acceptIncomingRideHandler = async (rideToAccept: Ride) => {
+    stopIncomingCallRingtone();
     const price = rideToAccept.price || 0;
     const grossFare = rideToAccept.originalPrice ?? price;
     const split = calculateRideSplitForDriver(grossFare, currentDriver, rideToAccept.createdAt);
@@ -1929,6 +2018,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   };
 
   const rejectIncomingRideHandler = (rideToReject: Ride) => {
+    stopIncomingCallRingtone();
     const key = getRideUniqueKey(rideToReject);
     dismissedRideIdsRef.current.add(key);
     setCloudSearchingRide(null);
@@ -1957,14 +2047,26 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           <div className="bg-zinc-950 text-white border-4 border-emerald-500 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-fade-in">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <span className="w-4 h-4 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                {isRingingCall ? (
+                  <PhoneIncoming className="w-6 h-6 text-emerald-400 animate-bounce shrink-0" />
+                ) : (
+                  <span className="w-4 h-4 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                )}
                 <span className="text-lg sm:text-2xl font-heading font-black text-emerald-400 tracking-wide">
                   Nova corrida! {formatBRL(driverNetAlert)} para você
                 </span>
               </div>
-              <span className="text-xs font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full self-start sm:self-center">
-                Pagamento: {paymentLabel} • Total: {formatBRL(alertPrice)}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {isRingingCall && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/60 px-2.5 py-1 rounded-full">
+                    <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+                    <span>Chamando...</span>
+                  </span>
+                )}
+                <span className="text-xs font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full self-start sm:self-center">
+                  Pagamento: {paymentLabel} • Total: {formatBRL(alertPrice)}
+                </span>
+              </div>
             </div>
 
             {isCashAlert && (
@@ -2059,10 +2161,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <button
                 type="button"
                 onClick={() => acceptIncomingRideHandler(openIncomingRide)}
-                className="sm:col-span-2 min-h-[64px] bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-xl sm:text-2xl rounded-2xl shadow-xl border-2 border-emerald-400 flex items-center justify-center gap-3 cursor-pointer transition-all uppercase tracking-wider"
+                className="sm:col-span-2 min-h-[72px] bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-2xl sm:text-3xl rounded-2xl shadow-xl border-2 border-emerald-400 flex items-center justify-center gap-3 cursor-pointer transition-all uppercase tracking-wider"
               >
-                <CheckCircle2 className="w-7 h-7 shrink-0" />
-                <span>Aceitar</span>
+                <CheckCircle2 className="w-8 h-8 shrink-0" />
+                <span>ACEITAR</span>
               </button>
               <button
                 type="button"
@@ -2070,7 +2172,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 className="min-h-[64px] bg-rose-700 hover:bg-rose-600 active:scale-95 text-white font-heading font-black text-lg rounded-2xl shadow-lg border-2 border-rose-500 flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
               >
                 <XCircle className="w-6 h-6 shrink-0" />
-                <span>Recusar</span>
+                <span>RECUSAR</span>
               </button>
             </div>
           </div>
@@ -2299,6 +2401,27 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <div className="mt-4 bg-rose-50 border border-rose-300 text-rose-900 rounded-2xl p-3 text-xs font-bold flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{onlineBlockNotice}</span>
+              </div>
+            )}
+
+            {isOnline && (isLowVolumeWarning || !isAudioEnabled()) && (
+              <div className="mt-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl p-3.5 text-xs sm:text-sm font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <VolumeX className="w-5 h-5 text-amber-600 shrink-0" />
+                  <span>Aumente o volume para ouvir as chamadas!</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAudioEnabled(true);
+                    const res = await unlockDriverCallAudio(true);
+                    setIsLowVolumeWarning(res.lowVolume || res.blocked);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-black text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>Ativar Som Agora</span>
+                </button>
               </div>
             )}
 
@@ -2957,10 +3080,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <span className="font-bold text-emerald-200">
                                 {meta.indicatedRole === 'passenger'
                                   ? formatPassengerReferralBonusMessage(meta.indicatedName)
-                                  : formatReferralBonusMessage(meta.indicatedName)}
+                                  : formatReferralBonusMessage(meta.indicatedName, Number(bonus.valor || meta.bonusAmount || REFERRAL_BONUS_AMOUNT))}
                               </span>
                               <span className="font-mono font-black text-emerald-400 shrink-0">
-                                +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT)))}
+                                +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : meta.bonusAmount || REFERRAL_BONUS_AMOUNT)))}
                               </span>
                             </div>
                           );
@@ -3098,10 +3221,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         Indicação Premiada RACE
                       </span>
                       <h3 className="text-2xl sm:text-3xl font-heading font-black leading-tight">
-                        Indicar e Ganhar R$ 50,00
+                        Indicar e Ganhar até R$ 250,00
                       </h3>
                       <p className="text-xs sm:text-sm font-semibold text-amber-50">
-                        Indique Motoristas ou Motoboys e ganhe <strong>R$ 50,00</strong> quando efetivarem <strong>10 corridas</strong>, ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
+                        Indique <strong>Motoboy Passageiro</strong> e ganhe <strong>R$ 250,00</strong> (10 corridas), indique Motoristas ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
                       </p>
                     </div>
                     <div className="w-12 h-12 rounded-2xl bg-black/20 border border-white/30 flex items-center justify-center shrink-0">
@@ -3142,10 +3265,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                             <span className="text-xs sm:text-sm font-bold text-emerald-950">
                               {meta.indicatedRole === 'passenger'
                                 ? formatPassengerReferralBonusMessage(meta.indicatedName)
-                                : formatReferralBonusMessage(meta.indicatedName)}
+                                : formatReferralBonusMessage(meta.indicatedName, Number(bonus.valor || meta.bonusAmount || REFERRAL_BONUS_AMOUNT))}
                             </span>
                             <span className="font-mono font-black text-emerald-700 text-sm shrink-0">
-                              +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT)))}
+                              +{formatBRL(Number(bonus.valor || (meta.indicatedRole === 'passenger' ? PASSENGER_REFERRAL_BONUS_AMOUNT : meta.bonusAmount || REFERRAL_BONUS_AMOUNT)))}
                             </span>
                           </div>
                         );
@@ -3189,7 +3312,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       })
                       .finally(() => setIsLoadingReferrals(false));
                   }}
-                  titleSubtitle="Motorista e Motoboy podem indicar Motorista OU Motoboy (R$50 via PIX na sexta) e Passageiro (R$10 crédito imediato)."
+                  titleSubtitle="Motorista e Motoboy podem indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX na sexta) e Passageiro (R$10 crédito imediato)."
                 />
               </div>
             );
@@ -4935,6 +5058,53 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       )}
 
 
+
+      {/* Modal de Permissão de Som na primeira vez que clicar em FICAR ONLINE */}
+      {isSoundPermissionPromptOpen && (
+        <div className="fixed inset-0 z-[1300] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#ff6a00] rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4 text-center animate-fade-in">
+            <div className="w-14 h-14 rounded-2xl bg-[#ff6a00]/15 text-[#ff6a00] border border-[#ff6a00]/30 flex items-center justify-center mx-auto">
+              <Volume2 className="w-8 h-8" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-heading font-black text-slate-950 text-lg sm:text-xl">
+                Permitir som para ouvir as chamadas?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                Quando chegar uma nova corrida, o aplicativo vai tocar um som alto de chamada e vibrar o celular até você aceitar ou recusar.
+              </p>
+            </div>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  markDriverSoundPermissionAsked();
+                  setAudioEnabled(true);
+                  const res = await unlockDriverCallAudio(true);
+                  setIsLowVolumeWarning(res.lowVolume || res.blocked);
+                  setIsSoundPermissionPromptOpen(false);
+                  executeToggleOnline(true);
+                }}
+                className="w-full py-3.5 px-4 rounded-2xl bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-sm uppercase tracking-wider shadow-lg cursor-pointer"
+              >
+                Permitir Som e Ficar Online
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  markDriverSoundPermissionAsked();
+                  setIsSoundPermissionPromptOpen(false);
+                  setIsLowVolumeWarning(true);
+                  executeToggleOnline(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-heading font-bold text-xs cursor-pointer"
+              >
+                Agora não
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Navegação GPS com Card Fixo da Corrida embaixo para o Condutor */}
       {isDriverGpsOpen && (

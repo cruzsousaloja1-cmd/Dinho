@@ -13,11 +13,13 @@ import {
 import { ReferralCandidateItem, SupabasePagamentoRow, withPhotoCacheBuster } from '../supabase';
 import { formatBRL } from '../services/pricingService';
 import {
+  getReferralBonusAmountForTarget,
+  getReferralRoleDisplayLabel,
   isPassengerReferralRole,
+  MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT,
   parseReferralBonusMeta,
   PASSENGER_REFERRAL_BONUS_AMOUNT,
   PASSENGER_REFERRAL_REQUIRED_RIDES,
-  REFERRAL_BONUS_AMOUNT,
   REFERRAL_REQUIRED_RIDES,
 } from '../services/promoService';
 
@@ -29,13 +31,6 @@ interface MyReferralsControlSectionProps {
   onRefresh?: () => void;
   titleSubtitle?: string;
 }
-
-const formatRoleLabel = (tipo?: string | null): 'Motoboy' | 'Motorista' | 'Passageiro' => {
-  const norm = String(tipo || '').trim().toLowerCase();
-  if (norm === 'motoboy' || norm === 'moto_entrega' || norm === 'moto_passageiro') return 'Motoboy';
-  if (isPassengerReferralRole(norm)) return 'Passageiro';
-  return 'Motorista';
-};
 
 const formatDateBR = (iso?: string | null): string => {
   if (!iso) return '';
@@ -66,12 +61,20 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
   const driverReferralsRaw = referrals.filter((r) => !isPassengerReferralRole(r.tipo));
   const passengerReferralsRaw = referrals.filter((r) => isPassengerReferralRole(r.tipo));
 
-  // Processa R$50 (Motorista OU Motoboy)
+  // Processa R$250 (Motoboy Passageiro) e R$50 (Motorista OU Motoboy Entregas)
   const driverEntries = driverReferralsRaw.map((item) => {
     const matchedPayment = findMatchedPayment(item);
     const meta = matchedPayment
       ? parseReferralBonusMeta(matchedPayment.comprovante_url, matchedPayment.chave_pix, matchedPayment.valor)
       : null;
+    const bonusAmount =
+      Number(matchedPayment?.valor) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
+        ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
+        : getReferralBonusAmountForTarget(item.tipo, item.categoria || meta?.indicatedCategory);
+    const roleLabel = getReferralRoleDisplayLabel(
+      item.tipo,
+      item.categoria || meta?.indicatedCategory
+    );
     const ridesCount = Math.max(
       Number(item.ridesCount || 0),
       item.bonusPaid || matchedPayment ? REFERRAL_REQUIRED_RIDES : 0
@@ -95,7 +98,8 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
       : '';
     return {
       item,
-      roleLabel: formatRoleLabel(item.tipo),
+      roleLabel,
+      bonusAmount,
       completed,
       remainingRides,
       isUnlocked,
@@ -157,18 +161,21 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
 
   // Totais gerais do usuário
   const totalIndicated = driverEntries.length + passengerEntries.length;
-  const driverEarnedCount = driverEntries.filter((e) => e.isUnlocked).length;
+  const driverEarnedBRL = driverEntries
+    .filter((e) => e.isUnlocked)
+    .reduce((acc, e) => acc + e.bonusAmount, 0);
   const passengerEarnedCount = passengerEntries.filter((e) => e.isReleased).length;
   const alreadyEarnedBRL = Number(
     (
-      driverEarnedCount * REFERRAL_BONUS_AMOUNT +
+      driverEarnedBRL +
       passengerEarnedCount * PASSENGER_REFERRAL_BONUS_AMOUNT
     ).toFixed(2)
   );
 
-  // Quanto falta receber: pendentes R$50 (aguardando ou liberados aguardando sexta) + pendentes R$10 (aguardando 1ª corrida)
-  const driverPendingToReceiveBRL =
-    driverEntries.filter((e) => !e.isPaidFriday).length * REFERRAL_BONUS_AMOUNT;
+  // Quanto falta receber: pendentes R$250 (Motoboy Passageiro) / R$50 (Motorista ou Motoboy Entregas) + pendentes R$10 (aguardando 1ª corrida)
+  const driverPendingToReceiveBRL = driverEntries
+    .filter((e) => !e.isPaidFriday)
+    .reduce((acc, e) => acc + e.bonusAmount, 0);
   const passengerPendingToReceiveBRL =
     passengerEntries.filter((e) => !e.isReleased).length * PASSENGER_REFERRAL_BONUS_AMOUNT;
   const remainingToReceiveBRL = Number(
@@ -229,7 +236,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
             {formatBRL(alreadyEarnedBRL)}
           </p>
           <span className="text-[11px] text-emerald-700 font-medium block">
-            R$50 (10 corridas) + R$10 (1ª corrida)
+            R$250 Motoboy Pass. / R$50 Condutor + R$10 Passag.
           </span>
         </div>
 
@@ -258,7 +265,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
         </div>
       </div>
 
-      {/* CAIXA 1 (LARANJA EM CIMA): R$50 MOTORISTA OU MOTOBOY */}
+      {/* CAIXA 1 (LARANJA EM CIMA): R$250 MOTOBOY PASSAGEIRO & R$50 MOTORISTA / MOTOBOY ENTREGAS */}
       <div className="rounded-3xl border-2 border-orange-400 bg-gradient-to-b from-orange-50 to-white overflow-hidden shadow-sm">
         <div className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="space-y-0.5">
@@ -269,11 +276,11 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
               </h4>
             </div>
             <p className="text-xs text-amber-50 font-medium">
-              Ganhe R$50 via PIX toda sexta-feira por cada Motorista OU Motoboy que completar 10 corridas!
+              Ganhe R$250 por Motoboy Passageiro e R$50 por Motorista ou Motoboy Entregas via PIX toda sexta-feira ao completar 10 corridas!
             </p>
           </div>
           <span className="px-3 py-1 rounded-full bg-black/25 border border-white/30 text-xs font-black self-start sm:self-auto shrink-0">
-            Bônus R$50 &bull; 10 corridas
+            Bônus R$250 / R$50 &bull; 10 corridas
           </span>
         </div>
 
@@ -289,7 +296,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
                 Nenhum Motorista OU Motoboy indicado ainda
               </p>
               <p className="text-xs text-slate-500">
-                Passageiro, Motorista, Motoboy e ADM podem indicar amigos com o código acima e ganhar R$50 quando completarem 10 corridas!
+                Passageiro, Motorista, Motoboy e ADM podem indicar amigos com o código acima e ganhar R$250 (Motoboy Passageiro) ou R$50 (Motorista / Motoboy Entregas) quando completarem 10 corridas!
               </p>
             </div>
           ) : (
@@ -298,6 +305,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
                 ({
                   item,
                   roleLabel,
+                  bonusAmount,
                   completed,
                   remainingRides,
                   status,
@@ -339,7 +347,7 @@ export const MyReferralsControlSection: React.FC<MyReferralsControlSectionProps>
                                 </span>
                               )}
                               <span className="text-[11px] font-mono font-black px-2 py-0.5 rounded-full bg-slate-900 text-white">
-                                Valor R$50
+                                Valor R${bonusAmount}
                               </span>
                             </div>
                             <p className="text-xs font-mono text-slate-600 mt-0.5">

@@ -114,12 +114,15 @@ import {
   parseReferralBonusMeta,
   formatReferralBonusMessage,
   formatPassengerReferralBonusMessage,
+  getReferralBonusAmountForTarget,
+  getReferralRoleDisplayLabel,
   isPassengerReferralRole,
   normalizeReferralDigits,
   buildReferralWhatsappShareText,
   getRaceLogoPublicUrl,
   shareReferralWithLogo,
   downloadRaceLogoPng,
+  MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT,
   REFERRAL_BONUS_AMOUNT,
   REFERRAL_REQUIRED_RIDES,
   PASSENGER_REFERRAL_BONUS_AMOUNT,
@@ -1958,6 +1961,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return String(row?.codigo_indicacao || '').trim().toUpperCase();
     };
 
+    const findUserCategoria = (uid?: string, uEmail?: string): string => {
+      const cleanId = String(uid || '').trim();
+      const cleanEm = String(uEmail || '').trim().toLowerCase();
+      const row = supabaseUsers.find(
+        (u) =>
+          (cleanId && String(u.id || '').trim() === cleanId) ||
+          (cleanEm && String(u.email || '').trim().toLowerCase() === cleanEm)
+      );
+      return String(row?.categoria || '').trim();
+    };
+
     for (const r of adminReferrals) {
       const isPass = isPassengerReferralRole(r.tipo);
       if (!isPass && isPendingOrRejectedDriver(r.id, r.email, false)) continue;
@@ -1965,6 +1979,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (key) {
         byKey.set(key, {
           ...r,
+          categoria: r.categoria || findUserCategoria(r.id, r.email) || undefined,
           foto: r.foto || findUserPhoto(r.id, r.email),
           codigoIndicacao: r.codigoIndicacao || findUserCode(r.id, r.email) || undefined,
         });
@@ -2001,6 +2016,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         nome: String(u.nome || u.login || 'Indicado'),
         email: uEmail,
         tipo: String(u.tipo || 'driver'),
+        categoria: String(u.categoria || '').trim() || undefined,
         foto: extractPhotoFromRow(u),
         codigoIndicacao: String(u.codigo_indicacao || '').trim().toUpperCase() || undefined,
         indicadoPor: rawCod || rawPor,
@@ -2091,11 +2107,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return null;
   };
 
-  // Controle Geral dos Beneficiados (TODOS os usuários: R$50 + R$10 com trava 1 indicado = 1 bônus só)
+  // Controle Geral dos Beneficiados (TODOS os usuários: R$250 Motoboy Passageiro, R$50 Motorista/Motoboy Entregas e R$10 Passageiro com trava 1 indicado = 1 bônus só)
   const allBeneficiaryRows = mergedReferralsAdmin.map((item) => {
     const isPass = isPassengerReferralRole(item.tipo);
     const requiredRides = isPass ? PASSENGER_REFERRAL_REQUIRED_RIDES : REFERRAL_REQUIRED_RIDES;
-    const bonusAmount = isPass ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT;
     const matchedPayment = referralBonusesAdmin.find((p) => {
       const meta = parseReferralBonusMeta(p.comprovante_url, p.chave_pix, p.valor);
       return (
@@ -2106,6 +2121,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const meta = matchedPayment
       ? parseReferralBonusMeta(matchedPayment.comprovante_url, matchedPayment.chave_pix, matchedPayment.valor)
       : null;
+    const resolvedCategoria = item.categoria || meta?.indicatedCategory;
+    const computedBonus = getReferralBonusAmountForTarget(item.tipo, resolvedCategoria);
+    const bonusAmount =
+      Number(matchedPayment?.valor) === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
+        ? MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT
+        : computedBonus;
 
     const referrerUser = resolveReferrerForCode(item.indicadoPor);
     const referrerName = String(
@@ -2141,11 +2162,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       rowStatus = 'liberado';
     }
 
-    const roleLabel = isPass
-      ? 'Passageiro'
-      : String(item.tipo || '').toLowerCase() === 'motoboy'
-      ? 'Motoboy'
-      : 'Motorista';
+    const roleLabel = getReferralRoleDisplayLabel(item.tipo, resolvedCategoria);
 
     return {
       item,
@@ -2317,6 +2334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         indicatedName: row.item.nome,
         indicatedEmail: row.item.email,
         indicatedRole: row.isPass ? 'passenger' : 'driver',
+        indicatedCategory: row.item.categoria,
         ridesCount: row.ridesCount,
         requiredRides: row.requiredRides,
         bonusAmount: row.bonusAmount,
@@ -4947,15 +4965,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             titleSubtitle={`Somente indicações confirmadas vinculadas ao código ${admReferralCode} (motoristas pendentes só aparecem aqui após aprovação).`}
           />
 
-          {/* SEÇÃO 1 (LARANJA): R$50 MOTORISTA / MOTOBOY — MANTIDA INTACTA */}
+          {/* SEÇÃO 1 (LARANJA): R$250 MOTOBOY PASSAGEIRO & R$50 MOTORISTA / MOTOBOY ENTREGAS */}
           <div className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
                 <Gift className="w-6 h-6" />
-                <span>Indicação R$50 &bull; Motorista OU Motoboy</span>
+                <span>Indicação R$250 / R$50 &bull; Motoboy Passageiro, Motorista &amp; Entregas</span>
               </h3>
               <p className="text-xs sm:text-sm text-amber-50 font-medium">
-                Acompanhe todas as indicações de Motorista OU Motoboy e os bônus de R$ 50,00 gerados automaticamente ao completar 10 corridas finalizadas.
+                Acompanhe as indicações e os bônus de R$ 250,00 (Motoboy Passageiro) e R$ 50,00 (Motorista ou Motoboy Entregas) gerados automaticamente ao completar 10 corridas finalizadas.
               </p>
             </div>
             <button
@@ -4974,7 +4992,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-3xl font-heading font-black text-slate-950">{driverReferralsAdmin.length}</span>
             </div>
             <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase text-emerald-700 block">Bônus Pagos (R$50)</span>
+              <span className="text-xs font-bold uppercase text-emerald-700 block">Bônus Pagos (R$250 / R$50)</span>
               <span className="text-3xl font-heading font-black text-emerald-700">{driverBonusesAdmin.length}</span>
             </div>
             <div className="bg-white border border-orange-200 rounded-2xl p-5 shadow-xs">
@@ -4995,33 +5013,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             ) : (
               <div className="space-y-3">
-                {driverReferralsAdmin.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-heading font-black text-slate-950 text-sm">{item.nome}</span>
-                        <span className="text-[11px] font-mono bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-700">
-                          {item.tipo}
-                        </span>
-                        {item.bonusPaid ? (
-                          <span className="text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
-                            ✓ Bônus R$50 Creditado
+                {driverReferralsAdmin.map((item) => {
+                  const itemBonus = getReferralBonusAmountForTarget(item.tipo, item.categoria);
+                  const itemRoleLabel = getReferralRoleDisplayLabel(item.tipo, item.categoria);
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-heading font-black text-slate-950 text-sm">{item.nome}</span>
+                          <span className="text-[11px] font-mono bg-white border border-slate-300 px-2 py-0.5 rounded text-slate-700 font-bold">
+                            {itemRoleLabel}
                           </span>
-                        ) : (
-                          <span className="text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
-                            Progresso: {item.ridesCount}/{REFERRAL_REQUIRED_RIDES} corridas
+                          <span className="text-[11px] font-mono bg-slate-900 text-white px-2 py-0.5 rounded font-black">
+                            R${itemBonus}
                           </span>
-                        )}
+                          {item.bonusPaid ? (
+                            <span className="text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full">
+                              ✓ Bônus R${itemBonus} Creditado
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
+                              Progresso: {item.ridesCount}/{REFERRAL_REQUIRED_RIDES} corridas
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          E-mail: <strong>{item.email}</strong> &bull; Indicado por WhatsApp/Código: <strong className="font-mono text-[#ff6a00]">{item.indicadoPor}</strong>
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-600">
-                        E-mail: <strong>{item.email}</strong> &bull; Indicado por WhatsApp/Código: <strong className="font-mono text-[#ff6a00]">{item.indicadoPor}</strong>
-                      </p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -5032,12 +5057,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </h4>
             {driverBonusesAdmin.length === 0 ? (
               <p className="text-xs text-slate-500 py-6 text-center">
-                Nenhum bônus de indicação R$50 criado em public.pagamentos ainda.
+                Nenhum bônus de indicação (R$250 / R$50) criado em public.pagamentos ainda.
               </p>
             ) : (
               <div className="space-y-2.5">
                 {driverBonusesAdmin.map((bonus, idx) => {
                   const meta = parseReferralBonusMeta(bonus.comprovante_url, bonus.chave_pix, bonus.valor);
+                  const resolvedBonusVal = Number(bonus.valor || meta.bonusAmount || REFERRAL_BONUS_AMOUNT);
                   return (
                     <div
                       key={bonus.id || `adm-bonus-${idx}`}
@@ -5048,11 +5074,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           Indicador: {bonus.nome_motorista || bonus.email_motorista}
                         </p>
                         <p className="text-xs text-emerald-800 font-medium">
-                          {formatReferralBonusMessage(meta.indicatedName)}
+                          {formatReferralBonusMessage(meta.indicatedName, resolvedBonusVal)}
                         </p>
                       </div>
                       <span className="font-mono font-black text-emerald-700 text-base shrink-0">
-                        +{formatBRL(Number(bonus.valor || REFERRAL_BONUS_AMOUNT))}
+                        +{formatBRL(resolvedBonusVal)}
                       </span>
                     </div>
                   );
@@ -5246,7 +5272,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span>Controle Geral dos Beneficiados (Todos os Usuários)</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                  Audite todas as indicações R$50 (Motorista/Motoboy) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
+                  Audite todas as indicações: R$250 (Motoboy Passageiro), R$50 (Motorista/Motoboy Entregas) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
                 </p>
               </div>
               <button
@@ -5269,7 +5295,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {totalBeneficiariesCount}
                 </span>
                 <span className="text-xs text-slate-500 block mt-0.5">
-                  R$50: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass).length} &bull; R$10: {allBeneficiaryRowsWithUsage.filter((r) => r.isPass).length}
+                  R$250: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass && r.bonusAmount === MOTO_PASSENGER_REFERRAL_BONUS_AMOUNT).length} &bull; R$50: {allBeneficiaryRowsWithUsage.filter((r) => !r.isPass && r.bonusAmount === REFERRAL_BONUS_AMOUNT).length} &bull; R$10: {allBeneficiaryRowsWithUsage.filter((r) => r.isPass).length}
                 </span>
               </div>
               <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-xs">
@@ -5396,7 +5422,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-heading font-black uppercase text-slate-700">
                         <th className="py-3 px-4">Quem indicou (nome + código)</th>
                         <th className="py-3 px-4">Quem foi indicado (nome + tipo)</th>
-                        <th className="py-3 px-4">Bônus R$10 ou R$50</th>
+                        <th className="py-3 px-4">Bônus (R$10 / R$50 / R$250)</th>
                         <th className="py-3 px-4">Data</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4 text-right">Marcar como Pago</th>
@@ -5470,7 +5496,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     : 'bg-orange-50 text-orange-800 border-orange-300'
                                 }`}
                               >
-                                {row.isPass ? 'R$10 crédito' : 'R$50 PIX'}
+                                {row.isPass ? 'R$10 crédito' : `R$${row.bonusAmount} PIX`}
                               </span>
                             </td>
 

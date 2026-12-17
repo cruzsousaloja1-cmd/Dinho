@@ -26,7 +26,9 @@ import {
   Gift,
   Wallet,
   Download,
-  FileText
+  FileText,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import {
   requestCurrentLocationFast,
@@ -37,6 +39,15 @@ import {
   GPS_PERMISSION_DENIED_MESSAGE,
 } from '../services/addressSearchService';
 import { saveSessionUser, isAppUserAdmin, isAppUserDriver, isAppUserMotoboy } from '../services/userService';
+import {
+  isAudioEnabled,
+  setAudioEnabled,
+  testIncomingCallRingtone,
+  stopIncomingCallRingtone,
+  isIncomingRingtonePlaying,
+  subscribeIncomingRingState,
+  isAudioBlockedOrLowVolume,
+} from '../services/audioNotificationService';
 import { formatBRL } from '../services/pricingService';
 import {
   extractPhotoFromRow,
@@ -127,6 +138,26 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   const [myReferrals, setMyReferrals] = useState<ReferralCandidateItem[]>([]);
   const [myBonusPayments, setMyBonusPayments] = useState<SupabasePagamentoRow[]>([]);
   const [isLoadingMyReferrals, setIsLoadingMyReferrals] = useState(false);
+  const [isCallAudioOn, setIsCallAudioOn] = useState<boolean>(() => isAudioEnabled());
+  const [isTestingCallSound, setIsTestingCallSound] = useState<boolean>(() => isIncomingRingtonePlaying());
+  const [callSoundTestNotice, setCallSoundTestNotice] = useState<string | null>(null);
+  const [isTestLowVolume, setIsTestLowVolume] = useState<boolean>(() => isAudioBlockedOrLowVolume());
+
+  useEffect(() => {
+    const syncRing = () => {
+      setIsTestingCallSound(isIncomingRingtonePlaying());
+    };
+    const onAudioToggle = () => {
+      setIsCallAudioOn(isAudioEnabled());
+      setIsTestLowVolume(isAudioBlockedOrLowVolume());
+    };
+    const unsub = subscribeIncomingRingState(syncRing);
+    window.addEventListener('race_audio_toggle', onAudioToggle);
+    return () => {
+      unsub();
+      window.removeEventListener('race_audio_toggle', onAudioToggle);
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1040,15 +1071,15 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                 Indicação Premiada RACE
               </span>
               <h3 className="text-xl sm:text-2xl font-heading font-black leading-tight">
-                {isDriverOrMoto ? 'Indicar e Ganhar R$ 50,00' : 'Indicar e Ganhar Crédito!'}
+                {isDriverOrMoto ? 'Indicar e Ganhar até R$ 250,00' : 'Indicar e Ganhar Crédito!'}
               </h3>
               {isDriverOrMoto ? (
                 <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
-                  Indique Motoristas ou Motoboys com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 50,00</strong> quando efetivarem <strong>10 corridas</strong>, ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
+                  Indique <strong>Motoboy Passageiro</strong> com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 250,00</strong> ao efetivar <strong>10 corridas</strong>, indique Motoristas ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou indique Passageiros e ganhe <strong>R$ 10,00</strong> na 1ª viagem.
                 </p>
               ) : (
                 <p className="text-xs sm:text-sm font-semibold text-amber-50 leading-relaxed">
-                  Indique 1 Motorista OU Motoboy com seu código <strong>{referralCode}</strong>. Quando ele finalizar 10 corridas, você ganha <strong>R$ 50,00 de crédito</strong> para suas corridas! Indique 1 Passageiro e ganhe <strong>R$ 10,00 de crédito</strong> quando ele fizer a 1ª corrida!
+                  Indique 1 <strong>Motoboy Passageiro</strong> com seu código <strong>{referralCode}</strong> e ganhe <strong>R$ 250,00</strong> de crédito/bônus ao finalizar 10 corridas! Indique 1 Motorista ou Motoboy Entregas e ganhe <strong>R$ 50,00</strong> (10 corridas), ou 1 Passageiro e ganhe <strong>R$ 10,00</strong> de crédito na 1ª corrida!
                 </p>
               )}
               {!isDriverOrMoto && (
@@ -1084,10 +1115,10 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
             onRefresh={loadMyPassengerReferrals}
             titleSubtitle={
               isUserMotoboy
-                ? 'Motoboy pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+                ? 'Motoboy pode indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
                 : isDriverOrMoto
-                ? 'Motorista pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
-                : 'Passageiro pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+                ? 'Motorista pode indicar Motoboy Passageiro (R$250 via PIX), Motorista ou Motoboy Entregas (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+                : 'Passageiro pode indicar Motoboy Passageiro (R$250), Motorista ou Motoboy Entregas (R$50) e Passageiro (R$10 crédito imediato).'
             }
           />
         </div>
@@ -1154,6 +1185,86 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* 4B. SOM DA CHAMADA (Para Motorista e Motoboy) */}
+      {(isUserDriver || isUserMotoboy) && !isAppUserAdmin(currentUser) && (
+        <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-md space-y-3.5">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#ff6a00] border border-orange-200 flex items-center justify-center shrink-0">
+                {isCallAudioOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-rose-600" />}
+              </div>
+              <div>
+                <h3 className="font-heading font-black text-slate-950 text-base">
+                  Som da Chamada
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">
+                  Toque alto e vibração forte quando chegar nova corrida (até 30s)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isCallAudioOn;
+                setAudioEnabled(next);
+                setIsCallAudioOn(next);
+                setIsTestLowVolume(!next || isAudioBlockedOrLowVolume());
+                if (!next) {
+                  stopIncomingCallRingtone();
+                }
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-heading font-black border cursor-pointer shrink-0 ${
+                isCallAudioOn
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-rose-50 text-rose-700 border-rose-300'
+              }`}
+            >
+              {isCallAudioOn ? 'Som Ativado' : 'Som Desligado'}
+            </button>
+          </div>
+
+          {(!isCallAudioOn || isTestLowVolume) && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl px-3.5 py-2.5 text-xs font-bold flex items-center gap-2">
+              <VolumeX className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Aumente o volume para ouvir as chamadas!</span>
+            </div>
+          )}
+
+          {callSoundTestNotice && (
+            <div className="bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-2xl px-3.5 py-2.5 text-xs font-bold">
+              {callSoundTestNotice}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={async () => {
+              if (isTestingCallSound) {
+                stopIncomingCallRingtone();
+                setCallSoundTestNotice(null);
+                return;
+              }
+              const res = await testIncomingCallRingtone();
+              setIsCallAudioOn(true);
+              setIsTestLowVolume(res.lowVolume);
+              setCallSoundTestNotice(
+                res.lowVolume
+                  ? 'Aumente o volume para ouvir as chamadas!'
+                  : 'Tocando som da chamada e vibrando o celular! Se estiver baixo, aumente o volume para ouvir as chamadas!'
+              );
+            }}
+            className={`w-full py-3.5 px-5 rounded-2xl font-heading font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2.5 shadow-md transition-all cursor-pointer active:scale-[0.99] ${
+              isTestingCallSound
+                ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                : 'bg-slate-950 hover:bg-slate-800 text-white'
+            }`}
+          >
+            <Volume2 className={`w-5 h-5 ${isTestingCallSound ? 'animate-bounce' : 'text-[#ff6a00]'}`} />
+            <span>{isTestingCallSound ? 'PARAR SOM' : 'TESTAR SOM'}</span>
+          </button>
+        </div>
+      )}
 
       {/* 5. QUERO SER MOTORISTA, SUPORTE NO WHATSAPP & PRIVACIDADE LGPD */}
       <div className="space-y-3 pt-1">
