@@ -24,6 +24,7 @@ export interface AppUser {
   login?: string;
   role: UserRole;
   tipo?: UserTipo;
+  categoria?: string;
   placa?: string;
   avatar?: string;
   rating?: number;

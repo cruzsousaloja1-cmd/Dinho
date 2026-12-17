@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Driver, Ride, VehicleCategory, PendingPayment, AppUser, UserRole, UserTipo } from '../types';
 import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCode } from '../services/pricingService';
-import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin } from '../services/userService';
+import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin, isAppUserMotoboy } from '../services/userService';
 import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
 import {
   isDriverInLaunchZeroFeePromo,
@@ -326,6 +326,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
   const approvalStatus = currentDriver.approvalStatus || 'pendente';
   const isApprovedDriver = approvalStatus === 'aprovado';
+  const isMotoboy = isAppUserMotoboy(currentUser, currentDriver);
+  const conductorLabel = isMotoboy ? 'Motoboy' : 'Motorista';
   const [onlineBlockNotice, setOnlineBlockNotice] = useState<string | null>(null);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [statusRefreshMessage, setStatusRefreshMessage] = useState<string | null>(null);
@@ -2085,7 +2087,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          Meu Painel Condutor
+          {isMotoboy ? 'Meu Painel Motoboy' : 'Meu Painel Motorista'}
         </button>
         <button
           onClick={() => setActiveSubTab('login')}
@@ -2152,6 +2154,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   />
                 </div>
                 <div>
+                  <span className="text-[11px] font-mono font-black uppercase tracking-wider text-[#ff6a00] block mb-0.5">
+                    {isMotoboy ? 'Painel do Motoboy' : 'Painel do Motorista'}
+                  </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg">
                       {currentDriver.name}
@@ -2606,7 +2611,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                                     {currentDriver.name}
                                   </span>
                                   <span className="text-[11px] font-mono font-bold text-[#ff6a00] block">
-                                    {currentDriver.vehiclePlate || 'Condutor'}
+                                    {currentDriver.vehiclePlate || conductorLabel}
                                   </span>
                                 </div>
                               </div>
@@ -2614,7 +2619,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               {isAcceptedCall && incomingPassengerPhone && (
                                 <a
                                   href={`https://wa.me/55${incomingPassengerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                    `Olá ${incomingPassengerName}! Sou seu condutor da RACE. Recebi sua chamada de corrida e estou a caminho!`
+                                    `Olá ${incomingPassengerName}! Sou seu ${conductorLabel.toLowerCase()} da RACE. Recebi sua chamada de corrida e estou a caminho!`
                                   )}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
@@ -2897,7 +2902,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       </div>
                       <div>
                         <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                          Carteira do Motorista
+                          Carteira do {conductorLabel}
                         </span>
                         <h3 className="font-heading font-black text-white text-lg">Meu Saldo</h3>
                       </div>
@@ -3410,7 +3415,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
                       <h4 className="font-heading font-black text-slate-950 text-base flex items-center gap-2">
                         <Pencil className="w-4 h-4 text-[#ff6a00]" />
-                        <span>Editar Perfil do Condutor</span>
+                        <span>Editar Perfil do {conductorLabel}</span>
                       </h4>
                       <button
                         type="button"
@@ -3605,7 +3610,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       <Wallet className="w-5 h-5" />
                     </div>
                     <div>
-                      <span className="text-xs text-slate-500 font-bold uppercase block">Carteira do Condutor</span>
+                      <span className="text-xs text-slate-500 font-bold uppercase block">Carteira do {conductorLabel}</span>
                       <span className="text-xl font-heading font-black text-slate-900 block">
                         Seu saldo: R$ {walletSummary.gross.toFixed(2)}
                       </span>
@@ -3760,7 +3765,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       Privacidade e Isolamento de Dados Garantidos
                     </h5>
                     <p className="text-xs text-emerald-800">
-                      Sua conta é 100% individual. Nenhum outro motorista tem acesso aos seus dados, corridas, ganhos ou chave PIX.
+                      Sua conta é 100% individual. Nenhum outro {conductorLabel.toLowerCase()} tem acesso aos seus dados, corridas, ganhos ou chave PIX.
                     </p>
                   </div>
                 </div>
@@ -3804,7 +3809,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               RACE
             </h1>
             <p className="text-zinc-300 font-medium text-sm tracking-wide">
-              App do Motorista
+              App do {conductorLabel}
             </p>
           </div>
 
@@ -4205,7 +4210,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     }}
                     className="bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl transition-all cursor-pointer border border-slate-300"
                   >
-                    Ir para Meu Painel Condutor
+                    Ir para Meu Painel{' '}
+                    {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' || isMotoboy
+                      ? 'Motoboy'
+                      : 'Motorista'}
                   </button>
                 </div>
               </div>
@@ -4903,7 +4911,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               {savedDriverPixNotice && (
                 <p className="text-xs text-emerald-700 font-bold flex items-center gap-1 animate-fade-in">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Chave PIX salva e vinculada ao seu perfil de condutor com sucesso!</span>
+                  <span>Chave PIX salva e vinculada ao seu perfil de {conductorLabel.toLowerCase()} com sucesso!</span>
                 </p>
               )}
             </div>

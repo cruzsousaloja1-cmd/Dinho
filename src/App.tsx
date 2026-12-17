@@ -52,6 +52,7 @@ import {
   ADMIN_EMAIL,
   isAppUserAdmin,
   isAppUserDriver,
+  isAppUserMotoboy,
   deleteUserAccount,
   deleteAllUserAccounts,
   activateAllDriverAccounts
@@ -2063,10 +2064,13 @@ export default function App() {
       (isAppUserDriver(sanitizedUser) || Boolean(driver) || Boolean(sanitizedUser.driverData));
     setActiveTab(isAdminUser ? 'admin' : isDriverUser ? 'driver_portal' : 'rides');
     loadRoleScopedDataAfterLogin(sanitizedUser);
+    const isMotoboyUser = isAppUserMotoboy(sanitizedUser, driver);
     const roleName = isAdminUser
       ? 'Administrador ADM'
-      : user.role === 'driver' || user.role === 'motoboy'
-      ? 'Motorista/Motoboy Parceiro'
+      : isMotoboyUser
+      ? 'Motoboy Parceiro'
+      : isDriverUser
+      ? 'Motorista Parceiro'
       : 'Passageiro';
     setLoginSuccessBanner(
       `Bem-vindo(a), ${user.name}! Acesso validado com login e senha (${roleName}). Você entrou direto na página de atendimento de corridas RACE!`
@@ -2424,6 +2428,7 @@ export default function App() {
           }
         }}
         currentUser={currentUser}
+        currentDriver={currentDriver}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
       />
@@ -2725,6 +2730,8 @@ export default function App() {
           <RideHistoryView
             rides={ridesHistory}
             activeRide={activeRide}
+            currentUser={currentUser}
+            currentDriver={currentDriver}
             isLoading={isLoadingHistory}
             onRefresh={() => refreshRidesHistory(currentUser)}
           />
@@ -2763,6 +2770,7 @@ export default function App() {
         <div {...getTabPanelProps('passenger_account')}>
           <PassengerAccountView
             currentUser={currentUser}
+            currentDriver={currentDriver}
             currentAddress={pickup?.address}
             pickup={pickup}
             onUpdateAddress={(addr, lat, lng) => setPickup({ address: addr, lat, lng })}
@@ -2986,6 +2994,7 @@ export default function App() {
         }}
         isDriverOnline={currentDriver.status === 'online'}
         currentUser={currentUser}
+        currentDriver={currentDriver}
       />
 
       {/* 1. Página de Mapa Fullscreen Toda Tela Sem Nenhuma Informação por Cima (Somente com corrida paga ou em dinheiro) */}

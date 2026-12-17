@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { AppUser, LocationPoint } from '../types';
+import { AppUser, Driver, LocationPoint } from '../types';
 import { 
   User, 
   Mail, 
@@ -36,7 +36,7 @@ import {
   GPS_MANUAL_FALLBACK_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
 } from '../services/addressSearchService';
-import { saveSessionUser, isAppUserAdmin, isAppUserDriver } from '../services/userService';
+import { saveSessionUser, isAppUserAdmin, isAppUserDriver, isAppUserMotoboy } from '../services/userService';
 import { formatBRL } from '../services/pricingService';
 import {
   extractPhotoFromRow,
@@ -66,6 +66,7 @@ import {
 
 interface PassengerAccountViewProps {
   currentUser: AppUser | null;
+  currentDriver?: Driver | null;
   currentAddress?: string;
   pickup?: LocationPoint | null;
   onUpdateAddress?: (address: string, lat: number, lng: number) => void;
@@ -81,6 +82,7 @@ interface PassengerAccountViewProps {
 
 export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   currentUser,
+  currentDriver,
   currentAddress,
   pickup,
   onUpdateAddress,
@@ -474,7 +476,11 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
     pickup?.address || currentAddress || 'Clique em Atualizar com Meu GPS para detectar sua localização'
   );
 
-  const displayName = currentUser?.name || 'Passageiro RACE';
+  const isUserMotoboy = isAppUserMotoboy(currentUser, currentDriver);
+  const isUserDriver = isAppUserDriver(currentUser);
+  const displayName =
+    currentUser?.name ||
+    (isUserMotoboy ? 'Motoboy RACE' : isUserDriver ? 'Motorista RACE' : 'Passageiro RACE');
   const displayEmail = currentUser?.email || '';
   const displayPhone = currentUser?.whatsapp || currentUser?.phone || 'Não informado';
   const displayLogin = currentUser?.login || currentUser?.email || '';
@@ -614,6 +620,16 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                 <span className="bg-amber-100 text-amber-900 border border-amber-400 text-xs px-2.5 py-0.5 rounded-full font-black flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
                   ADM • Administrador
+                </span>
+              ) : isUserMotoboy ? (
+                <span className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Motoboy Ativo
+                </span>
+              ) : isUserDriver ? (
+                <span className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Motorista Ativo
                 </span>
               ) : (
                 <span className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
@@ -1066,7 +1082,13 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
             creditBalance={creditBalance}
             isLoading={isLoadingMyReferrals}
             onRefresh={loadMyPassengerReferrals}
-            titleSubtitle="Passageiro pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato)."
+            titleSubtitle={
+              isUserMotoboy
+                ? 'Motoboy pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+                : isDriverOrMoto
+                ? 'Motorista pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+                : 'Passageiro pode indicar Motorista OU Motoboy (R$50 via PIX) e Passageiro (R$10 crédito imediato).'
+            }
           />
         </div>
         );

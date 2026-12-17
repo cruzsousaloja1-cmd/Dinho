@@ -1327,13 +1327,14 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
       {/* 2. Mini Card de Corrida Ativa: MODO PROCURANDO vs MODO A CAMINHO */}
       {activeRide && (() => {
-        const driverDisplayName = activeRide.driver?.name || 'Condutor RACE';
-        const driverDisplayAvatar = activeRide.driver?.avatar || liveDriverAvatar || '';
         const isMotoRide =
           activeRide.driver?.category === 'moto_passageiro' ||
           activeRide.driver?.category === 'moto_entrega' ||
           activeRide.category === 'moto_passageiro' ||
           activeRide.category === 'moto_entrega';
+        const driverDisplayName =
+          activeRide.driver?.name || (isMotoRide ? 'Motoboy RACE' : 'Motorista RACE');
+        const driverDisplayAvatar = activeRide.driver?.avatar || liveDriverAvatar || '';
         const isRideDone =
           activeRide.status === 'completed' || (activeRide.status as string) === 'finalizada';
         const isRideAccepted =
@@ -3397,7 +3398,10 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                       <div className="text-left">
                         <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">Pagamento em Espécie</span>
                         <span className="font-heading font-black text-slate-900 text-sm flex items-center gap-1.5">
-                          <Wallet className="w-4 h-4 text-blue-600" /> Dinheiro direto ao condutor
+                          <Wallet className="w-4 h-4 text-blue-600" />{' '}
+                          {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                            ? 'Dinheiro direto ao motoboy'
+                            : 'Dinheiro direto ao motorista'}
                         </span>
                       </div>
                       <span className="text-xs font-mono font-bold text-blue-800 bg-blue-100 px-2.5 py-1 rounded-full border border-blue-300">
@@ -3406,7 +3410,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     </div>
 
                     <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs sm:text-sm text-blue-950 font-bold">
-                      Você vai pagar em dinheiro para o motorista - Motorista vai confirmar recebimento no final ({formatBRL(creditInfo.finalPayable)}).
+                      {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                        ? `Você vai pagar em dinheiro para o motoboy - Motoboy vai confirmar recebimento no final (${formatBRL(creditInfo.finalPayable)}).`
+                        : `Você vai pagar em dinheiro para o motorista - Motorista vai confirmar recebimento no final (${formatBRL(creditInfo.finalPayable)}).`}
                     </div>
 
                     {modalityValidation.isValid ? (
@@ -3416,7 +3422,11 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         className="w-full bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.98] text-white font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 border-[#ff8533] cursor-pointer transition-all uppercase tracking-wider"
                       >
                         <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
-                        <span>Confirmar e chamar motorista (Dinheiro)</span>
+                        <span>
+                          {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                            ? 'Confirmar e chamar motoboy (Dinheiro)'
+                            : 'Confirmar e chamar motorista (Dinheiro)'}
+                        </span>
                       </button>
                     ) : (
                       <button

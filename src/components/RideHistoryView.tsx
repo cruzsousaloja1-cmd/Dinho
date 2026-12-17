@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Ride } from '../types';
+import { AppUser, Driver, Ride } from '../types';
 import { formatBRL } from '../services/pricingService';
+import { isAppUserMotoboy } from '../services/userService';
 import {
   History,
   Search,
@@ -19,6 +20,8 @@ import {
 interface RideHistoryViewProps {
   rides: Ride[];
   activeRide?: Ride | null;
+  currentUser?: AppUser | null;
+  currentDriver?: Driver | null;
   isLoading?: boolean;
   onRefresh?: () => void;
   onOpenRideDetails?: (ride: Ride) => void;
@@ -52,6 +55,8 @@ const isRideCancelled = (status?: string) => {
 export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
   rides,
   activeRide,
+  currentUser,
+  currentDriver,
   isLoading = false,
   onRefresh,
 }) => {
@@ -59,6 +64,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [selectedRide, setSelectedRide] = useState<Ride | null>(null);
+  const isUserMotoboy = isAppUserMotoboy(currentUser, currentDriver);
 
   const allRides = useMemo(() => {
     const list: Ride[] = [];
@@ -111,13 +117,13 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
     return matchesCategory && matchesStatus && matchesSearch;
   });
 
-  const renderStatusBadge = (status?: string) => {
+  const renderStatusBadge = (status?: string, isMotoRide?: boolean) => {
     const st = String(status || '').toLowerCase().trim();
     if (st === 'procurando' || st === 'procurando_motorista' || st === 'searching') {
       return (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
           <Clock className="w-3 h-3 shrink-0" />
-          <span>Procurando motorista</span>
+          <span>{isMotoRide || isUserMotoboy ? 'Procurando motoboy' : 'Procurando motorista'}</span>
         </span>
       );
     }
@@ -220,7 +226,11 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar endereço, motorista ou código..."
+              placeholder={
+                isUserMotoboy
+                  ? 'Buscar endereço, motoboy ou código...'
+                  : 'Buscar endereço, motorista ou código...'
+              }
               className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-11 pr-4 py-2.5 text-sm sm:text-base text-slate-950 placeholder-slate-400 focus:outline-none focus:border-[#ff6a00] font-medium"
             />
           </div>
@@ -368,7 +378,10 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                         </div>
                       )}
                       <span className="text-slate-800 font-bold truncate">
-                        {ride.driver.name || 'Motorista RACE'}
+                        {ride.driver.name ||
+                          (ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                            ? 'Motoboy RACE'
+                            : 'Motorista RACE')}
                       </span>
                       {ride.driver.vehiclePlate && (
                         <span className="text-xs font-mono text-slate-500 shrink-0">
@@ -379,8 +392,12 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                   ) : (
                     <span className="text-xs text-slate-500 font-medium">
                       {isRideInProgress(ride.status)
-                        ? 'Aguardando motorista aceitar...'
-                        : 'Condutor não informado'}
+                        ? ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                          ? 'Aguardando motoboy aceitar...'
+                          : 'Aguardando motorista aceitar...'
+                        : ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                        ? 'Motoboy não informado'
+                        : 'Motorista não informado'}
                     </span>
                   )}
 
@@ -436,7 +453,10 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
 
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-600 uppercase">Status</span>
-              {renderStatusBadge(selectedRide.status)}
+              {renderStatusBadge(
+                selectedRide.status,
+                selectedRide.category === 'moto_passageiro' || selectedRide.category === 'moto_entrega'
+              )}
             </div>
 
             {/* Receipt calculation breakdown */}
@@ -453,7 +473,12 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               </div>
               {selectedRide.driver?.name && (
                 <div className="flex justify-between text-slate-600">
-                  <span>Condutor</span>
+                  <span>
+                    {selectedRide.category === 'moto_passageiro' ||
+                    selectedRide.category === 'moto_entrega'
+                      ? 'Motoboy'
+                      : 'Motorista'}
+                  </span>
                   <span className="text-slate-950 font-bold">{selectedRide.driver.name}</span>
                 </div>
               )}

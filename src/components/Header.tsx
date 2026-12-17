@@ -12,9 +12,9 @@ import {
   ChevronRight,
   ShieldCheck
 } from 'lucide-react';
-import { AppUser } from '../types';
+import { AppUser, Driver } from '../types';
 import { WEEKLY_FEE_BADGE } from '../config/pricing';
-import { isAppUserAdmin, isAppUserDriver } from '../services/userService';
+import { isAppUserAdmin, isAppUserDriver, isAppUserMotoboy } from '../services/userService';
 import { PWAInstallButton } from './PWAInstallButton';
 import { getRaceCircleIconUrl } from '../utils/brandAssets';
 
@@ -27,6 +27,7 @@ interface HeaderProps {
   activeRole: 'passenger' | 'driver' | 'admin';
   onChangeRole: (role: 'passenger' | 'driver' | 'admin') => void;
   currentUser?: AppUser | null;
+  currentDriver?: Driver | null;
   onOpenAuthModal?: () => void;
   onLogout?: () => void;
 }
@@ -40,6 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeRole,
   onChangeRole,
   currentUser,
+  currentDriver,
   onOpenAuthModal,
   onLogout,
 }) => {
@@ -48,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isAdmin = isAppUserAdmin(currentUser);
 
   const isUserDriver = isAppUserDriver(currentUser);
+  const isUserMotoboy = isAppUserMotoboy(currentUser, currentDriver);
 
   const handleMobileNav = (action: () => void) => {
     action();
@@ -112,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                 }`}
               >
-                <span>Sou motorista</span>
+                <span>{isUserMotoboy ? 'Sou motoboy' : 'Sou motorista'}</span>
                 <span className={`text-xs px-2 py-0.5 rounded-md font-mono font-bold ${
                   activeRole === 'driver'
                     ? 'bg-white text-slate-950'
@@ -160,10 +163,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className={`text-[10px] font-bold block leading-none ${isAdmin ? 'text-amber-700 font-black' : 'text-emerald-700'}`}>
                   {isAdmin
                     ? 'ADM'
-                    : currentUser.role === 'driver'
-                    ? 'Motorista'
-                    : currentUser.role === 'motoboy'
+                    : isUserMotoboy
                     ? 'Motoboy'
+                    : isUserDriver
+                    ? 'Motorista'
                     : 'Passageiro'}
                 </span>
               </div>
@@ -296,7 +299,11 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center gap-1.5 text-xs font-medium">
             <span className="text-zinc-400 hidden xs:inline">Modo:</span>
             <span className="text-[#ff6a00] font-heading font-black uppercase text-xs">
-              {activeRole === 'passenger' ? 'Passageiro' : 'Motorista'}
+              {activeRole === 'passenger'
+                ? 'Passageiro'
+                : isUserMotoboy
+                ? 'Motoboy'
+                : 'Motorista'}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -320,7 +327,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700'
               }`}
             >
-              Sou motorista
+              {isUserMotoboy ? 'Sou motoboy' : 'Sou motorista'}
             </button>
           </div>
         </div>
@@ -351,10 +358,10 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className={`text-xs font-bold ${isAdmin ? 'text-amber-700 font-black' : 'text-emerald-700'}`}>
                     {isAdmin
                       ? 'Administrador ADM'
-                      : currentUser.role === 'driver'
-                      ? 'Motorista Parceiro'
-                      : currentUser.role === 'motoboy'
+                      : isUserMotoboy
                       ? 'Motoboy Parceiro'
+                      : isUserDriver
+                      ? 'Motorista Parceiro'
                       : 'Passageiro RACE'}
                   </span>
                 </div>

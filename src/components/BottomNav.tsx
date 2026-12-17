@@ -9,8 +9,8 @@ import {
   UserCheck 
 } from 'lucide-react';
 
-import { AppUser } from '../types';
-import { isAppUserAdmin } from '../services/userService';
+import { AppUser, Driver } from '../types';
+import { isAppUserAdmin, isAppUserDriver, isAppUserMotoboy } from '../services/userService';
 
 export type TabType = 
   | 'rides' 
@@ -28,6 +28,7 @@ interface BottomNavProps {
   onChangeTab: (tab: TabType) => void;
   isDriverOnline?: boolean;
   currentUser?: AppUser | null;
+  currentDriver?: Driver | null;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -35,13 +36,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onChangeTab,
   isDriverOnline,
   currentUser,
+  currentDriver,
 }) => {
   // Identifica se é Motorista/Motoboy ou Administrador
-  const isDriverOrMotoboy = Boolean(
-    currentUser?.role === 'driver' ||
-    currentUser?.role === 'motoboy' ||
-    currentUser?.driverData
-  );
+  const isDriverOrMotoboy = isAppUserDriver(currentUser);
+  const isMotoboy = isAppUserMotoboy(currentUser, currentDriver);
   const isAdmin = isAppUserAdmin(currentUser);
   const isPassenger = !isDriverOrMotoboy && !isAdmin;
 
@@ -175,7 +174,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
     {
       id: 'driver_portal' as TabType,
-      label: 'Motorista',
+      label: isMotoboy ? 'Motoboy' : 'Motorista',
       sublabel: '85% seu • 15% Race',
       icon: UserCheck,
       isHighlight: true,

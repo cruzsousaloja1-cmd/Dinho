@@ -54,12 +54,28 @@ export function isAdminTipoValue(rawTipo?: unknown): boolean {
   return normalized === 'adm' || normalized === 'admin' || normalized === 'administrador';
 }
 
+export function isMotoCategoryValue(rawCat?: unknown): boolean {
+  const normalized = String(rawCat || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!normalized) return false;
+  if (normalized.includes('moto')) return true;
+  const norm = normalizeRideCategory(normalized);
+  return norm === 'moto_passageiro' || norm === 'moto_entrega';
+}
+
 export function isMotoTipoValue(rawTipo?: unknown): boolean {
   const normalized = String(rawTipo || '').trim().toLowerCase();
   return (
     normalized === 'motoboy' ||
     normalized === 'motoboy_passageiro' ||
-    normalized === 'motoboy_entregas'
+    normalized === 'motoboy_entregas' ||
+    normalized === 'moto_passageiro' ||
+    normalized === 'moto_entrega' ||
+    normalized === 'moto' ||
+    normalized.includes('motoboy')
   );
 }
 
@@ -97,8 +113,48 @@ export function isAppUserDriver(user?: Partial<AppUser> | null): boolean {
     user.role === 'driver' ||
       user.role === 'motoboy' ||
       Boolean(user.driverData) ||
-      isDriverTipoValue(user.tipo)
+      isDriverTipoValue(user.tipo) ||
+      isMotoCategoryValue(user.categoria)
   );
+}
+
+export function isAppUserMotoboy(
+  user?: Partial<AppUser> | null,
+  driver?: Partial<Driver> | null
+): boolean {
+  if (!user && !driver) return false;
+  if (user && isAppUserAdmin(user)) return false;
+
+  const hasHydratedDriver = Boolean(
+    driver && (driver.id || driver.email || driver.vehiclePlate)
+  );
+  const resolvedCategory =
+    (hasHydratedDriver ? driver?.category : undefined) ||
+    user?.driverData?.category ||
+    user?.categoria;
+
+  if (resolvedCategory) {
+    const catLower = String(resolvedCategory).trim().toLowerCase();
+    if (catLower === 'economica' || catLower === 'confort') {
+      return false;
+    }
+    if (isMotoCategoryValue(catLower)) {
+      return true;
+    }
+  }
+
+  return Boolean(
+    user?.role === 'motoboy' ||
+      isMotoTipoValue(user?.tipo) ||
+      isMotoCategoryValue(user?.categoria)
+  );
+}
+
+export function getConductorRoleLabel(
+  user?: Partial<AppUser> | null,
+  driver?: Partial<Driver> | null
+): 'Motoboy' | 'Motorista' {
+  return isAppUserMotoboy(user, driver) ? 'Motoboy' : 'Motorista';
 }
 
 export function getUserStorageKey(email: string): string {
@@ -149,6 +205,9 @@ export function saveSessionUser(user: AppUser | null): void {
       login: resolvedLogin,
       email: cleanEmail,
       tipo: isAdminSession ? 'ADM' : (user.tipo || user.role || existingSaved?.tipo || 'passenger'),
+      categoria: isAdminSession
+        ? ''
+        : (user.categoria || resolvedDriverData?.category || existingSaved?.categoria || ''),
       role: isAdminSession ? 'admin' : user.role,
       nome: user.name || existingSaved?.nome || '',
       name: user.name || existingSaved?.nome || '',
@@ -234,8 +293,17 @@ export function getSessionUser(): AppUser | null {
       cleanEmail === ADMIN_EMAIL ||
       Boolean(parsed.isAdmin) ||
       parsed.role === 'admin';
-    const isMoto = !isAdmin && (parsed.role === 'motoboy' || isMotoTipoValue(tipoLower));
-    const isDriver = !isAdmin && (parsed.role === 'driver' || isDriverTipoValue(tipoLower));
+      const resolvedSessionCat = isAdmin
+      ? undefined
+      : (parsed.categoria || parsed.driverData?.category || undefined);
+    const isMoto =
+      !isAdmin &&
+      (parsed.role === 'motoboy' ||
+        isMotoTipoValue(tipoLower) ||
+        isMotoCategoryValue(resolvedSessionCat));
+    const isDriver =
+      !isAdmin &&
+      (parsed.role === 'driver' || isDriverTipoValue(tipoLower) || isMoto);
 
     const role: UserRole = isAdmin ? 'admin' : isMoto ? 'motoboy' : isDriver ? 'driver' : 'passenger';
 
@@ -248,6 +316,7 @@ export function getSessionUser(): AppUser | null {
       login: parsed.login || cleanEmail,
       role,
       tipo: (isAdmin ? 'ADM' : tipoStr) as UserTipo,
+      categoria: resolvedSessionCat ? String(resolvedSessionCat) : undefined,
       isAdmin: isAdmin || undefined,
       placa: isAdmin ? '' : (parsed.placa || ''),
       avatar: parsed.foto || parsed.avatar || '',
@@ -321,6 +390,7 @@ export function mapSupabaseRowToAppUser(cloudUser: any): { user: AppUser; driver
     login: cloudUser.login || cleanEmail,
     role,
     tipo: (cloudUser.tipo as UserTipo) || role,
+    categoria: cloudUser.categoria ? String(cloudUser.categoria) : (driverObj?.category || undefined),
     isAdmin: undefined,
     placa: cloudUser.placa || '',
     avatar: extractPhotoFromRow(cloudUser),
@@ -386,6 +456,7 @@ export async function saveUserAccount(
     login: account.login || cleanEmail,
     role: isAdminAccount ? 'admin' : account.role,
     tipo: dbTipo as UserTipo,
+    categoria: isAdminAccount ? '' : (account.driverData?.category || undefined),
     isAdmin: isAdminAccount || undefined,
     placa: isAdminAccount ? '' : (account.placa || account.driverData?.vehiclePlate || ''),
     avatar: account.avatar,
