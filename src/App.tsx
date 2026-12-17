@@ -2940,7 +2940,11 @@ export default function App() {
       <ShareModal
         isOpen={isShareOpen}
         onClose={() => setIsShareOpen(false)}
-        referralCode={currentUser?.codigoIndicacao || currentDriver?.codigoIndicacao}
+        referralCode={
+          currentUser?.codigoIndicacao ||
+          currentDriver?.codigoIndicacao ||
+          currentUser?.driverData?.codigoIndicacao
+        }
       />
 
       {/* Universal Login & Cadastro Modal */}

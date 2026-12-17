@@ -370,13 +370,11 @@ export const generateReferralCodeCandidate = (name?: string | null): string => {
 export type ReferralAudienceTab = 'passenger' | 'driver' | 'motoboy';
 export type PersonalShareRole = ReferralAudienceTab | 'admin';
 
-export const RACE_BENEFITS_TITLE = 'BENEFÍCIOS RACE - TODO MUNDO GANHA:';
+export const RACE_BENEFITS_TITLE = 'TODO MUNDO GANHA NO RACE:';
 
 export const RACE_BENEFITS_LINES = [
-  '🚶 Passageiro: indique um passageiro e VOCÊ ganha R$10 de crédito quando ele fizer a 1ª corrida! E ELE também ganha R$10 de crédito na 1ª corrida!',
-  '🚗 Motorista: indique um motorista e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus nas primeiras corridas!',
-  '🛵 Motoboy Entregas: indique um motoboy entregas e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus!',
-  '🏍️ Motoboy Passageiro: indique um motoboy passageiro e VOCÊ ganha R$50 quando ele fizer 10 corridas! E ELE ganha R$20 de bônus!',
+  '🚶 Passageiro: você + indicado ganham R$10 de crédito na 1ª corrida!',
+  '🚗🏍️ Motorista / Motoboy: você ganha R$50 após 10 corridas e seu indicado ganha R$20 de bônus!',
 ] as const;
 
 export const buildPersonalInstallShareText = (
@@ -387,7 +385,7 @@ export const buildPersonalInstallShareText = (
   const cleanCode = !rawCode || rawCode === 'JOSE367' ? 'JOSE492' : rawCode;
 
   return [
-    `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite meu código no cadastro!`,
+    `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite no cadastro!`,
     '',
     RACE_BENEFITS_TITLE,
     ...RACE_BENEFITS_LINES,
