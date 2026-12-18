@@ -1,6 +1,6 @@
 {
   "name": "RACE - Mobilidade Urbana & Entregas",
   "description": "Plataforma de mobilidade urbana e entregas RACE em Indaiatuba. Você fica com 85% de cada corrida, Race fica com 15% - sem mensalidade, sem taxa para trabalhar.",
-  "requestFramePermissions": ["geolocation"],
+  "requestFramePermissions": ["geolocation", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

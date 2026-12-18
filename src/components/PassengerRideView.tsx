@@ -64,7 +64,8 @@ import {
   Package,
   Scale,
   User,
-  Banknote
+  Banknote,
+  Mic
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -73,6 +74,13 @@ import {
   notifyDriverArrived,
   notifyRideFinished
 } from '../services/audioNotificationService';
+import {
+  VOICE_NOT_UNDERSTOOD_MESSAGE,
+  ensureMicrophonePermission,
+  speakVoiceFeedbackPtBr,
+  startPortugueseVoiceCapture,
+  type ParsedVoiceRideCommand,
+} from '../services/voiceRideService';
 import {
   createAsaasPixPayment,
   createAsaasCardPayment,
@@ -314,6 +322,24 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [ratingCompliments, setRatingCompliments] = useState<string[]>([]);
 
   const searchTimeoutRef = useRef<any>(null);
+
+  // Pedido de corrida por voz (Passageiro)
+  const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'confirm' | 'error'>('idle');
+  const [voiceSpokenText, setVoiceSpokenText] = useState('');
+  const [voiceInterimText, setVoiceInterimText] = useState('');
+  const [voiceParsedOrigin, setVoiceParsedOrigin] = useState('');
+  const [voiceParsedDestination, setVoiceParsedDestination] = useState('');
+  const [voiceErrorMessage, setVoiceErrorMessage] = useState('');
+  const stopVoiceCaptureRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (stopVoiceCaptureRef.current) {
+        stopVoiceCaptureRef.current();
+        stopVoiceCaptureRef.current = null;
+      }
+    };
+  }, []);
 
   // Calculate actual dynamic distance between points (default 1.2 km para as rotas centrais de Indaiatuba)
   const dynamicDistanceKm = pickup && destination
@@ -605,6 +631,10 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   // Handle Automatic Search for Destination
   const handleDestChange = (value: string) => {
     setDestInput(value);
+    if (voiceStatus === 'confirm' || voiceStatus === 'error') {
+      setVoiceStatus('idle');
+      setVoiceErrorMessage('');
+    }
     onRouteSearched?.(false);
     if (addressValidationError) setAddressValidationError(null);
     setActiveDropdown('destination');
@@ -642,7 +672,180 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         lng: suggestion.lng,
       });
       setDestInput(suggestion.label);
+      if (voiceStatus === 'confirm') {
+        setVoiceStatus('idle');
+      }
     }
+    setActiveDropdown(null);
+  };
+
+  // Cancelar captura de voz ativa
+  const handleCancelVoiceListening = () => {
+    if (stopVoiceCaptureRef.current) {
+      stopVoiceCaptureRef.current();
+      stopVoiceCaptureRef.current = null;
+    }
+    setVoiceInterimText('');
+    setVoiceStatus('idle');
+  };
+
+  // Iniciar pedido de corrida por voz (pt-BR)
+  const handleStartVoiceDestination = async () => {
+    if (voiceStatus === 'listening') {
+      handleCancelVoiceListening();
+      return;
+    }
+
+    if (stopVoiceCaptureRef.current) {
+      stopVoiceCaptureRef.current();
+      stopVoiceCaptureRef.current = null;
+    }
+
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+
+    setVoiceErrorMessage('');
+    setVoiceInterimText('');
+    setVoiceSpokenText('');
+    setVoiceParsedOrigin('');
+    setVoiceParsedDestination('');
+    setVoiceStatus('listening');
+
+    const perm = await ensureMicrophonePermission();
+    if (perm === 'denied') {
+      setVoiceStatus('error');
+      setVoiceErrorMessage(
+        `${VOICE_NOT_UNDERSTOOD_MESSAGE} Permita o acesso ao microfone no navegador.`
+      );
+      speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+      return;
+    }
+
+    stopVoiceCaptureRef.current = startPortugueseVoiceCapture({
+      onListeningStart: () => {
+        setVoiceStatus('listening');
+      },
+      onInterimText: (interim) => {
+        setVoiceInterimText(interim);
+      },
+      onResult: async (parsed: ParsedVoiceRideCommand) => {
+        stopVoiceCaptureRef.current = null;
+        setVoiceInterimText('');
+        setVoiceSpokenText(parsed.rawTranscript);
+        setVoiceParsedOrigin(parsed.originText || '');
+        setVoiceParsedDestination(parsed.destinationText);
+        setVoiceStatus('confirm');
+        if (addressValidationError) setAddressValidationError(null);
+        onRouteSearched?.(false);
+
+        // Se o passageiro falou origem também, preenche e busca origem automaticamente
+        if (parsed.originText) {
+          setPickupInput(parsed.originText);
+          setIsSearchingPickup(true);
+          try {
+            const originMatches = await searchAddressAutocomplete(parsed.originText);
+            setPickupSuggestions(originMatches);
+            if (originMatches.length > 0) {
+              setPickup({
+                address: originMatches[0].label,
+                lat: originMatches[0].lat,
+                lng: originMatches[0].lng,
+              });
+            }
+          } catch {
+          } finally {
+            setIsSearchingPickup(false);
+          }
+        }
+
+        // Preenche o campo de destino automaticamente e já busca o endereço na lista
+        setDestInput(parsed.destinationText);
+        setActiveDropdown('destination');
+        setIsSearchingDest(true);
+        try {
+          const destMatches = await searchAddressAutocomplete(parsed.destinationText);
+          setDestSuggestions(destMatches);
+          if (destMatches.length > 0) {
+            setDestination({
+              address: parsed.destinationText,
+              lat: destMatches[0].lat,
+              lng: destMatches[0].lng,
+            });
+          }
+        } catch {
+        } finally {
+          setIsSearchingDest(false);
+        }
+      },
+      onError: (reason) => {
+        stopVoiceCaptureRef.current = null;
+        setVoiceInterimText('');
+        setVoiceStatus('error');
+        const msg =
+          reason === 'permission-denied'
+            ? `${VOICE_NOT_UNDERSTOOD_MESSAGE} Permita o acesso ao microfone no navegador.`
+            : VOICE_NOT_UNDERSTOOD_MESSAGE;
+        setVoiceErrorMessage(msg);
+        speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+      },
+    });
+  };
+
+  // Confirmar endereço falado pelo passageiro
+  const handleConfirmVoiceDestination = async () => {
+    const spokenDest = voiceParsedDestination || destInput;
+    const spokenOrigin = voiceParsedOrigin;
+
+    if (spokenOrigin) {
+      let originMatch = pickupSuggestions[0];
+      if (!originMatch && spokenOrigin.trim().length >= 2) {
+        try {
+          const res = await searchAddressAutocomplete(spokenOrigin);
+          setPickupSuggestions(res);
+          originMatch = res[0];
+        } catch {}
+      }
+      if (originMatch) {
+        setPickup({
+          address: originMatch.label,
+          lat: originMatch.lat,
+          lng: originMatch.lng,
+        });
+        setPickupInput(originMatch.label);
+        persistPickupStreetEdits(originMatch.label, {
+          lat: originMatch.lat,
+          lng: originMatch.lng,
+        });
+      }
+    }
+
+    let destMatch = destSuggestions[0];
+    if (!destMatch && spokenDest.trim().length >= 2) {
+      setIsSearchingDest(true);
+      try {
+        const res = await searchAddressAutocomplete(spokenDest);
+        setDestSuggestions(res);
+        destMatch = res[0];
+      } catch {
+      } finally {
+        setIsSearchingDest(false);
+      }
+    }
+
+    if (destMatch) {
+      setDestination({
+        address: destMatch.label,
+        lat: destMatch.lat,
+        lng: destMatch.lng,
+      });
+      setDestInput(destMatch.label);
+    }
+
+    if (addressValidationError) setAddressValidationError(null);
+    setVoiceStatus('idle');
     setActiveDropdown(null);
   };
 
@@ -1921,57 +2124,179 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </label>
           </div>
 
-          <div className="relative w-full min-w-0">
-            <textarea
-              rows={2}
-              value={destInput}
-              onChange={(e) => handleDestChange(e.target.value.replace(/\r?\n/g, ' '))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  setActiveDropdown(null);
-                }
-              }}
-              onFocus={() => {
-                setActiveDropdown('destination');
-                if (!destSuggestions.length) setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
-              }}
-              placeholder="Ex: Av. dos Trabalhadores, 350 - Jardim América, Indaiatuba-SP"
-              style={{
-                width: '100%',
-                whiteSpace: 'normal',
-                wordWrap: 'break-word',
-                overflowWrap: 'anywhere',
-                textAlign: 'left',
-                paddingLeft: '16px',
-              }}
-              className={`w-full min-w-0 box-border bg-white border-2 ${
-                !hasAddressNumber(destInput) && destInput.trim().length > 3
-                  ? 'border-amber-400 focus:border-amber-500'
-                  : 'border-slate-300 hover:border-amber-400 focus:border-amber-500'
-              } rounded-2xl py-3.5 pl-4 ${destInput || isSearchingDest ? 'pr-11' : 'pr-4'} text-[14px] sm:text-base leading-snug text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-amber-500/10 font-bold shadow-xs transition-all resize-none whitespace-normal break-words text-left`}
-            />
-            {isSearchingDest && (
-              <Loader2 className="w-5 h-5 text-amber-600 animate-spin absolute right-3.5 top-4" />
-            )}
-            {destInput && !isSearchingDest && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDestInput('');
-                  setDestination(null);
-                  onRouteSearched?.(false);
+          <div className="flex items-stretch gap-2.5 w-full min-w-0">
+            <div className="relative flex-1 min-w-0">
+              <textarea
+                rows={2}
+                value={destInput}
+                onChange={(e) => handleDestChange(e.target.value.replace(/\r?\n/g, ' '))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setActiveDropdown(null);
+                  }
                 }}
-                className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-800 cursor-pointer p-1"
-                title="Limpar destino"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
+                onFocus={() => {
+                  setActiveDropdown('destination');
+                  if (!destSuggestions.length) setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
+                }}
+                placeholder="Para onde você vai? Ex: Av. dos Trabalhadores, 350"
+                style={{
+                  width: '100%',
+                  whiteSpace: 'normal',
+                  wordWrap: 'break-word',
+                  overflowWrap: 'anywhere',
+                  textAlign: 'left',
+                  paddingLeft: '16px',
+                }}
+                className={`w-full min-w-0 box-border bg-white border-2 ${
+                  !hasAddressNumber(destInput) && destInput.trim().length > 3
+                    ? 'border-amber-400 focus:border-amber-500'
+                    : 'border-slate-300 hover:border-amber-400 focus:border-amber-500'
+                } rounded-2xl py-3.5 pl-4 ${destInput || isSearchingDest ? 'pr-11' : 'pr-4'} text-[14px] sm:text-base leading-snug text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-amber-500/10 font-bold shadow-xs transition-all resize-none whitespace-normal break-words text-left`}
+              />
+              {isSearchingDest && (
+                <Loader2 className="w-5 h-5 text-amber-600 animate-spin absolute right-3.5 top-4" />
+              )}
+              {destInput && !isSearchingDest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDestInput('');
+                    setDestination(null);
+                    if (voiceStatus === 'confirm') setVoiceStatus('idle');
+                    onRouteSearched?.(false);
+                  }}
+                  className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-800 cursor-pointer p-1"
+                  title="Limpar destino"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleStartVoiceDestination}
+              className={`shrink-0 px-3 sm:px-5 py-3 rounded-2xl font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 shadow-md border-2 transition-all cursor-pointer active:scale-95 min-w-[116px] sm:min-w-[172px] ${
+                voiceStatus === 'listening'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-400 animate-pulse'
+                  : 'bg-slate-950 hover:bg-slate-900 text-white border-amber-400'
+              }`}
+              title="Falar destino por voz"
+            >
+              <span className="text-base sm:text-lg leading-none" aria-hidden="true">
+                🎤
+              </span>
+              <span className="text-center leading-tight">
+                {voiceStatus === 'listening' ? 'OUVINDO...' : 'FALAR DESTINO'}
+              </span>
+            </button>
           </div>
 
+          {/* Feedback de escuta ativa por voz */}
+          {voiceStatus === 'listening' && (
+            <div className="mt-2.5 p-3.5 bg-rose-50 border-2 border-rose-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in shadow-sm">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 animate-pulse">
+                  <Mic className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-rose-950">
+                    Estou ouvindo... Fale o endereço ou lugar!
+                  </p>
+                  {voiceInterimText ? (
+                    <p className="text-xs font-bold text-rose-700 mt-0.5 break-words">
+                      “{voiceInterimText}”
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-rose-800 mt-0.5">
+                      Ex: “Centro”, “Hospital”, ou “Estou na Rua X e quero ir para o Centro”
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelVoiceListening}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-100 border border-rose-300 text-rose-800 text-xs font-black uppercase cursor-pointer self-end sm:self-center shrink-0"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          {/* Confirmação do que o passageiro falou */}
+          {voiceStatus === 'confirm' && voiceSpokenText && (
+            <div className="mt-2.5 p-3.5 bg-emerald-50 border-2 border-emerald-500 rounded-2xl space-y-2.5 animate-fade-in shadow-sm">
+              <div className="flex items-start gap-2 min-w-0">
+                <Mic className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-black text-emerald-950 break-words">
+                    Você disse: <span className="text-slate-950 underline decoration-emerald-400">{voiceSpokenText}</span>
+                  </p>
+                  {(voiceParsedOrigin || voiceParsedDestination) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-emerald-900">
+                      {voiceParsedOrigin && (
+                        <span className="bg-white border border-emerald-300 px-2 py-0.5 rounded-lg">
+                          Origem: {voiceParsedOrigin}
+                        </span>
+                      )}
+                      {voiceParsedDestination && (
+                        <span className="bg-white border border-emerald-300 px-2 py-0.5 rounded-lg">
+                          Destino: {voiceParsedDestination}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleConfirmVoiceDestination}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>CONFIRMAR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartVoiceDestination}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 border-2 border-slate-300 text-slate-900 text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                >
+                  <Mic className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>FALAR DE NOVO</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Erro / Não entendi */}
+          {voiceStatus === 'error' && (
+            <div className="mt-2.5 p-3.5 bg-amber-50 border-2 border-amber-500 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in shadow-sm">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-xs sm:text-sm font-black text-amber-950 leading-snug">
+                  {voiceErrorMessage || VOICE_NOT_UNDERSTOOD_MESSAGE}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleStartVoiceDestination}
+                className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-black uppercase cursor-pointer self-end sm:self-center shrink-0 inline-flex items-center gap-1.5"
+              >
+                <Mic className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>FALAR DE NOVO</span>
+              </button>
+            </div>
+          )}
+
           {/* 3. Alerta de Validação: Se endereço não tiver número */}
-          {!hasAddressNumber(destInput) && destInput.trim().length > 3 && (
+          {voiceStatus !== 'listening' &&
+            voiceStatus !== 'confirm' &&
+            !hasAddressNumber(destInput) &&
+            destInput.trim().length > 3 && (
             <div className="mt-2.5 p-3.5 bg-amber-50 border-2 border-amber-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm text-amber-950 font-bold animate-fade-in shadow-xs">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
