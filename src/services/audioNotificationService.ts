@@ -94,11 +94,20 @@ export function isAudioBlockedOrLowVolume(): boolean {
   }
   if (typeof window !== 'undefined') {
     const androidBridge = (window as any).Android;
-    if (androidBridge && typeof androidBridge.getMediaVolume === 'function') {
-      try {
-        const vol = Number(androidBridge.getMediaVolume());
-        if (!Number.isNaN(vol) && vol <= 2) return true;
-      } catch {}
+    if (androidBridge) {
+      if (typeof androidBridge.getMediaVolume === 'function') {
+        try {
+          const vol = Number(androidBridge.getMediaVolume());
+          if (!Number.isNaN(vol) && vol <= 2) return true;
+        } catch {}
+      }
+      if (typeof androidBridge.getRingerMode === 'function') {
+        try {
+          // 0 = RINGER_MODE_SILENT, 1 = RINGER_MODE_VIBRATE
+          const mode = Number(androidBridge.getRingerMode());
+          if (mode === 0 || mode === 1) return true;
+        } catch {}
+      }
     }
   }
   return false;
@@ -197,37 +206,127 @@ function playSingleWebAudioRingBurst(): void {
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-    if (ctx.state !== 'running') return;
 
-    const now = ctx.currentTime;
-    const playPair = (startOffset: number) => {
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc1.type = 'triangle';
-      osc2.type = 'sine';
-      osc1.frequency.setValueAtTime(784, now + startOffset);
-      osc2.frequency.setValueAtTime(1046.5, now + startOffset);
-      gain.gain.setValueAtTime(0.001, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(0.7, now + startOffset + 0.02);
-      gain.gain.setValueAtTime(0.7, now + startOffset + 0.36);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + 0.43);
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc1.start(now + startOffset);
-      osc2.start(now + startOffset);
-      osc1.stop(now + startOffset + 0.44);
-      osc2.stop(now + startOffset + 0.44);
+    const playNow = () => {
+      try {
+        const now = ctx.currentTime;
+        const playPair = (startOffset: number) => {
+          const osc1 = ctx.createOscillator();
+          const osc2 = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc1.type = 'triangle';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(784, now + startOffset);
+          osc2.frequency.setValueAtTime(1046.5, now + startOffset);
+          gain.gain.setValueAtTime(0.001, now + startOffset);
+          gain.gain.exponentialRampToValueAtTime(0.85, now + startOffset + 0.02);
+          gain.gain.setValueAtTime(0.85, now + startOffset + 0.36);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + 0.43);
+          osc1.connect(gain);
+          osc2.connect(gain);
+          gain.connect(ctx.destination);
+          osc1.start(now + startOffset);
+          osc2.start(now + startOffset);
+          osc1.stop(now + startOffset + 0.44);
+          osc2.stop(now + startOffset + 0.44);
+        };
+
+        playPair(0);
+        playPair(0.55);
+      } catch {}
     };
 
-    playPair(0);
-    playPair(0.55);
+    if (ctx.state === 'running') {
+      playNow();
+    } else {
+      ctx.resume().then(playNow).catch(() => {});
+    }
+  } catch {}
+}
+
+let keepaliveGainNode: GainNode | null = null;
+let keepaliveOscNode: OscillatorNode | null = null;
+
+/**
+ * Mantém o AudioContext ativo silenciosamente enquanto o condutor está ONLINE
+ * para que o toque de chamada funcione mesmo com o app em segundo plano.
+ */
+export function startOnlineAudioKeepalive(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (keepaliveOscNode) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 1;
+    gain.gain.value = 0.00001;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    keepaliveOscNode = osc;
+    keepaliveGainNode = gain;
+  } catch {}
+}
+
+export function stopOnlineAudioKeepalive(): void {
+  try {
+    if (keepaliveOscNode) {
+      keepaliveOscNode.stop();
+      keepaliveOscNode.disconnect();
+      keepaliveOscNode = null;
+    }
+    if (keepaliveGainNode) {
+      keepaliveGainNode.disconnect();
+      keepaliveGainNode = null;
+    }
+  } catch {
+    keepaliveOscNode = null;
+    keepaliveGainNode = null;
+  }
+}
+
+/**
+ * Toca 1 beep curto de confirmação ao clicar em FICAR ONLINE ("Som ativado!")
+ */
+export function playOnlineConfirmationBeep(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const triggerBeep = () => {
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.setValueAtTime(1174.66, now + 0.08);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.55, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.23);
+      } catch {}
+    };
+    if (ctx.state === 'running') {
+      triggerBeep();
+    } else {
+      ctx.resume().then(triggerBeep).catch(() => {});
+    }
   } catch {}
 }
 
 /**
- * Desbloqueia áudio na interação do usuário (ex: clique em FICAR ONLINE ou TESTAR SOM)
+ * Desbloqueia áudio de forma SÍNCRONA na interação do usuário (clique em FICAR ONLINE ou TESTAR SOM)
  * e solicita permissão de Notificação quando aplicável.
  */
 export async function unlockDriverCallAudio(requestNotifPermission: boolean = false): Promise<{
@@ -242,32 +341,44 @@ export async function unlockDriverCallAudio(requestNotifPermission: boolean = fa
   let blocked = false;
   try {
     const ctx = getSharedAudioContext();
-    if (ctx && ctx.state === 'suspended') {
-      await ctx.resume().catch(() => {
-        blocked = true;
-      });
-    }
-    if (ctx && ctx.state === 'suspended') {
-      blocked = true;
-    }
+    const ctxResumePromise =
+      ctx && ctx.state === 'suspended'
+        ? ctx.resume().catch(() => {
+            blocked = true;
+          })
+        : Promise.resolve();
 
     const audio = getSharedRingAudioElement();
+    let audioPlayPromise: Promise<void> | null = null;
     if (audio) {
       const wasPlaying = isRingtoneActive;
       if (!wasPlaying) {
         try {
           audio.muted = true;
           audio.currentTime = 0;
-          await audio.play();
-          audio.pause();
-          audio.currentTime = 0;
+          audioPlayPromise = audio.play();
         } catch {
           blocked = true;
-        } finally {
-          audio.muted = false;
-          audio.volume = 1.0;
         }
       } else {
+        audio.muted = false;
+        audio.volume = 1.0;
+      }
+    }
+
+    await ctxResumePromise;
+    if (ctx && ctx.state === 'suspended') {
+      blocked = true;
+    }
+
+    if (audio && audioPlayPromise) {
+      try {
+        await audioPlayPromise;
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        blocked = true;
+      } finally {
         audio.muted = false;
         audio.volume = 1.0;
       }
@@ -357,10 +468,11 @@ export function stopVibration(): void {
   }
 }
 
-const STRONG_CALL_VIBRATION_PATTERN = [600, 200, 600, 200, 600];
+const STRONG_CALL_VIBRATION_PATTERN = [600, 300, 600, 300];
 
 /**
- * Inicia toque alto repetitivo de chamada telefônica + vibração forte por no máximo 30 segundos.
+ * Inicia toque alto repetitivo de chamada telefônica + vibração forte em loop contínuo
+ * até o motorista/motoboy aceitar ou recusar (ou atingir maxDurationMs se especificado, ex: 3s no teste).
  */
 export function startIncomingCallRingtone(options?: {
   rideKey?: string;
@@ -369,7 +481,7 @@ export function startIncomingCallRingtone(options?: {
   onPlaybackBlocked?: () => void;
 }): void {
   if (typeof window === 'undefined') return;
-  const maxDurationMs = options?.maxDurationMs ?? 30000;
+  const maxDurationMs = options?.maxDurationMs ?? 0;
   const nextKey = options?.rideKey || null;
 
   if (isRingtoneActive && nextKey && activeRingRideKey === nextKey) {
@@ -382,41 +494,55 @@ export function startIncomingCallRingtone(options?: {
   activeRingRideKey = nextKey;
   notifyRingListeners();
 
-  // Vibração forte imediata + repetição a cada 2.6s enquanto estiver tocando
+  // Vibração forte imediata + loop contínuo (vibrar, parar, vibrar, parar) até aceitar ou recusar
   vibrateDevice(STRONG_CALL_VIBRATION_PATTERN);
   ringVibrationTimer = setInterval(() => {
     if (isRingtoneActive) {
       vibrateDevice(STRONG_CALL_VIBRATION_PATTERN);
     }
-  }, 2600);
+  }, 1900);
 
   if (isAudioEnabled()) {
+    const startWebAudioLoop = () => {
+      if (ringWebAudioTimer) return;
+      playSingleWebAudioRingBurst();
+      ringWebAudioTimer = setInterval(() => {
+        if (isRingtoneActive) {
+          playSingleWebAudioRingBurst();
+        }
+      }, 1800);
+    };
+
     const audio = getSharedRingAudioElement();
     if (audio) {
       audio.loop = true;
       audio.muted = false;
       audio.volume = 1.0;
       audio.currentTime = 0;
+      audio.onended = () => {
+        if (isRingtoneActive) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {
+            startWebAudioLoop();
+          });
+        }
+      };
       audio.play().then(() => {
         lastAudioPlaybackBlocked = false;
+        // Reforço de segurança caso o dispositivo pause o HTMLAudio em segundo plano
+        setTimeout(() => {
+          if (isRingtoneActive && audio.paused) {
+            startWebAudioLoop();
+          }
+        }, 350);
       }).catch(() => {
         lastAudioPlaybackBlocked = true;
-        playSingleWebAudioRingBurst();
-        ringWebAudioTimer = setInterval(() => {
-          if (isRingtoneActive) {
-            playSingleWebAudioRingBurst();
-          }
-        }, 2200);
+        startWebAudioLoop();
         options?.onPlaybackBlocked?.();
         notifyRingListeners();
       });
     } else {
-      playSingleWebAudioRingBurst();
-      ringWebAudioTimer = setInterval(() => {
-        if (isRingtoneActive) {
-          playSingleWebAudioRingBurst();
-        }
-      }, 2200);
+      startWebAudioLoop();
     }
 
     // Notificação nativa do navegador se app estiver em segundo plano
@@ -427,22 +553,25 @@ export function startIncomingCallRingtone(options?: {
       Notification.permission === 'granted'
     ) {
       try {
-        new Notification('RACE • Nova Chamada de Corrida!', {
-          body: 'Toque para aceitar ou recusar a corrida agora.',
+        new Notification('NOVA CORRIDA! • RACE', {
+          body: 'Toque agora para ACEITAR ou RECUSAR a corrida!',
           requireInteraction: true,
+          tag: 'race-incoming-ride',
         });
       } catch {}
     }
   }
 
-  ringTimeoutTimer = setTimeout(() => {
-    stopIncomingCallRingtone();
-    options?.onTimeout?.();
-  }, maxDurationMs);
+  if (maxDurationMs > 0) {
+    ringTimeoutTimer = setTimeout(() => {
+      stopIncomingCallRingtone();
+      options?.onTimeout?.();
+    }, maxDurationMs);
+  }
 }
 
 /**
- * Para imediatamente o som da chamada e a vibração (ao aceitar, recusar ou após 30s)
+ * Para imediatamente o som da chamada e a vibração (ao aceitar ou recusar)
  */
 export function stopIncomingCallRingtone(): void {
   if (ringTimeoutTimer) {
@@ -459,6 +588,7 @@ export function stopIncomingCallRingtone(): void {
   }
   if (sharedRingAudioEl) {
     try {
+      sharedRingAudioEl.onended = null;
       sharedRingAudioEl.pause();
       sharedRingAudioEl.currentTime = 0;
     } catch {}
@@ -474,21 +604,64 @@ export function stopIncomingCallRingtone(): void {
 }
 
 /**
- * Testa o som e vibração da chamada na tela CONTA > Som da Chamada (duração ~5s)
+ * Testa o som e vibração da chamada por 3 segundos (botão TESTAR SOM)
  */
-export async function testIncomingCallRingtone(): Promise<{
+export async function testIncomingCallRingtone(durationMs: number = 3000): Promise<{
   played: boolean;
   lowVolume: boolean;
 }> {
   setAudioEnabled(true);
-  const unlockRes = await unlockDriverCallAudio(false);
+  const unlockPromise = unlockDriverCallAudio(false);
   startIncomingCallRingtone({
     rideKey: `test_${Date.now()}`,
-    maxDurationMs: 5000,
+    maxDurationMs: durationMs,
   });
+  const unlockRes = await unlockPromise;
   return {
     played: !unlockRes.blocked,
     lowVolume: unlockRes.lowVolume || unlockRes.blocked,
+  };
+}
+
+/**
+ * Toca o som de chamada 1 única vez (para o botão TESTAR SOM do aviso pré-online)
+ */
+export async function playCallRingOnce(): Promise<{
+  played: boolean;
+  lowVolume: boolean;
+}> {
+  if (typeof window === 'undefined') {
+    return { played: false, lowVolume: false };
+  }
+  setAudioEnabled(true);
+  stopIncomingCallRingtone();
+  const unlockRes = await unlockDriverCallAudio(false);
+  vibrateDevice(STRONG_CALL_VIBRATION_PATTERN);
+
+  let played = false;
+  const audio = getSharedRingAudioElement();
+  if (audio) {
+    try {
+      audio.loop = false;
+      audio.muted = false;
+      audio.volume = 1.0;
+      audio.currentTime = 0;
+      await audio.play();
+      lastAudioPlaybackBlocked = false;
+      played = true;
+    } catch {
+      lastAudioPlaybackBlocked = true;
+      playSingleWebAudioRingBurst();
+      played = !unlockRes.blocked;
+    }
+  } else {
+    playSingleWebAudioRingBurst();
+    played = !unlockRes.blocked;
+  }
+
+  return {
+    played,
+    lowVolume: unlockRes.lowVolume || unlockRes.blocked || lastAudioPlaybackBlocked,
   };
 }
 
@@ -547,7 +720,7 @@ export function cancelVoiceSpeech(): void {
 export function notifyNewIncomingRide(rideKey?: string): void {
   startIncomingCallRingtone({
     rideKey: rideKey || `ride_${Date.now()}`,
-    maxDurationMs: 30000,
+    maxDurationMs: 0,
   });
 }
 

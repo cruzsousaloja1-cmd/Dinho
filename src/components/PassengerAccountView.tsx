@@ -48,6 +48,11 @@ import {
 } from '../services/audioNotificationService';
 import { formatBRL } from '../services/pricingService';
 import {
+  getSupportPhoneDisplay,
+  getSupportTelHref,
+  getSupportWhatsappUrl,
+} from '../config/pricing';
+import {
   extractPhotoFromRow,
   getUsuarioSupabase,
   saveUsuarioSupabase,
@@ -142,8 +147,11 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   const [isTestingCallSound, setIsTestingCallSound] = useState<boolean>(() => isIncomingRingtonePlaying());
   const [callSoundTestNotice, setCallSoundTestNotice] = useState<string | null>(null);
   const [isTestLowVolume, setIsTestLowVolume] = useState<boolean>(() => isAudioBlockedOrLowVolume());
+  const [supportPhone, setSupportPhone] = useState<string>(() => getSupportPhoneDisplay());
 
   useEffect(() => {
+    const syncSupportPhone = () => setSupportPhone(getSupportPhoneDisplay());
+    window.addEventListener('race_support_phone_updated', syncSupportPhone);
     const syncRing = () => {
       setIsTestingCallSound(isIncomingRingtonePlaying());
     };
@@ -156,6 +164,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
     return () => {
       unsub();
       window.removeEventListener('race_audio_toggle', onAudioToggle);
+      window.removeEventListener('race_support_phone_updated', syncSupportPhone);
     };
   }, []);
 
@@ -1141,10 +1150,10 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
             </div>
             <div>
               <strong className="block text-slate-900 font-heading font-black text-xs sm:text-sm">
-                Suporte 24h
+                Suporte RACE
               </strong>
               <span className="text-[11px] text-slate-500 font-medium">
-                Atendimento direto
+                {supportPhone}
               </span>
             </div>
           </button>
@@ -1264,15 +1273,31 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
           </button>
         )}
 
-        <a
-          href="https://wa.me/5519920032074?text=Preciso%20de%20ajuda%20no%20RACE"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full py-4 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-heading font-black text-sm sm:text-base rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center justify-center gap-2.5 uppercase tracking-wider"
-        >
-          <MessageCircle className="w-5 h-5" />
-          <span>Falar com suporte no WhatsApp</span>
-        </a>
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+          <div className="text-xs sm:text-sm text-slate-900 space-y-0.5">
+            <p className="font-heading font-black">Suporte RACE - Precisa de ajuda?</p>
+            <p className="font-bold text-slate-700">📞 Ligar: {supportPhone}</p>
+            <p className="font-bold text-slate-700">💬 WhatsApp: {supportPhone}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <a
+              href={getSupportTelHref()}
+              className="py-3 px-4 bg-slate-950 hover:bg-slate-800 active:scale-[0.99] text-white font-heading font-black text-xs sm:text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+            >
+              <Phone className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>LIGAR</span>
+            </a>
+            <a
+              href={getSupportWhatsappUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-heading font-black text-xs sm:text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 uppercase tracking-wider"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>WHATSAPP</span>
+            </a>
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
           <button

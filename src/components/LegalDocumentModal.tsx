@@ -11,6 +11,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { LEGAL_DOCUMENTS } from './LegalConsentSection';
+import { getSupportWhatsappUrl } from '../config/pricing';
 
 export type FullLegalDocType = 'termos' | 'privacidade' | 'contrato';
 
@@ -19,9 +20,6 @@ interface LegalDocumentModalProps {
   onClose: () => void;
   onAccept?: () => void;
 }
-
-const WHATSAPP_SUPPORT_URL =
-  'https://wa.me/5519920032074?text=Preciso%20de%20ajuda%20no%20RACE';
 
 export const LegalDocumentModal: React.FC<LegalDocumentModalProps> = ({
   doc,
@@ -225,7 +223,7 @@ export const LegalDocumentModal: React.FC<LegalDocumentModalProps> = ({
                   ))}
                 </div>
                 <a
-                  href={WHATSAPP_SUPPORT_URL}
+                  href={getSupportWhatsappUrl()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-sm rounded-2xl shadow-sm inline-flex items-center justify-center gap-2 transition-all"

@@ -1,10 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Headphones, 
   Send, 
-  PhoneCall
+  PhoneCall,
+  MessageCircle
 } from 'lucide-react';
-import { WEEKLY_FEE_TEXT } from '../config/pricing';
+import {
+  getSupportPhoneDisplay,
+  getSupportTelHref,
+  getSupportWhatsappUrl,
+} from '../config/pricing';
 
 interface Support24hModalProps {
   isOpen: boolean;
@@ -23,16 +28,24 @@ export const Support24hModal: React.FC<Support24hModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const [supportPhone, setSupportPhone] = useState<string>(() => getSupportPhoneDisplay());
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'm1',
       sender: 'support',
-      text: 'Olá! Seja bem-vindo à Central de Atendimento 24 Horas RACE. Nossa equipe de suporte técnico e segurança está pronta para te atender em tempo real. Como podemos ajudar agora?',
+      text: 'Olá! Seja bem-vindo ao Suporte RACE. Nossa equipe está pronta para te atender. Como podemos ajudar agora?',
       time: 'Agora',
     },
   ]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+
+  useEffect(() => {
+    const syncSupportPhone = () => setSupportPhone(getSupportPhoneDisplay());
+    syncSupportPhone();
+    window.addEventListener('race_support_phone_updated', syncSupportPhone);
+    return () => window.removeEventListener('race_support_phone_updated', syncSupportPhone);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -41,7 +54,7 @@ export const Support24hModal: React.FC<Support24hModalProps> = ({
     'Como funcionam os ganhos e o repasse via PIX?',
     'Tem alguma taxa fixa para trabalhar?',
     'Quais são os valores por km nas categorias?',
-    'Como acionar o suporte de emergência durante a corrida?',
+    'Como acionar o suporte ou segurança durante a corrida?',
     'Como cadastrar moto para entrega ou passageiro?',
   ];
 
@@ -70,12 +83,12 @@ export const Support24hModal: React.FC<Support24hModalProps> = ({
         reply = 'Os repasses dos condutores são feitos toda sexta-feira diretamente na sua chave PIX cadastrada no app!';
       } else if (lower.includes('km') || lower.includes('valor') || lower.includes('tarifa') || lower.includes('preço')) {
         reply = 'Nossas tarifas oficiais são: RACE Econômica a R$ 2,50/km, RACE Confort a R$ 3,50/km, Motoboy Passageiro a R$ 1,80/km e Motoboy Entrega Flash a R$ 2,00/km.';
-      } else if (lower.includes('emergência') || lower.includes('sos') || lower.includes('segurança')) {
-        reply = 'Para ocorrências imediatas, o botão SOS fica no topo da tela 24 horas por dia. Nossa central tem telemetria GPS e contata as autoridades e suporte presencial em segundos.';
+      } else if (lower.includes('sos') || lower.includes('segurança') || lower.includes('suporte')) {
+        reply = `Para ajuda imediata, ligue ou envie WhatsApp para o Suporte RACE no ${supportPhone} ou use o botão SOS no topo da tela.`;
       } else if (lower.includes('cadastro') || lower.includes('motoboy') || lower.includes('moto')) {
         reply = 'Para cadastrar moto ou carro, acesse a aba "Condutor" no rodapé e clique em "Novo Cadastro". A validação da CNH com EAR e do veículo é feita com auditoria rápida.';
       } else {
-        reply = `Obrigado pelo contato! Um especialista do Suporte 24h RACE analisou sua mensagem ("${text}"). Todos os seus dados e corridas estão seguros e com telemetria ativa.`;
+        reply = `Obrigado pelo contato! Um especialista do Suporte RACE analisou sua mensagem ("${text}"). Para falar direto com nossa equipe, ligue ou chame no WhatsApp ${supportPhone}.`;
       }
 
       setMessages((prev) => [
@@ -106,14 +119,14 @@ export const Support24hModal: React.FC<Support24hModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-heading font-black text-slate-950 text-lg sm:text-xl">
-                  Suporte Técnico RACE 24h
+                  Suporte RACE
                 </h3>
                 <span className="text-xs bg-emerald-50 text-emerald-800 font-extrabold px-2.5 py-0.5 rounded-full font-mono border border-emerald-200">
                   ONLINE
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                Atendimento 24 horas por dia para motoristas, motoboys e passageiros
+                Atendimento para motoristas, motoboys e passageiros
               </p>
             </div>
           </div>
@@ -172,13 +185,31 @@ export const Support24hModal: React.FC<Support24hModalProps> = ({
           )}
         </div>
 
-        {/* Emergency Voice hotline */}
-        <div className="bg-white px-5 py-3 border-t border-slate-200 flex items-center justify-between text-xs sm:text-sm text-slate-700 font-medium">
-          <div className="flex items-center gap-2">
-            <PhoneCall className="w-4 h-4 text-emerald-600" />
-            <span>Plantão Telefônico Emergencial 24h:</span>
+        {/* Contato Direto Suporte RACE */}
+        <div className="bg-white px-4 sm:px-5 py-3 border-t border-slate-200 space-y-2.5">
+          <div className="text-xs sm:text-sm text-slate-900 space-y-0.5">
+            <p className="font-heading font-black">Suporte RACE - Precisa de ajuda?</p>
+            <p className="font-bold text-slate-700">📞 Ligar: {supportPhone}</p>
+            <p className="font-bold text-slate-700">💬 WhatsApp: {supportPhone}</p>
           </div>
-          <span className="font-mono text-emerald-700 font-black text-sm sm:text-base">0800 722 3000</span>
+          <div className="grid grid-cols-2 gap-2.5">
+            <a
+              href={getSupportTelHref()}
+              className="py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-heading font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all"
+            >
+              <PhoneCall className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>LIGAR</span>
+            </a>
+            <a
+              href={getSupportWhatsappUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition-all"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>WHATSAPP</span>
+            </a>
+          </div>
         </div>
 
         {/* Chat Input */}

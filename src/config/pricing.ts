@@ -22,3 +22,60 @@ export const RACE_PIX_NAME = "RACE Mobilidade - Asaas";
 
 export const FINAL_RIDE_MESSAGE = "Repasse toda sexta-feira diretamente na sua chave PIX";
 
+export const DEFAULT_SUPPORT_PHONE_DISPLAY = "(19) 92003-2074";
+export const SUPPORT_PHONE_STORAGE_KEY = "race_support_phone";
+
+export const formatSupportPhoneDisplay = (raw?: string | null): string => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  const local = digits.startsWith("55") && digits.length >= 12 ? digits.slice(2) : digits;
+  if (local.length === 11) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 7)}-${local.slice(7)}`;
+  }
+  if (local.length === 10) {
+    return `(${local.slice(0, 2)}) ${local.slice(2, 6)}-${local.slice(6)}`;
+  }
+  return DEFAULT_SUPPORT_PHONE_DISPLAY;
+};
+
+export const getSupportPhoneDisplay = (): string => {
+  if (typeof window === "undefined") return DEFAULT_SUPPORT_PHONE_DISPLAY;
+  try {
+    const saved = localStorage.getItem(SUPPORT_PHONE_STORAGE_KEY);
+    if (!saved) return DEFAULT_SUPPORT_PHONE_DISPLAY;
+    const digits = saved.replace(/\D/g, "");
+    if (!digits || digits.includes("992003207") || digits.startsWith("0800")) {
+      localStorage.setItem(SUPPORT_PHONE_STORAGE_KEY, DEFAULT_SUPPORT_PHONE_DISPLAY);
+      return DEFAULT_SUPPORT_PHONE_DISPLAY;
+    }
+    return formatSupportPhoneDisplay(saved);
+  } catch {
+    return DEFAULT_SUPPORT_PHONE_DISPLAY;
+  }
+};
+
+export const getSupportPhoneDigits = (raw?: string | null): string => {
+  const digits = String(raw ?? getSupportPhoneDisplay()).replace(/\D/g, "");
+  const local = digits.startsWith("55") && digits.length >= 12 ? digits.slice(2) : digits;
+  if (!local || local === "19992003207" || local.startsWith("0800")) {
+    return "19920032074";
+  }
+  return local;
+};
+
+export const saveSupportPhoneDisplay = (nextValue: string): string => {
+  const formatted = formatSupportPhoneDisplay(nextValue);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(SUPPORT_PHONE_STORAGE_KEY, formatted);
+      window.dispatchEvent(new CustomEvent("race_support_phone_updated", { detail: { phone: formatted } }));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return formatted;
+};
+
+export const getSupportTelHref = (): string => `tel:+55${getSupportPhoneDigits()}`;
+
+export const getSupportWhatsappUrl = (): string =>
+  `https://wa.me/55${getSupportPhoneDigits()}?text=Preciso%20de%20ajuda%20no%20RACE`;

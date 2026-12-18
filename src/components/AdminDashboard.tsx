@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { AppUser, Driver, Ride } from '../types';
 import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE } from '../services/pricingService';
-import { WEEKLY_FEE, WEEKLY_FEE_TEXT, WEEKLY_FEE_BADGE, RACE_PIX_BANK } from '../config/pricing';
+import {
+  WEEKLY_FEE,
+  WEEKLY_FEE_TEXT,
+  WEEKLY_FEE_BADGE,
+  RACE_PIX_BANK,
+  getSupportPhoneDisplay,
+  saveSupportPhoneDisplay,
+} from '../config/pricing';
 import { 
   ShieldCheck, 
   Users, 
@@ -228,6 +235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [admOwnReferrals, setAdmOwnReferrals] = useState<ReferralCandidateItem[]>([]);
   const [copiedAdmCode, setCopiedAdmCode] = useState(false);
   const [showAdmLogoFallback, setShowAdmLogoFallback] = useState(false);
+  const [adminSupportPhone, setAdminSupportPhone] = useState<string>(() => getSupportPhoneDisplay());
 
   // Leitura direta das tabelas do Supabase (usuarios, corridas, pagamentos, motoristas)
   const [supabaseUsers, setSupabaseUsers] = useState<any[]>([]);
@@ -2986,6 +2994,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Exportar Repasse Sexta</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Configurações — Número do Suporte */}
+          <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-md space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center border border-slate-200 shrink-0">
+                  <Phone className="w-4 h-4 text-[#ff6a00]" />
+                </div>
+                <div>
+                  <h4 className="font-heading font-black text-slate-950 text-sm sm:text-base">
+                    Configurações
+                  </h4>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Contato oficial do Suporte RACE exibido para passageiros, motoristas e motoboys
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <div className="flex-1 space-y-1">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Número do Suporte
+                </label>
+                <input
+                  type="tel"
+                  value={adminSupportPhone}
+                  onChange={(e) => setAdminSupportPhone(e.target.value)}
+                  placeholder="(19) 92003-2074"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm font-mono font-bold text-slate-950 focus:outline-none focus:border-[#ff6a00]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const saved = saveSupportPhoneDisplay(adminSupportPhone);
+                  setAdminSupportPhone(saved);
+                  showToast(`Número do Suporte salvo: ${saved}`);
+                }}
+                className="px-5 py-2.5 bg-slate-950 hover:bg-slate-800 text-white font-heading font-black text-xs sm:text-sm rounded-xl transition-all cursor-pointer shrink-0"
+              >
+                Salvar Número
               </button>
             </div>
           </div>

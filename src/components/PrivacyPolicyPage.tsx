@@ -8,13 +8,11 @@ import {
   MessageCircle,
   FileText,
 } from 'lucide-react';
+import { getSupportWhatsappUrl } from '../config/pricing';
 
 interface PrivacyPolicyPageProps {
   onBack: () => void;
 }
-
-const WHATSAPP_SUPPORT_URL =
-  'https://wa.me/5519920032074?text=Preciso%20de%20ajuda%20no%20RACE';
 
 export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({ onBack }) => {
   return (
@@ -134,7 +132,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({ onBack }) 
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <a
-                href={WHATSAPP_SUPPORT_URL}
+                href={getSupportWhatsappUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-sm rounded-2xl shadow-md flex items-center justify-center gap-2 transition-all active:scale-[0.99]"

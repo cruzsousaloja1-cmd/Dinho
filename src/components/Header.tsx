@@ -209,14 +209,14 @@ export const Header: React.FC<HeaderProps> = ({
             <span>Compartilhar</span>
           </button>
 
-          {/* Suporte 24 Horas */}
+          {/* Suporte RACE */}
           <button
             onClick={onOpenSupport}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer group active:scale-95"
-            title="Suporte Técnico 24 Horas RACE"
+            title="Suporte RACE"
           >
             <Headphones className="w-4 h-4 text-slate-800 group-hover:rotate-12 transition-transform" />
-            <span>Suporte 24h</span>
+            <span>Suporte RACE</span>
             <span className="w-2 h-2 rounded-full bg-emerald-500 radar-pulse"></span>
           </button>
 
@@ -408,7 +408,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <Headphones className="w-5 h-5" />
                 </div>
                 <div className="text-left">
-                  <span className="font-heading font-black text-sm block">Suporte 24 Horas</span>
+                  <span className="font-heading font-black text-sm block">Suporte RACE</span>
                   <span className="text-xs text-emerald-700 font-bold flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 radar-pulse" />
                     Atendimento Online

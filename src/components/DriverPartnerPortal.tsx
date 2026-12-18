@@ -31,14 +31,18 @@ import {
   startIncomingCallRingtone,
   stopIncomingCallRingtone,
   unlockDriverCallAudio,
+  testIncomingCallRingtone,
+  playOnlineConfirmationBeep,
+  startOnlineAudioKeepalive,
+  stopOnlineAudioKeepalive,
   isAudioEnabled,
   setAudioEnabled,
-  hasAskedDriverSoundPermission,
   markDriverSoundPermissionAsked,
   isAudioBlockedOrLowVolume,
   subscribeIncomingRingState,
   isIncomingRingtonePlaying,
 } from '../services/audioNotificationService';
+import { openAppLocationSettings } from '../services/addressSearchService';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { DriverWorkSelectionView } from './DriverWorkSelectionView';
 import { MyReferralsControlSection } from './MyReferralsControlSection';
@@ -55,7 +59,10 @@ import {
   RACE_PIX_KEY,
   RACE_PIX_KEY_TYPE,
   RACE_PIX_BANK,
-  RACE_PIX_NAME
+  RACE_PIX_NAME,
+  getSupportPhoneDisplay,
+  getSupportTelHref,
+  getSupportWhatsappUrl,
 } from '../config/pricing';
 import { 
   validateComfortEligibility, 
@@ -349,8 +356,13 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const [isSoundPermissionPromptOpen, setIsSoundPermissionPromptOpen] = useState(false);
   const [isLowVolumeWarning, setIsLowVolumeWarning] = useState(() => isAudioBlockedOrLowVolume());
   const [isRingingCall, setIsRingingCall] = useState(() => isIncomingRingtonePlaying());
+  const [checklistActionFeedback, setChecklistActionFeedback] = useState<string | null>(null);
+  const [soundActivatedNotice, setSoundActivatedNotice] = useState<string | null>(null);
+  const [supportPhone, setSupportPhone] = useState<string>(() => getSupportPhoneDisplay());
 
   useEffect(() => {
+    const syncSupportPhone = () => setSupportPhone(getSupportPhoneDisplay());
+    window.addEventListener('race_support_phone_updated', syncSupportPhone);
     const syncRing = () => {
       setIsRingingCall(isIncomingRingtonePlaying());
       if (isAudioBlockedOrLowVolume()) {
@@ -365,9 +377,50 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     return () => {
       unsubRing();
       window.removeEventListener('race_audio_toggle', onAudioToggle);
+      window.removeEventListener('race_support_phone_updated', syncSupportPhone);
       stopIncomingCallRingtone();
+      stopOnlineAudioKeepalive();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOnline) {
+      stopOnlineAudioKeepalive();
+      return;
+    }
+    startOnlineAudioKeepalive();
+    let wakeLockSentinel: any = null;
+    try {
+      const navAny = navigator as any;
+      if (navAny?.wakeLock && typeof navAny.wakeLock.request === 'function') {
+        navAny.wakeLock.request('screen').then((s: any) => {
+          wakeLockSentinel = s;
+        }).catch(() => {});
+      }
+    } catch {}
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        startOnlineAudioKeepalive();
+        unlockDriverCallAudio(false).then((res) => {
+          if (!res.blocked && isAudioEnabled() && !res.lowVolume) {
+            setIsLowVolumeWarning(false);
+          }
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      stopOnlineAudioKeepalive();
+      try {
+        wakeLockSentinel?.release?.().catch?.(() => {});
+      } catch {}
+    };
+  }, [isOnline]);
   const [statusRefreshMessage, setStatusRefreshMessage] = useState<string | null>(null);
 
   const isDocumentsAccepted =
@@ -607,11 +660,22 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     };
 
     fetchSearching();
-    const timer = setInterval(fetchSearching, 3000);
+    const timer = setInterval(fetchSearching, 2500);
+    const handleWakeFetch = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchSearching();
+      }
+    };
+    document.addEventListener('visibilitychange', handleWakeFetch);
+    window.addEventListener('focus', handleWakeFetch);
+    window.addEventListener('pageshow', handleWakeFetch);
     return () => {
       mounted = false;
       unsubscribeRealtime();
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleWakeFetch);
+      window.removeEventListener('focus', handleWakeFetch);
+      window.removeEventListener('pageshow', handleWakeFetch);
     };
   }, [isOnline, isCategoryConfigured, isApprovedDriver, acceptedDriverRide, currentDriver.category, dismissedTick]);
 
@@ -1444,13 +1508,21 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     const nextStatus = !isOnline;
 
     if (nextStatus) {
-      if (!hasAskedDriverSoundPermission()) {
-        setIsSoundPermissionPromptOpen(true);
-        return;
-      }
-      unlockDriverCallAudio(false).then((res) => {
+      // Destravar áudio imediatamente no clique de FICAR ONLINE + tocar 1 beep curto de confirmação
+      markDriverSoundPermissionAsked();
+      setAudioEnabled(true);
+      setIsSoundPermissionPromptOpen(false);
+      const unlockPromise = unlockDriverCallAudio(true);
+      playOnlineConfirmationBeep();
+      startOnlineAudioKeepalive();
+      setSoundActivatedNotice('Som ativado!');
+      setTimeout(() => setSoundActivatedNotice(null), 5000);
+      unlockPromise.then((res) => {
         setIsLowVolumeWarning(res.lowVolume || res.blocked || !isAudioEnabled());
       });
+    } else {
+      stopOnlineAudioKeepalive();
+      setSoundActivatedNotice(null);
     }
 
     executeToggleOnline(nextStatus);
@@ -1912,7 +1984,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     announcedRideIdsRef.current.add(openIncomingRideKey);
     startIncomingCallRingtone({
       rideKey: openIncomingRideKey,
-      maxDurationMs: 30000,
+      maxDurationMs: 0,
       onPlaybackBlocked: () => {
         setIsLowVolumeWarning(true);
       },
@@ -2029,7 +2101,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* ALERTA GRANDE GLOBAL EM TEMPO REAL NA TELA DO MOTORISTA ONLINE */}
+      {/* TELA CHEIA DE CHAMADA PISCANDO: NOVA CORRIDA! (SEM PARAR SOM/VIBRAÇÃO ATÉ ACEITAR OU RECUSAR) */}
       {openIncomingRide && (() => {
         const alertPrice = openIncomingRide.price || 0;
         const alertGrossFare = openIncomingRide.originalPrice ?? alertPrice;
@@ -2046,136 +2118,159 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           ? 'CARTÃO'
           : 'PIX';
         return (
-          <div className="bg-zinc-950 text-white border-4 border-emerald-500 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-fade-in">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                {isRingingCall ? (
-                  <PhoneIncoming className="w-6 h-6 text-emerald-400 animate-bounce shrink-0" />
-                ) : (
-                  <span className="w-4 h-4 rounded-full bg-emerald-400 animate-ping shrink-0" />
-                )}
-                <span className="text-lg sm:text-2xl font-heading font-black text-emerald-400 tracking-wide">
-                  Nova corrida! {formatBRL(driverNetAlert)} para você
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {isRingingCall && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-mono font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/60 px-2.5 py-1 rounded-full">
-                    <Volume2 className="w-3.5 h-3.5 animate-pulse" />
-                    <span>Chamando...</span>
+          <div className="fixed inset-0 z-[1500] bg-black/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+            <div className="bg-zinc-950 text-white border-4 border-emerald-400 rounded-3xl p-5 sm:p-7 max-w-xl w-full shadow-2xl space-y-4 my-auto warning-gentle-blink">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-800 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center animate-bounce shrink-0 shadow-lg">
+                    <PhoneIncoming className="w-7 h-7" />
+                  </div>
+                  <div>
+                    <span className="text-2xl sm:text-3xl font-heading font-black text-emerald-400 tracking-wide block leading-none animate-pulse">
+                      NOVA CORRIDA!
+                    </span>
+                    <span className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider mt-1 block">
+                      {isRingingCall ? 'Chamando... toque para responder' : 'Chamada recebida'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-left sm:text-right bg-emerald-950/80 border border-emerald-400/70 rounded-2xl px-4 py-2.5 shrink-0">
+                  <span className="text-[11px] font-bold uppercase text-emerald-300 block">
+                    Seu ganho ({paymentLabel})
                   </span>
-                )}
-                <span className="text-xs font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full self-start sm:self-center">
-                  Pagamento: {paymentLabel} • Total: {formatBRL(alertPrice)}
-                </span>
-              </div>
-            </div>
-
-            {isCashAlert && (
-              <div className="bg-emerald-600 text-white rounded-2xl px-4 py-3 text-center font-heading font-black text-base sm:text-lg shadow-md">
-                Receber {formatBRL(alertPrice)} em dinheiro no final da corrida
-              </div>
-            )}
-
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 text-sm space-y-3">
-              {/* Dados pessoais do passageiro ficam ocultos até o motorista ACEITAR a corrida */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-emerald-500/20 text-emerald-300 border-3 border-emerald-400 shadow-lg shrink-0 flex flex-col items-center justify-center font-heading font-black">
-                    <User className="w-7 h-7 opacity-90" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-mono font-bold uppercase text-emerald-400 tracking-wider block">
-                      Novo Chamado Próximo
-                    </span>
-                    <p className="font-heading font-black text-lg sm:text-xl text-amber-400 truncate">
-                      Passageiro RACE
-                    </p>
-                    <p className="text-xs text-zinc-400 font-mono truncate">
-                      Nome e contato liberados após aceitar
-                    </p>
-                  </div>
-                </div>
-
-                {/* Foto redonda do MOTORISTA com Nome e Placa */}
-                <div className="flex items-center gap-2.5 bg-zinc-950/90 border border-zinc-700 rounded-2xl px-3 py-2 shrink-0">
-                  {(currentDriver.avatar || currentUser?.avatar) ? (
-                    <img
-                      src={currentDriver.avatar || currentUser?.avatar}
-                      alt={currentDriver.name}
-                      className="w-12 h-12 rounded-full object-cover border-2 border-[#ff6a00] shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-full bg-[#ff6a00]/20 text-[#ff6a00] border-2 border-[#ff6a00] shrink-0 flex items-center justify-center font-heading font-black text-lg">
-                      {(currentDriver.name || 'M').trim().charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-mono text-zinc-400 block truncate max-w-[140px]">
-                      {currentDriver.name}
-                    </span>
-                    <span className="text-xs font-mono font-black text-[#ff6a00] block">
-                      {currentDriver.vehiclePlate || 'Sem placa'}
-                    </span>
-                  </div>
+                  <span className="text-2xl sm:text-3xl font-heading font-black text-white block leading-tight">
+                    {formatBRL(driverNetAlert)}
+                  </span>
+                  <span className="text-[11px] font-mono text-amber-300 block">
+                    Total corrida: {formatBRL(alertPrice)}
+                  </span>
                 </div>
               </div>
 
-              <p className="text-zinc-200 font-semibold">
-                <strong className="text-emerald-400">Origem:</strong> {openIncomingRide.pickup?.address}
-              </p>
-              <p className="text-zinc-200 font-semibold">
-                <strong className="text-[#ff6a00]">Destino:</strong> {openIncomingRide.destination?.address}
-              </p>
-
-              {openIncomingRide.modalityDetails && (
-                <div className="mt-2 pt-2 border-t border-zinc-800 text-xs text-zinc-200 space-y-1">
-                  {normalizeRideCategory(openIncomingRide.category) === 'moto_entrega' ? (
-                    <>
-                      <p>
-                        <strong className="text-amber-400">Entrega:</strong>{' '}
-                        {openIncomingRide.modalityDetails.deliveryDescription} ({openIncomingRide.modalityDetails.deliveryWeight})
-                      </p>
-                      <p>
-                        <strong className="text-amber-400">Destinatário:</strong>{' '}
-                        {openIncomingRide.modalityDetails.recipientName} (contato liberado após aceitar)
-                      </p>
-                      <p>
-                        <strong className="text-amber-400">Quem paga:</strong>{' '}
-                        {openIncomingRide.modalityDetails.whoPays === 'destinatario' ? 'Quem recebe (Destinatário)' : 'Quem envia (Remetente)'}
-                      </p>
-                    </>
-                  ) : normalizeRideCategory(openIncomingRide.category) === 'moto_passageiro' ? (
-                    <p className="text-cyan-300 font-bold">
-                      1 passageiro • Capacete e sem bagagem grande confirmados
-                    </p>
-                  ) : openIncomingRide.modalityDetails.passengerCount ? (
-                    <p className="text-emerald-300 font-bold">
-                      Passageiros: {openIncomingRide.modalityDetails.passengerCount}{' '}
-                      {openIncomingRide.modalityDetails.passengerCount === 1 ? 'pessoa' : 'pessoas'}
-                    </p>
-                  ) : null}
+              {(isLowVolumeWarning || !isAudioEnabled()) && (
+                <div className="bg-yellow-300 text-slate-950 border-2 border-yellow-500 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-black flex items-center justify-between gap-2">
+                  <span>⚠️ Aumente o volume do celular para ouvir a chamada!</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAudioEnabled(true);
+                      unlockDriverCallAudio(true).then((res) => {
+                        setIsLowVolumeWarning(res.lowVolume || res.blocked);
+                      });
+                    }}
+                    className="px-3 py-1 rounded-xl bg-slate-950 text-white text-xs font-black shrink-0 cursor-pointer"
+                  >
+                    Ativar Som
+                  </button>
                 </div>
               )}
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                type="button"
-                onClick={() => acceptIncomingRideHandler(openIncomingRide)}
-                className="sm:col-span-2 min-h-[72px] bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-2xl sm:text-3xl rounded-2xl shadow-xl border-2 border-emerald-400 flex items-center justify-center gap-3 cursor-pointer transition-all uppercase tracking-wider"
-              >
-                <CheckCircle2 className="w-8 h-8 shrink-0" />
-                <span>ACEITAR</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => rejectIncomingRideHandler(openIncomingRide)}
-                className="min-h-[64px] bg-rose-700 hover:bg-rose-600 active:scale-95 text-white font-heading font-black text-lg rounded-2xl shadow-lg border-2 border-rose-500 flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
-              >
-                <XCircle className="w-6 h-6 shrink-0" />
-                <span>RECUSAR</span>
-              </button>
+              {isCashAlert && (
+                <div className="bg-emerald-600 text-white rounded-2xl px-4 py-3 text-center font-heading font-black text-base sm:text-lg shadow-md">
+                  Receber {formatBRL(alertPrice)} em dinheiro no final da corrida
+                </div>
+              )}
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 text-sm space-y-3">
+                {/* Dados pessoais do passageiro ficam ocultos até o motorista ACEITAR a corrida */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-300 border-2 border-emerald-400 shadow-lg shrink-0 flex items-center justify-center font-heading font-black">
+                      <User className="w-6 h-6 opacity-90" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-mono font-bold uppercase text-emerald-400 tracking-wider block">
+                        Novo Chamado Próximo
+                      </span>
+                      <p className="font-heading font-black text-lg text-amber-400 truncate">
+                        Passageiro RACE
+                      </p>
+                      <p className="text-xs text-zinc-400 font-mono truncate">
+                        Nome e contato liberados após aceitar
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-zinc-950/90 border border-zinc-700 rounded-2xl px-3 py-2 shrink-0">
+                    {(currentDriver.avatar || currentUser?.avatar) ? (
+                      <img
+                        src={currentDriver.avatar || currentUser?.avatar}
+                        alt={currentDriver.name}
+                        className="w-10 h-10 rounded-full object-cover border-2 border-[#ff6a00] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-[#ff6a00]/20 text-[#ff6a00] border-2 border-[#ff6a00] shrink-0 flex items-center justify-center font-heading font-black text-base">
+                        {(currentDriver.name || 'M').trim().charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-mono text-zinc-400 block truncate max-w-[130px]">
+                        {currentDriver.name}
+                      </span>
+                      <span className="text-xs font-mono font-black text-[#ff6a00] block">
+                        {currentDriver.vehiclePlate || 'Sem placa'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug">
+                  <strong className="text-emerald-400">Origem:</strong> {openIncomingRide.pickup?.address}
+                </p>
+                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug">
+                  <strong className="text-[#ff6a00]">Destino:</strong> {openIncomingRide.destination?.address}
+                </p>
+
+                {openIncomingRide.modalityDetails && (
+                  <div className="mt-2 pt-2 border-t border-zinc-800 text-xs text-zinc-200 space-y-1">
+                    {normalizeRideCategory(openIncomingRide.category) === 'moto_entrega' ? (
+                      <>
+                        <p>
+                          <strong className="text-amber-400">Entrega:</strong>{' '}
+                          {openIncomingRide.modalityDetails.deliveryDescription} ({openIncomingRide.modalityDetails.deliveryWeight})
+                        </p>
+                        <p>
+                          <strong className="text-amber-400">Destinatário:</strong>{' '}
+                          {openIncomingRide.modalityDetails.recipientName} (contato liberado após aceitar)
+                        </p>
+                        <p>
+                          <strong className="text-amber-400">Quem paga:</strong>{' '}
+                          {openIncomingRide.modalityDetails.whoPays === 'destinatario' ? 'Quem recebe (Destinatário)' : 'Quem envia (Remetente)'}
+                        </p>
+                      </>
+                    ) : normalizeRideCategory(openIncomingRide.category) === 'moto_passageiro' ? (
+                      <p className="text-cyan-300 font-bold">
+                        1 passageiro • Capacete e sem bagagem grande confirmados
+                      </p>
+                    ) : openIncomingRide.modalityDetails.passengerCount ? (
+                      <p className="text-emerald-300 font-bold">
+                        Passageiros: {openIncomingRide.modalityDetails.passengerCount}{' '}
+                        {openIncomingRide.modalityDetails.passengerCount === 1 ? 'pessoa' : 'pessoas'}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => acceptIncomingRideHandler(openIncomingRide)}
+                  className="sm:col-span-2 min-h-[76px] bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-2xl sm:text-3xl rounded-2xl shadow-xl border-2 border-emerald-400 flex items-center justify-center gap-3 cursor-pointer transition-all uppercase tracking-wider"
+                >
+                  <CheckCircle2 className="w-8 h-8 shrink-0" />
+                  <span>ACEITAR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rejectIncomingRideHandler(openIncomingRide)}
+                  className="min-h-[68px] bg-rose-700 hover:bg-rose-600 active:scale-95 text-white font-heading font-black text-xl rounded-2xl shadow-lg border-2 border-rose-500 flex items-center justify-center gap-2 cursor-pointer transition-all uppercase"
+                >
+                  <XCircle className="w-6 h-6 shrink-0" />
+                  <span>RECUSAR</span>
+                </button>
+              </div>
             </div>
           </div>
         );
@@ -2230,7 +2325,109 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       {/* SUBTAB 1: DRIVER DASHBOARD */}
       {activeSubTab === 'dashboard' && (
         <div className="space-y-4">
+          {/* Aviso obrigatório no topo do Painel Motorista e Painel Motoboy (acima do FICAR ONLINE) */}
+          {isOnline ? (
+            <div className="space-y-2">
+              <div className="bg-emerald-600 text-white rounded-2xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-heading font-black">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white radar-pulse shrink-0" />
+                  <CheckCircle className="w-4 h-4 shrink-0" />
+                  <span>Você está ONLINE - GPS e SOM ativos!</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {soundActivatedNotice && (
+                    <span className="bg-black/25 text-white text-xs font-black px-2.5 py-1 rounded-xl">
+                      {soundActivatedNotice}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await testIncomingCallRingtone(3000);
+                      setIsLowVolumeWarning(res.lowVolume);
+                      setChecklistActionFeedback(
+                        res.lowVolume
+                          ? '⚠️ Aumente o volume do celular para ouvir a chamada!'
+                          : '🔊 Som de chamada tocando por 3 segundos!'
+                      );
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-slate-950 font-heading font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
+                  >
+                    <span>🔊 TESTAR SOM</span>
+                  </button>
+                </div>
+              </div>
+              {checklistActionFeedback && (
+                <p className="text-xs font-black text-slate-950 bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2">
+                  {checklistActionFeedback}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="bg-yellow-300 border-2 border-yellow-600 text-slate-950 rounded-3xl p-4 sm:p-5 shadow-lg space-y-3 warning-gentle-blink">
+              <div className="space-y-1.5">
+                <h4 className="font-heading font-black text-sm sm:text-base tracking-tight text-slate-950">
+                  ⚠️ ANTES DE FICAR ONLINE, ATIVE TUDO:
+                </h4>
+                <div className="space-y-1 text-xs sm:text-sm font-extrabold text-slate-950 leading-snug">
+                  <p>✅ 1. GPS LIGADO - Senão o passageiro não te acha!</p>
+                  <p>✅ 2. SOM DE CHAMADA LIGADO - Senão você não ouve a chamada!</p>
+                  <p>✅ 3. CLIQUE EM FICAR ONLINE - Senão nenhuma corrida chega pra você!</p>
+                </div>
+              </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const openedSettings = openAppLocationSettings();
+                    if (openedSettings) {
+                      setChecklistActionFeedback('Abrindo configurações de localização do celular...');
+                    } else if (typeof navigator !== 'undefined' && navigator.geolocation) {
+                      setChecklistActionFeedback('Verificando GPS do celular...');
+                      navigator.geolocation.getCurrentPosition(
+                        () => {
+                          setChecklistActionFeedback('GPS ligado e funcionando!');
+                        },
+                        () => {
+                          setChecklistActionFeedback('Ative a localização nas configurações do celular.');
+                        },
+                        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+                      );
+                    } else {
+                      setChecklistActionFeedback('Ative a localização nas configurações do celular.');
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 active:scale-[0.98] text-white font-heading font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                >
+                  <MapPin className="w-4 h-4 text-yellow-300 shrink-0" />
+                  <span>ATIVAR GPS</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await testIncomingCallRingtone(3000);
+                    setIsLowVolumeWarning(res.lowVolume);
+                    setChecklistActionFeedback(
+                      res.lowVolume
+                        ? '⚠️ Aumente o volume do celular para ouvir a chamada!'
+                        : '🔊 Som de chamada tocando por 3 segundos!'
+                    );
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-yellow-50 active:scale-[0.98] text-slate-950 border-2 border-slate-950 font-heading font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                >
+                  <span>🔊 TESTAR SOM</span>
+                </button>
+              </div>
+
+              {checklistActionFeedback && (
+                <p className="text-xs font-black text-slate-950 bg-yellow-100/90 border border-yellow-600/40 rounded-xl px-3 py-2">
+                  {checklistActionFeedback}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Status & Online Toggle Card in White */}
           <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-md">
@@ -2410,13 +2607,14 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <div className="mt-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl p-3.5 text-xs sm:text-sm font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2">
                   <VolumeX className="w-5 h-5 text-amber-600 shrink-0" />
-                  <span>Aumente o volume para ouvir as chamadas!</span>
+                  <span>⚠️ Aumente o volume do celular para ouvir a chamada!</span>
                 </div>
                 <button
                   type="button"
                   onClick={async () => {
                     setAudioEnabled(true);
                     const res = await unlockDriverCallAudio(true);
+                    playOnlineConfirmationBeep();
                     setIsLowVolumeWarning(res.lowVolume || res.blocked);
                   }}
                   className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-black text-xs shrink-0 cursor-pointer flex items-center justify-center gap-1.5"
@@ -2889,7 +3087,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               onClick={onOpenSupport}
                               className="w-full sm:w-auto px-3.5 py-4 bg-white hover:bg-slate-100 text-slate-800 rounded-2xl text-xs sm:text-sm font-bold cursor-pointer border border-slate-300"
                             >
-                              Suporte 24h
+                              Suporte RACE
                             </button>
                           </div>
                         </div>
@@ -3906,27 +4104,49 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           )}
 
           {/* Quick Support & Help Card */}
-          <div className="bg-white border border-slate-200 rounded-3xl p-5 flex items-center justify-between shadow-md">
-            <div className="flex items-center gap-4">
+          <div className="bg-white border border-slate-200 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+            <div className="flex items-start sm:items-center gap-4">
               <div className="w-12 h-12 rounded-2xl bg-slate-100 text-amber-700 flex items-center justify-center shrink-0">
                 <Headphones className="w-6 h-6" />
               </div>
-              <div>
+              <div className="space-y-0.5">
                 <h5 className="font-heading font-black text-slate-950 text-sm sm:text-base">
-                  Suporte Técnico e Jurídico 24h
+                  Suporte RACE - Precisa de ajuda?
                 </h5>
-                <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                  Linha prioritária para motoristas e motoboys credenciados RACE
+                <p className="text-xs sm:text-sm text-slate-700 font-bold">
+                  📞 Ligar: {supportPhone}
+                </p>
+                <p className="text-xs sm:text-sm text-slate-700 font-bold">
+                  💬 WhatsApp: {supportPhone}
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={onOpenSupport}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-950 text-xs sm:text-sm font-extrabold rounded-xl border border-slate-300 transition-all cursor-pointer"
-            >
-              Falar Agora
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={getSupportTelHref()}
+                className="px-3.5 py-2.5 bg-slate-950 hover:bg-slate-800 text-white text-xs sm:text-sm font-heading font-black rounded-xl transition-all flex items-center gap-1.5"
+              >
+                <Phone className="w-4 h-4 text-amber-400" />
+                <span>LIGAR</span>
+              </a>
+              <a
+                href={getSupportWhatsappUrl()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-heading font-black rounded-xl transition-all flex items-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>WHATSAPP</span>
+              </a>
+              <button
+                type="button"
+                onClick={onOpenSupport}
+                className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-950 text-xs sm:text-sm font-extrabold rounded-xl border border-slate-300 transition-all cursor-pointer"
+              >
+                Suporte RACE
+              </button>
+            </div>
           </div>
         </div>
       )}
