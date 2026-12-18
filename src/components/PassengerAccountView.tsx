@@ -539,11 +539,11 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
 
     try {
       const result = await requestCurrentLocationFast({
-        maxWaitMs: 10000,
+        maxWaitMs: 15000,
         onStatusMessage: (msg) => setGpsStatus(msg),
       });
       if (
-        (result.status === 'ok' || result.status === 'fallback_saved') &&
+        result.status === 'ok' &&
         result.fullAddress &&
         typeof result.lat === 'number' &&
         typeof result.lng === 'number'
@@ -551,11 +551,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
         setActiveAddress(result.fullAddress);
         if (onUpdateAddress) onUpdateAddress(result.fullAddress, result.lat, result.lng);
         setGpsPermissionDenied(false);
-        setGpsStatus(
-          result.status === 'fallback_saved' && result.notice
-            ? result.notice
-            : '📍 Localização GPS atualizada com sucesso!'
-        );
+        setGpsStatus('📍 Localização GPS atualizada com sucesso!');
         return;
       }
       setGpsPermissionDenied(result.errorCode === 'PERMISSION_DENIED');

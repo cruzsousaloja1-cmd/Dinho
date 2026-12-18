@@ -162,9 +162,9 @@ export const DeliveryFlashView: React.FC<DeliveryFlashViewProps> = ({
     setActiveDropdown(null);
 
     try {
-      const result = await requestCurrentLocationFast({ maxWaitMs: 10000 });
+      const result = await requestCurrentLocationFast({ maxWaitMs: 15000 });
       if (
-        (result.status === 'ok' || result.status === 'fallback_saved') &&
+        result.status === 'ok' &&
         result.fullAddress &&
         typeof result.lat === 'number' &&
         typeof result.lng === 'number'
@@ -172,9 +172,6 @@ export const DeliveryFlashView: React.FC<DeliveryFlashViewProps> = ({
         if (setPickup) setPickup({ address: result.fullAddress, lat: result.lat, lng: result.lng });
         setPickupInput(result.fullAddress);
         setGpsPermissionDenied(false);
-        if (result.status === 'fallback_saved' && result.notice) {
-          setGpsErrorNotice(result.notice);
-        }
         return;
       }
       applyManualPickupFallback(result.errorCode === 'PERMISSION_DENIED');

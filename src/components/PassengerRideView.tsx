@@ -19,11 +19,11 @@ import {
   parseStructuredIndaiatubaAddress,
   correctNeighborhoodForIndaiatubaStreet,
   saveStreetAddressOverride,
-  saveLastKnownGpsLocation,
+  clearSavedPickupGpsStorage,
   hasAddressNumber,
   extractAddressNumber,
   openAppLocationSettings,
-  GPS_MANUAL_FALLBACK_MESSAGE,
+  GPS_CHROME_PRECISE_RETRY_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
   AddressSuggestion, 
   POPULAR_DATABASE_LOCATIONS 
@@ -307,8 +307,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [isSearchingPickup, setIsSearchingPickup] = useState(false);
   const [isSearchingDest, setIsSearchingDest] = useState(false);
   const [isLocatingUser, setIsLocatingUser] = useState(false);
-  const [gpsButtonText, setGpsButtonText] = useState('Buscando GPS preciso...');
+  const [gpsButtonText, setGpsButtonText] = useState('Buscando seu GPS...');
   const [gpsDetectedNotice, setGpsDetectedNotice] = useState<string | null>(null);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
   const [gpsErrorNotice, setGpsErrorNotice] = useState<string | null>(null);
   const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
   const [gpsFallbackNotice, setGpsFallbackNotice] = useState<string | null>(null);
@@ -337,6 +338,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const stopVoiceCaptureRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    clearSavedPickupGpsStorage();
     return () => {
       if (stopVoiceCaptureRef.current) {
         stopVoiceCaptureRef.current();
@@ -529,7 +531,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   // Salva edições manuais de rua, número e bairro por nome da rua no localStorage
   const persistPickupStreetEdits = (
     rawAddress: string,
-    coordsOverride?: { lat: number; lng: number }
+    _coordsOverride?: { lat: number; lng: number }
   ) => {
     const parsed = parseStructuredIndaiatubaAddress(rawAddress);
     if (parsed.road.length >= 4 && (parsed.number || parsed.neighborhood.length >= 3)) {
@@ -537,16 +539,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         ? correctNeighborhoodForIndaiatubaStreet(parsed.road, parsed.neighborhood)
         : '';
       saveStreetAddressOverride(parsed.road, parsed.number, cleanNeighborhood);
-      const lat = coordsOverride?.lat ?? gpsPinCoords?.lat ?? pickup?.lat ?? -23.0842;
-      const lng = coordsOverride?.lng ?? gpsPinCoords?.lng ?? pickup?.lng ?? -47.2118;
-      saveLastKnownGpsLocation({
-        lat,
-        lng,
-        fullAddress: rawAddress.trim(),
-        road: parsed.road,
-        number: parsed.number,
-        neighborhood: cleanNeighborhood || 'Centro',
-      });
     }
   };
 
@@ -594,14 +586,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     if (addressValidationError) setAddressValidationError(null);
 
     saveStreetAddressOverride(roadPart, rawNum, finalNeighborhood);
-    saveLastKnownGpsLocation({
-      lat: nextLat,
-      lng: nextLng,
-      fullAddress: updated,
-      road: roadPart,
-      number: rawNum,
-      neighborhood: finalNeighborhood,
-    });
   };
 
   // Handle Automatic Search for Pickup (100% editável, preservando bairro/número editados)
@@ -847,14 +831,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   };
 
   // Detecta a localização GPS REAL via Median Bridge (median_geolocation_ready) + fallback Chrome/AI Studio
-  const applyManualAddressFallback = (permissionDenied: boolean) => {
+  // Erro de GPS: nunca preenche endereço inventado, deixa vazio e orienta liberar localização precisa no Chrome
+  const applyManualAddressFallback = (permissionDenied: boolean, customMessage?: string) => {
+    setPickup(null);
+    setPickupInput('');
+    setGpsDetectedNotice(null);
+    setGpsAccuracyMeters(null);
+    setGpsPinCoords(null);
+    setGpsFallbackNotice(null);
     setGpsPermissionDenied(permissionDenied);
     setGpsErrorNotice(
-      permissionDenied ? GPS_PERMISSION_DENIED_MESSAGE : GPS_MANUAL_FALLBACK_MESSAGE
+      customMessage ||
+        (permissionDenied ? GPS_PERMISSION_DENIED_MESSAGE : GPS_CHROME_PRECISE_RETRY_MESSAGE)
     );
-    setTimeout(() => {
-      pickupTextareaRef.current?.focus();
-    }, 80);
   };
 
   const handleOpenLocationSettings = () => {
@@ -867,24 +856,31 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const handleUseCurrentLocation = async () => {
     if (isLocatingUser) return;
 
+    // Apaga imediatamente qualquer endereço anterior e cache salvo antes de buscar posição NOVA
+    clearSavedPickupGpsStorage();
+    setPickup(null);
+    setPickupInput('');
+    setPickupSuggestions([]);
     setIsLocatingUser(true);
-    setGpsButtonText('Buscando GPS...');
+    setGpsButtonText('Buscando seu GPS...');
     setGpsDetectedNotice(null);
+    setGpsAccuracyMeters(null);
     setGpsErrorNotice(null);
     setGpsPermissionDenied(false);
     setGpsFallbackNotice(null);
     setGpsPinCoords(null);
+    setManualPickupNumber('');
     if (addressValidationError) setAddressValidationError(null);
     setActiveDropdown(null);
 
     try {
       const result = await requestCurrentLocationFast({
-        maxWaitMs: 10000,
+        maxWaitMs: 15000,
         onStatusMessage: (msg) => setGpsButtonText(msg),
       });
 
       if (
-        (result.status === 'ok' || result.status === 'fallback_saved') &&
+        result.status === 'ok' &&
         result.fullAddress &&
         typeof result.lat === 'number' &&
         typeof result.lng === 'number'
@@ -896,14 +892,16 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         });
         setPickupInput(result.fullAddress);
         setGpsDetectedNotice(result.fullAddress);
+        setGpsAccuracyMeters(
+          typeof result.accuracy === 'number' && Number.isFinite(result.accuracy)
+            ? Math.round(result.accuracy)
+            : null
+        );
         setGpsPinCoords({ lat: result.lat, lng: result.lng });
         setGpsPermissionDenied(false);
         setGpsErrorNotice(null);
+        setGpsFallbackNotice(null);
         onRouteSearched?.(false);
-
-        if (result.notice) {
-          setGpsFallbackNotice(result.notice);
-        }
 
         if (!hasAddressNumber(result.fullAddress)) {
           setAddressValidationError(
@@ -914,9 +912,12 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         return;
       }
 
-      applyManualAddressFallback(result.errorCode === 'PERMISSION_DENIED');
+      applyManualAddressFallback(
+        result.errorCode === 'PERMISSION_DENIED',
+        result.errorMessage
+      );
     } catch {
-      applyManualAddressFallback(false);
+      applyManualAddressFallback(false, GPS_CHROME_PRECISE_RETRY_MESSAGE);
     } finally {
       setIsLocatingUser(false);
     }
@@ -1869,7 +1870,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               {isLocatingUser ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-white shrink-0" />
-                  <span>{gpsButtonText || 'Buscando GPS preciso...'}</span>
+                  <span>{gpsButtonText || 'Buscando seu GPS...'}</span>
                 </>
               ) : (
                 <>
@@ -1898,7 +1899,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 setActiveDropdown('pickup');
                 if (!pickupSuggestions.length) setPickupSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
               }}
-              placeholder="Ex: Rua Adélia Philomena Mattioni, 420 - Jardim do Sol, Indaiatuba-SP"
+              placeholder="Toque em Meu GPS ou digite seu endereço de saída"
               style={{
                 width: '100%',
                 whiteSpace: 'normal',
@@ -1920,13 +1921,17 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  clearSavedPickupGpsStorage();
                   setPickupInput('');
                   setPickup(null);
+                  setPickupSuggestions([]);
                   setGpsDetectedNotice(null);
+                  setGpsAccuracyMeters(null);
                   setGpsErrorNotice(null);
                   setGpsPermissionDenied(false);
                   setGpsFallbackNotice(null);
                   setGpsPinCoords(null);
+                  setManualPickupNumber('');
                   onRouteSearched?.(false);
                 }}
                 className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-800 cursor-pointer p-1"
@@ -1937,7 +1942,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             )}
           </div>
 
-          {/* Barra rápida: Usar minha localização + Permitir localização (quando negado) + aviso leve sem travar */}
+          {/* Barra rápida: Usar minha localização + status de busca/erro */}
           <div className="mt-2 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -1953,7 +1958,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 )}
                 <span>
                   {isLocatingUser
-                    ? 'Buscando localização...'
+                    ? 'Buscando seu GPS...'
                     : gpsErrorNotice
                     ? 'Tentar de novo'
                     : 'Usar minha localização'}
@@ -1970,38 +1975,17 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   <span>Abrir Configurações</span>
                 </button>
               )}
-
-              {gpsErrorNotice && !gpsPermissionDenied && (
-                <span className="text-xs font-bold text-slate-600">
-                  {gpsErrorNotice}
-                </span>
-              )}
             </div>
 
-            {gpsPermissionDenied && (
-              <div className="bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-xs font-semibold text-amber-950 leading-relaxed">
-                {GPS_PERMISSION_DENIED_MESSAGE}
+            {(gpsPermissionDenied || gpsErrorNotice) && (
+              <div className="bg-amber-50 border-2 border-amber-400 rounded-xl px-3 py-2.5 text-xs font-bold text-amber-950 leading-relaxed flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  {gpsErrorNotice || GPS_PERMISSION_DENIED_MESSAGE}
+                </span>
               </div>
             )}
           </div>
-
-          {/* Aviso de fallback para última localização salva */}
-          {gpsFallbackNotice && (
-            <div className="mt-2.5 p-3 bg-amber-50 border-2 border-amber-400 rounded-2xl flex items-start justify-between gap-2 text-xs sm:text-sm text-amber-950 font-bold animate-fade-in shadow-xs">
-              <div className="flex items-start gap-2 min-w-0 flex-1">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span className="leading-snug">{gpsFallbackNotice}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGpsFallbackNotice(null)}
-                className="text-amber-700 hover:text-amber-950 font-bold text-xs cursor-pointer p-0.5 shrink-0"
-                title="Fechar"
-              >
-                ✕
-              </button>
-            </div>
-          )}
 
           {/* 3. Alerta de Validação: Se endereço não tiver número */}
           {!hasAddressNumber(pickupInput) && pickupInput.trim().length > 3 && (
@@ -2039,19 +2023,32 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </div>
           )}
 
-          {/* Endereço de Saída detectado pelo Meu GPS (somente texto, sem mapa na tela de digitação) */}
+          {/* Endereço de Saída detectado pelo Meu GPS (com precisão em metros) */}
           {gpsDetectedNotice && (
             <div className="mt-2.5 animate-fade-in">
               <div className="flex items-start justify-between gap-2 bg-emerald-50 border-2 border-emerald-300 px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm text-emerald-950 font-bold shadow-xs min-w-0">
                 <div className="flex items-start gap-2 min-w-0 flex-1">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 radar-pulse shrink-0 mt-1" />
-                  <span className="text-emerald-800 font-black uppercase font-mono shrink-0">GPS:</span>
-                  <span className="text-slate-900 font-extrabold whitespace-normal break-words leading-snug text-left">{gpsDetectedNotice}</span>
+                  <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                    <div className="flex items-start gap-1.5 flex-wrap">
+                      <span className="text-emerald-800 font-black uppercase font-mono shrink-0">GPS:</span>
+                      <span className="text-slate-900 font-extrabold whitespace-normal break-words leading-snug">
+                        {gpsDetectedNotice}
+                      </span>
+                    </div>
+                    {gpsAccuracyMeters !== null && (
+                      <p className="text-[11px] sm:text-xs font-bold text-emerald-800">
+                        Precisão: {gpsAccuracyMeters} metros
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
+                    clearSavedPickupGpsStorage();
                     setGpsDetectedNotice(null);
+                    setGpsAccuracyMeters(null);
                     setGpsPinCoords(null);
                   }}
                   className="text-emerald-700 hover:text-emerald-950 font-bold text-xs ml-1 cursor-pointer p-0.5 shrink-0"
@@ -3886,7 +3883,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   {isLocatingUser ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin text-white" />
-                      <span>{gpsButtonText || 'Buscando GPS preciso...'}</span>
+                      <span>{gpsButtonText || 'Buscando seu GPS...'}</span>
                     </>
                   ) : (
                     <>

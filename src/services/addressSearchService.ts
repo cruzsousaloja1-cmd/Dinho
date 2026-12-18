@@ -379,26 +379,29 @@ export function isCoordsWithinIndaiatuba(lat: number, lng: number): boolean {
   return lat >= -23.225 && lat <= -22.985 && lng >= -47.345 && lng <= -47.105;
 }
 
-export const DEFAULT_MANUAL_PICKUP_EXAMPLE =
-  'Rua Adélia Philomena Mattioni, 420 - Jardim do Sol, Indaiatuba-SP';
+export const GPS_MANUAL_FALLBACK_MESSAGE =
+  'Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
 
-export const DEFAULT_MANUAL_PICKUP_COORDS = {
-  lat: -23.1128,
-  lng: -47.2245,
-};
-
-export const GPS_MANUAL_FALLBACK_MESSAGE = 'Digite o endereço na mão';
+export const GPS_CHROME_PRECISE_RETRY_MESSAGE =
+  'Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
 
 export const GPS_PERMISSION_DENIED_MESSAGE =
-  'Permissão de localização negada. Vá em Configurações do celular > RACE > Permissões > Localização > Permitir o tempo todo, e clique em MEU GPS de novo.';
+  'Permissão de localização negada. Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
 
-const GPS_PERMISSION_OR_CITY_ERROR = GPS_MANUAL_FALLBACK_MESSAGE;
+const GPS_PERMISSION_OR_CITY_ERROR = GPS_CHROME_PRECISE_RETRY_MESSAGE;
 
-export const GPS_FALLBACK_SAVED_NOTICE =
-  'Usando última localização, ligue o GPS para mais precisão';
-
-const LAST_GPS_LOCATION_STORAGE_KEY = 'race_last_gps_location';
+const LEGACY_GPS_LOCATION_STORAGE_KEY = 'race_last_gps_location';
 const STREET_OVERRIDES_STORAGE_KEY = 'race_saved_street_overrides_v1';
+
+export function clearSavedPickupGpsStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(LEGACY_GPS_LOCATION_STORAGE_KEY);
+    localStorage.removeItem(STREET_OVERRIDES_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface MedianBridgeWindow {
   __MEDIAN_GEOLOCATION_READY__?: boolean;
@@ -768,58 +771,7 @@ export function saveStreetAddressOverride(
   }
 }
 
-export interface SavedGpsLocation {
-  lat: number;
-  lng: number;
-  fullAddress: string;
-  road: string;
-  number: string;
-  neighborhood: string;
-  savedAt: number;
-}
-
-export function saveLastKnownGpsLocation(loc: Omit<SavedGpsLocation, 'savedAt'>): void {
-  if (typeof window === 'undefined') return;
-  if (!isCoordsWithinIndaiatuba(loc.lat, loc.lng) || !loc.fullAddress.trim()) return;
-  try {
-    const payload: SavedGpsLocation = {
-      ...loc,
-      savedAt: Date.now(),
-    };
-    localStorage.setItem(LAST_GPS_LOCATION_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-export function getLastKnownGpsLocation(): SavedGpsLocation | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(LAST_GPS_LOCATION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedGpsLocation>;
-    if (
-      typeof parsed?.lat === 'number' &&
-      typeof parsed?.lng === 'number' &&
-      typeof parsed?.fullAddress === 'string' &&
-      parsed.fullAddress.trim().length > 3 &&
-      isCoordsWithinIndaiatuba(parsed.lat, parsed.lng)
-    ) {
-      return {
-        lat: parsed.lat,
-        lng: parsed.lng,
-        fullAddress: parsed.fullAddress.trim(),
-        road: String(parsed.road || '').trim(),
-        number: String(parsed.number || '').trim(),
-        neighborhood: String(parsed.neighborhood || 'Centro').trim(),
-        savedAt: Number(parsed.savedAt || Date.now()),
-      };
-    }
-  } catch {
-    // ignore parse errors
-  }
-  return null;
-}
+// Cache de última localização GPS removido permanentemente para nunca retornar endereço antigo/fixo.
 
 /**
  * Converte latitude e longitude reais em endereço de saída SOMENTE de Indaiatuba-SP
@@ -983,34 +935,12 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<{
     };
   }
 
-  let finalNeighborhood = correctNeighborhoodForIndaiatubaStreet(road, neighborhood);
-  let finalNumber = houseNumber;
-
-  const streetOverride = getStreetAddressOverride(road);
-  if (streetOverride) {
-    if (!finalNumber && streetOverride.number) {
-      finalNumber = streetOverride.number;
-    }
-    if (streetOverride.neighborhood) {
-      finalNeighborhood = correctNeighborhoodForIndaiatubaStreet(
-        road,
-        streetOverride.neighborhood
-      );
-    }
-  }
+  const finalNeighborhood = correctNeighborhoodForIndaiatubaStreet(road, neighborhood);
+  const finalNumber = houseNumber;
 
   const fullAddress = finalNumber
     ? `${road}, ${finalNumber} - ${finalNeighborhood}, Indaiatuba-SP`
     : `${road} - ${finalNeighborhood}, Indaiatuba-SP`;
-
-  saveLastKnownGpsLocation({
-    lat,
-    lng,
-    fullAddress,
-    road,
-    number: finalNumber,
-    neighborhood: finalNeighborhood,
-  });
 
   return {
     success: true,
@@ -1155,7 +1085,7 @@ export type GpsErrorCode =
   | 'GEOCODE_FAILED';
 
 export interface FastGpsLookupResult {
-  status: 'ok' | 'fallback_saved' | 'outside_indaiatuba' | 'error';
+  status: 'ok' | 'outside_indaiatuba' | 'error';
   errorCode?: GpsErrorCode;
   lat?: number;
   lng?: number;
@@ -1175,56 +1105,48 @@ export interface FastGpsLookupOptions {
 }
 
 /**
- * Busca localização atual compatível com APK do Median (median_geolocation_ready + JS Bridge)
- * e com Chrome / AI Studio / PWA via navigator.geolocation.getCurrentPosition:
- * 1. No Median Android WebView: aguarda median_geolocation_ready() e chama o JavaScript Bridge
- *    para ativar Location Services e solicitar permissão de localização em runtime.
- * 2. Quando o Bridge não estiver disponível (Chrome / AI Studio), usa navigator.geolocation.getCurrentPosition
- *    com enableHighAccuracy: true, timeout: 10000, maximumAge: 0.
- * 3. Trata PERMISSION_DENIED com orientação clara e sem travar a digitação manual.
+ * Busca posição NOVA do celular com alta precisão (sem cache, sem última localização):
+ * - Usa enableHighAccuracy: true, timeout: 15000ms, maximumAge: 0
+ * - Refina via watchPosition por até 15s para evitar amostra inicial imprecisa de torre/IP
+ * - Retorna precisão em metros junto com rua, número e bairro reais
+ * - Em caso de erro/permissão negada/GPS desligado, retorna erro claro sem inventar endereço
  */
 export async function requestCurrentLocationFast(
   options?: FastGpsLookupOptions
 ): Promise<FastGpsLookupResult> {
-  const timeoutMs = options?.maxWaitMs ?? 10000;
+  clearSavedPickupGpsStorage();
+  const timeoutMs = options?.maxWaitMs ?? 15000;
   const inMedian = isMedianWebView();
 
-  const buildFallbackOrError = (
-    allowFallback: boolean,
-    errorCode: GpsErrorCode
-  ): FastGpsLookupResult => {
-    if (allowFallback) {
-      const saved = getLastKnownGpsLocation();
-      if (saved) {
-        return {
-          status: 'fallback_saved',
-          lat: saved.lat,
-          lng: saved.lng,
-          fullAddress: saved.fullAddress,
-          road: saved.road,
-          number: saved.number,
-          neighborhood: saved.neighborhood,
-          notice: GPS_FALLBACK_SAVED_NOTICE,
-        };
-      }
+  const buildErrorResult = (errorCode: GpsErrorCode): FastGpsLookupResult => {
+    let errorMessage = GPS_CHROME_PRECISE_RETRY_MESSAGE;
+    if (errorCode === 'PERMISSION_DENIED') {
+      errorMessage =
+        'Permissão de localização negada. Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
+    } else if (errorCode === 'TIMEOUT' || errorCode === 'POSITION_UNAVAILABLE') {
+      errorMessage =
+        'GPS desligado ou sem sinal preciso no momento. Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
+    } else if (errorCode === 'OUTSIDE_CITY' || errorCode === 'GEOCODE_FAILED') {
+      errorMessage =
+        'Não foi possível identificar sua rua atual. Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
+    } else if (errorCode === 'UNSUPPORTED') {
+      errorMessage =
+        'GPS indisponível neste aparelho. Libere a localização precisa do Chrome e toque em Meu GPS de novo.';
     }
     return {
       status: 'error',
       errorCode,
-      errorMessage:
-        errorCode === 'PERMISSION_DENIED'
-          ? GPS_PERMISSION_DENIED_MESSAGE
-          : GPS_MANUAL_FALLBACK_MESSAGE,
+      errorMessage,
     };
   };
 
-  const resolveFromPosition = async (
-    pos: GeolocationPosition,
-    isNetworkFallback = false
-  ): Promise<FastGpsLookupResult> => {
+  const resolveFromPosition = async (pos: GeolocationPosition): Promise<FastGpsLookupResult> => {
     const lat = pos.coords.latitude;
     const lng = pos.coords.longitude;
-    const accuracy = typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : undefined;
+    const accuracy =
+      typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+        ? Math.round(pos.coords.accuracy)
+        : undefined;
 
     try {
       const geoResult = await reverseGeocodeCoords(lat, lng);
@@ -1232,11 +1154,12 @@ export async function requestCurrentLocationFast(
         return {
           status: 'outside_indaiatuba',
           errorCode: 'OUTSIDE_CITY',
-          errorMessage: GPS_MANUAL_FALLBACK_MESSAGE,
+          errorMessage:
+            'Localização fora de Indaiatuba-SP. Libere a localização precisa do Chrome e toque em Meu GPS de novo.',
         };
       }
       if (!geoResult.success || !geoResult.fullAddress) {
-        return buildFallbackOrError(true, 'GEOCODE_FAILED');
+        return buildErrorResult('GEOCODE_FAILED');
       }
       return {
         status: 'ok',
@@ -1247,33 +1170,97 @@ export async function requestCurrentLocationFast(
         road: geoResult.road,
         number: geoResult.number,
         neighborhood: geoResult.neighborhood,
-        notice: isNetworkFallback
-          ? 'Localização aproximada capturada — confira o número se necessário.'
-          : undefined,
       };
     } catch {
-      return buildFallbackOrError(true, 'GEOCODE_FAILED');
+      return buildErrorResult('GEOCODE_FAILED');
     }
   };
 
-  const getPositionOnce = (
-    geoOptions: PositionOptions
-  ): Promise<{ pos?: GeolocationPosition; errCode?: number }> =>
+  const acquireFreshHighAccuracyPosition = (): Promise<{
+    pos?: GeolocationPosition;
+    errCode?: number;
+  }> =>
     new Promise((resolve) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         resolve({ errCode: -1 });
         return;
       }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ pos }),
-        (err) => resolve({ errCode: err?.code ?? 2 }),
-        geoOptions
+
+      let settled = false;
+      let watchId: number | null = null;
+      let bestPos: GeolocationPosition | null = null;
+      let overallTimer: ReturnType<typeof setTimeout> | null = null;
+      let settleBestTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const finish = (result: { pos?: GeolocationPosition; errCode?: number }) => {
+        if (settled) return;
+        settled = true;
+        if (overallTimer) clearTimeout(overallTimer);
+        if (settleBestTimer) clearTimeout(settleBestTimer);
+        if (watchId !== null) {
+          try {
+            navigator.geolocation.clearWatch(watchId);
+          } catch {}
+        }
+        resolve(result);
+      };
+
+      overallTimer = setTimeout(() => {
+        if (bestPos && bestPos.coords.accuracy <= 350) {
+          finish({ pos: bestPos });
+        } else {
+          finish({ errCode: 3 });
+        }
+      }, timeoutMs);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (settled) return;
+          const acc = typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : 9999;
+
+          if (!bestPos || acc < bestPos.coords.accuracy) {
+            bestPos = pos;
+          }
+
+          // Amostra GPS precisa (<= 45m): usa imediatamente
+          if (acc <= 45) {
+            finish({ pos });
+            return;
+          }
+
+          options?.onStatusMessage?.(`Buscando seu GPS... (${Math.round(acc)}m)`);
+
+          // Se vier amostra intermediária (ex: Wi-Fi ~50-250m), aguarda até 5.5s por amostra ainda mais precisa
+          if (acc <= 250 && !settleBestTimer) {
+            settleBestTimer = setTimeout(() => {
+              if (bestPos && bestPos.coords.accuracy <= 250) {
+                finish({ pos: bestPos });
+              }
+            }, 5500);
+          }
+        },
+        (err) => {
+          if (err?.code === 1) {
+            finish({ errCode: 1 });
+            return;
+          }
+          if (bestPos && bestPos.coords.accuracy <= 350) {
+            finish({ pos: bestPos });
+            return;
+          }
+          finish({ errCode: err?.code ?? 2 });
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: timeoutMs,
+          maximumAge: 0,
+        }
       );
     });
 
   // 1. No APK do Median: espera median_geolocation_ready() + chama Bridge de permissão em runtime
   if (inMedian) {
-    options?.onStatusMessage?.('Ativando GPS do app...');
+    options?.onStatusMessage?.('Buscando seu GPS...');
     await Promise.allSettled([
       waitForMedianGeolocationReady(2500),
       requestMedianRuntimeLocationPermission(),
@@ -1282,61 +1269,35 @@ export async function requestCurrentLocationFast(
   }
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    return buildFallbackOrError(true, 'UNSUPPORTED');
+    return buildErrorResult('UNSUPPORTED');
   }
 
-  options?.onStatusMessage?.('Buscando GPS...');
+  options?.onStatusMessage?.('Buscando seu GPS...');
 
-  // 2. Tentativa principal: alta precisão, timeout 10s
-  let attempt = await getPositionOnce({
-    enableHighAccuracy: true,
-    timeout: timeoutMs,
-    maximumAge: 0,
-  });
+  // 2. Busca posição NOVA em alta precisão por até 15s (sem cache, sem fallback de localização antiga)
+  let attempt = await acquireFreshHighAccuracyPosition();
 
   if (attempt.pos) {
-    return resolveFromPosition(attempt.pos, false);
+    return resolveFromPosition(attempt.pos);
   }
 
   // Se dentro do Median deu PERMISSION_DENIED na 1ª chamada, aciona Bridge mais uma vez e retenta
   if (inMedian && attempt.errCode === 1) {
-    options?.onStatusMessage?.('Pedindo permissão GPS...');
+    options?.onStatusMessage?.('Buscando seu GPS...');
     await requestMedianRuntimeLocationPermission();
     await waitForMedianGeolocationReady(2000);
     await new Promise((r) => setTimeout(r, 700));
 
-    attempt = await getPositionOnce({
-      enableHighAccuracy: true,
-      timeout: timeoutMs,
-      maximumAge: 0,
-    });
+    attempt = await acquireFreshHighAccuracyPosition();
     if (attempt.pos) {
-      return resolveFromPosition(attempt.pos, false);
+      return resolveFromPosition(attempt.pos);
     }
   }
 
   if (attempt.errCode === 1) {
-    return buildFallbackOrError(false, 'PERMISSION_DENIED');
+    return buildErrorResult('PERMISSION_DENIED');
   }
 
-  // 3. Tentativa rápida por rede/Wi-Fi se satélite der timeout/indisponível
-  const fallbackAttempt = await getPositionOnce({
-    enableHighAccuracy: false,
-    timeout: 5000,
-    maximumAge: 60000,
-  });
-
-  if (fallbackAttempt.pos) {
-    return resolveFromPosition(fallbackAttempt.pos, true);
-  }
-
-  if (fallbackAttempt.errCode === 1) {
-    return buildFallbackOrError(false, 'PERMISSION_DENIED');
-  }
-
-  return buildFallbackOrError(
-    true,
-    fallbackAttempt.errCode === 3 ? 'TIMEOUT' : 'POSITION_UNAVAILABLE'
-  );
+  return buildErrorResult(attempt.errCode === 3 ? 'TIMEOUT' : 'POSITION_UNAVAILABLE');
 }
 
