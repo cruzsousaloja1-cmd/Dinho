@@ -77,9 +77,11 @@ import {
 import {
   VOICE_NOT_UNDERSTOOD_MESSAGE,
   ensureMicrophonePermission,
+  searchVoiceDestinationPlaces,
   speakVoiceFeedbackPtBr,
   startPortugueseVoiceCapture,
   type ParsedVoiceRideCommand,
+  type VoicePlaceCandidate,
 } from '../services/voiceRideService';
 import {
   createAsaasPixPayment,
@@ -314,6 +316,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [manualPickupNumber, setManualPickupNumber] = useState('');
   const pickupNumberInputRef = useRef<HTMLInputElement | null>(null);
   const pickupTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const destTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [fullscreenAddressField, setFullscreenAddressField] = useState<'pickup' | 'destination' | null>(null);
 
   // Rating modal state
@@ -324,11 +327,12 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const searchTimeoutRef = useRef<any>(null);
 
   // Pedido de corrida por voz (Passageiro)
-  const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'confirm' | 'error'>('idle');
+  const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'searching' | 'confirm' | 'error'>('idle');
   const [voiceSpokenText, setVoiceSpokenText] = useState('');
   const [voiceInterimText, setVoiceInterimText] = useState('');
-  const [voiceParsedOrigin, setVoiceParsedOrigin] = useState('');
-  const [voiceParsedDestination, setVoiceParsedDestination] = useState('');
+  const [voiceDestCandidates, setVoiceDestCandidates] = useState<VoicePlaceCandidate[]>([]);
+  const [selectedVoiceCandidateIdx, setSelectedVoiceCandidateIdx] = useState(0);
+  const [voiceOriginCandidate, setVoiceOriginCandidate] = useState<VoicePlaceCandidate | null>(null);
   const [voiceErrorMessage, setVoiceErrorMessage] = useState('');
   const stopVoiceCaptureRef = useRef<(() => void) | null>(null);
 
@@ -679,6 +683,23 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setActiveDropdown(null);
   };
 
+  // Cancelar captura / cartão de voz e ir digitar manualmente
+  const handleSwitchVoiceToTyping = () => {
+    if (stopVoiceCaptureRef.current) {
+      stopVoiceCaptureRef.current();
+      stopVoiceCaptureRef.current = null;
+    }
+    setVoiceInterimText('');
+    setVoiceDestCandidates([]);
+    setSelectedVoiceCandidateIdx(0);
+    setVoiceOriginCandidate(null);
+    setVoiceErrorMessage('');
+    setVoiceStatus('idle');
+    setTimeout(() => {
+      destTextareaRef.current?.focus();
+    }, 60);
+  };
+
   // Cancelar captura de voz ativa
   const handleCancelVoiceListening = () => {
     if (stopVoiceCaptureRef.current) {
@@ -686,6 +707,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       stopVoiceCaptureRef.current = null;
     }
     setVoiceInterimText('');
+    setVoiceDestCandidates([]);
+    setSelectedVoiceCandidateIdx(0);
+    setVoiceOriginCandidate(null);
     setVoiceStatus('idle');
   };
 
@@ -710,8 +734,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setVoiceErrorMessage('');
     setVoiceInterimText('');
     setVoiceSpokenText('');
-    setVoiceParsedOrigin('');
-    setVoiceParsedDestination('');
+    setVoiceDestCandidates([]);
+    setSelectedVoiceCandidateIdx(0);
+    setVoiceOriginCandidate(null);
     setVoiceStatus('listening');
 
     const perm = await ensureMicrophonePermission();
@@ -735,49 +760,31 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         stopVoiceCaptureRef.current = null;
         setVoiceInterimText('');
         setVoiceSpokenText(parsed.rawTranscript);
-        setVoiceParsedOrigin(parsed.originText || '');
-        setVoiceParsedDestination(parsed.destinationText);
-        setVoiceStatus('confirm');
+        setVoiceStatus('searching');
         if (addressValidationError) setAddressValidationError(null);
-        onRouteSearched?.(false);
+        setActiveDropdown(null);
 
-        // Se o passageiro falou origem também, preenche e busca origem automaticamente
-        if (parsed.originText) {
-          setPickupInput(parsed.originText);
-          setIsSearchingPickup(true);
-          try {
-            const originMatches = await searchAddressAutocomplete(parsed.originText);
-            setPickupSuggestions(originMatches);
-            if (originMatches.length > 0) {
-              setPickup({
-                address: originMatches[0].label,
-                lat: originMatches[0].lat,
-                lng: originMatches[0].lng,
-              });
-            }
-          } catch {
-          } finally {
-            setIsSearchingPickup(false);
-          }
-        }
-
-        // Preenche o campo de destino automaticamente e já busca o endereço na lista
-        setDestInput(parsed.destinationText);
-        setActiveDropdown('destination');
-        setIsSearchingDest(true);
         try {
-          const destMatches = await searchAddressAutocomplete(parsed.destinationText);
-          setDestSuggestions(destMatches);
-          if (destMatches.length > 0) {
-            setDestination({
-              address: parsed.destinationText,
-              lat: destMatches[0].lat,
-              lng: destMatches[0].lng,
-            });
+          const [originResults, destResults] = await Promise.all([
+            parsed.originText ? searchVoiceDestinationPlaces(parsed.originText) : Promise.resolve([]),
+            searchVoiceDestinationPlaces(parsed.destinationText),
+          ]);
+
+          if (!destResults || destResults.length === 0) {
+            setVoiceStatus('error');
+            setVoiceErrorMessage(VOICE_NOT_UNDERSTOOD_MESSAGE);
+            speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+            return;
           }
+
+          setVoiceOriginCandidate(originResults[0] || null);
+          setVoiceDestCandidates(destResults.slice(0, 3));
+          setSelectedVoiceCandidateIdx(0);
+          setVoiceStatus('confirm');
         } catch {
-        } finally {
-          setIsSearchingDest(false);
+          setVoiceStatus('error');
+          setVoiceErrorMessage(VOICE_NOT_UNDERSTOOD_MESSAGE);
+          speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
         }
       },
       onError: (reason) => {
@@ -794,57 +801,39 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     });
   };
 
-  // Confirmar endereço falado pelo passageiro
-  const handleConfirmVoiceDestination = async () => {
-    const spokenDest = voiceParsedDestination || destInput;
-    const spokenOrigin = voiceParsedOrigin;
-
-    if (spokenOrigin) {
-      let originMatch = pickupSuggestions[0];
-      if (!originMatch && spokenOrigin.trim().length >= 2) {
-        try {
-          const res = await searchAddressAutocomplete(spokenOrigin);
-          setPickupSuggestions(res);
-          originMatch = res[0];
-        } catch {}
-      }
-      if (originMatch) {
-        setPickup({
-          address: originMatch.label,
-          lat: originMatch.lat,
-          lng: originMatch.lng,
-        });
-        setPickupInput(originMatch.label);
-        persistPickupStreetEdits(originMatch.label, {
-          lat: originMatch.lat,
-          lng: originMatch.lng,
-        });
-      }
+  // Só preenche origem/destino quando o passageiro tocar em CONFIRMAR
+  const handleConfirmVoiceDestination = () => {
+    const chosenDest = voiceDestCandidates[selectedVoiceCandidateIdx] || voiceDestCandidates[0];
+    if (!chosenDest) {
+      handleSwitchVoiceToTyping();
+      return;
     }
 
-    let destMatch = destSuggestions[0];
-    if (!destMatch && spokenDest.trim().length >= 2) {
-      setIsSearchingDest(true);
-      try {
-        const res = await searchAddressAutocomplete(spokenDest);
-        setDestSuggestions(res);
-        destMatch = res[0];
-      } catch {
-      } finally {
-        setIsSearchingDest(false);
-      }
-    }
-
-    if (destMatch) {
-      setDestination({
-        address: destMatch.label,
-        lat: destMatch.lat,
-        lng: destMatch.lng,
+    if (voiceOriginCandidate) {
+      setPickup({
+        address: voiceOriginCandidate.fullAddress,
+        lat: voiceOriginCandidate.lat,
+        lng: voiceOriginCandidate.lng,
       });
-      setDestInput(destMatch.label);
+      setPickupInput(voiceOriginCandidate.fullAddress);
+      persistPickupStreetEdits(voiceOriginCandidate.fullAddress, {
+        lat: voiceOriginCandidate.lat,
+        lng: voiceOriginCandidate.lng,
+      });
     }
+
+    setDestination({
+      address: chosenDest.fullAddress,
+      lat: chosenDest.lat,
+      lng: chosenDest.lng,
+    });
+    setDestInput(chosenDest.fullAddress);
+    onRouteSearched?.(false);
 
     if (addressValidationError) setAddressValidationError(null);
+    setVoiceDestCandidates([]);
+    setSelectedVoiceCandidateIdx(0);
+    setVoiceOriginCandidate(null);
     setVoiceStatus('idle');
     setActiveDropdown(null);
   };
@@ -2127,6 +2116,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           <div className="flex items-stretch gap-2.5 w-full min-w-0">
             <div className="relative flex-1 min-w-0">
               <textarea
+                ref={destTextareaRef}
                 rows={2}
                 value={destInput}
                 onChange={(e) => handleDestChange(e.target.value.replace(/\r?\n/g, ' '))}
@@ -2211,7 +2201,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     </p>
                   ) : (
                     <p className="text-[11px] font-semibold text-rose-800 mt-0.5">
-                      Ex: “Centro”, “Hospital”, ou “Estou na Rua X e quero ir para o Centro”
+                      Ex: “Quero ir no Hospital Dia”, “Polo Shopping” ou “Rua Adélia Philomena Mattioni 420”
                     </p>
                   )}
                 </div>
@@ -2226,32 +2216,92 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </div>
           )}
 
-          {/* Confirmação do que o passageiro falou */}
-          {voiceStatus === 'confirm' && voiceSpokenText && (
-            <div className="mt-2.5 p-3.5 bg-emerald-50 border-2 border-emerald-500 rounded-2xl space-y-2.5 animate-fade-in shadow-sm">
+          {/* Buscando lugar completo em Indaiatuba */}
+          {voiceStatus === 'searching' && (
+            <div className="mt-2.5 p-3.5 bg-amber-50 border-2 border-amber-400 rounded-2xl flex items-center gap-2.5 animate-fade-in shadow-sm">
+              <Loader2 className="w-5 h-5 text-amber-600 animate-spin shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black text-slate-950 break-words">
+                  Você disse: {voiceSpokenText}
+                </p>
+                <p className="text-xs font-bold text-amber-900">
+                  Buscando endereço completo com número e bairro em Indaiatuba...
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Confirmação com endereço COMPLETO antes de preencher o campo */}
+          {voiceStatus === 'confirm' && voiceSpokenText && voiceDestCandidates.length > 0 && (
+            <div className="mt-2.5 p-4 bg-emerald-50 border-2 border-emerald-500 rounded-2xl space-y-3 animate-fade-in shadow-md">
               <div className="flex items-start gap-2 min-w-0">
                 <Mic className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm font-black text-emerald-950 break-words">
-                    Você disse: <span className="text-slate-950 underline decoration-emerald-400">{voiceSpokenText}</span>
+                <p className="text-xs sm:text-sm font-black text-emerald-950 break-words">
+                  Você disse: <span className="text-slate-950">{voiceSpokenText}</span>
+                </p>
+              </div>
+
+              {voiceOriginCandidate && (
+                <div className="bg-white border border-emerald-300 rounded-xl p-2.5 space-y-0.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800">
+                    Origem encontrada:
                   </p>
-                  {(voiceParsedOrigin || voiceParsedDestination) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-bold text-emerald-900">
-                      {voiceParsedOrigin && (
-                        <span className="bg-white border border-emerald-300 px-2 py-0.5 rounded-lg">
-                          Origem: {voiceParsedOrigin}
-                        </span>
-                      )}
-                      {voiceParsedDestination && (
-                        <span className="bg-white border border-emerald-300 px-2 py-0.5 rounded-lg">
-                          Destino: {voiceParsedDestination}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <p className="text-xs sm:text-sm font-black text-slate-950">
+                    {voiceOriginCandidate.placeName}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-700">
+                    {voiceOriginCandidate.fullAddress}
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-black uppercase tracking-wider text-emerald-900">
+                  {voiceDestCandidates.length > 1
+                    ? 'Destinos encontrados (toque para escolher):'
+                    : 'Destino encontrado:'}
+                </p>
+
+                <div className="space-y-2">
+                  {voiceDestCandidates.slice(0, 3).map((cand, idx) => {
+                    const isSelected = idx === selectedVoiceCandidateIdx;
+                    return (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        onClick={() => setSelectedVoiceCandidateIdx(idx)}
+                        className={`w-full text-left p-3 rounded-xl border-2 transition-all cursor-pointer flex items-start justify-between gap-2.5 ${
+                          isSelected
+                            ? 'bg-white border-emerald-600 shadow-xs'
+                            : 'bg-white/80 hover:bg-white border-emerald-200'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="text-sm sm:text-base font-black text-slate-950 leading-snug break-words">
+                            {cand.placeName}
+                          </p>
+                          <p className="text-xs sm:text-sm font-bold text-slate-700 leading-snug break-words">
+                            {cand.fullAddress}
+                          </p>
+                        </div>
+                        {voiceDestCandidates.length > 1 && (
+                          <span
+                            className={`shrink-0 mt-0.5 px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
+                              isSelected
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {isSelected ? 'Selecionado' : 'Escolher'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={handleConfirmVoiceDestination}
@@ -2268,6 +2318,13 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   <Mic className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>FALAR DE NOVO</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={handleSwitchVoiceToTyping}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 border-2 border-slate-300 text-slate-800 text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                >
+                  <span>DIGITAR</span>
+                </button>
               </div>
             </div>
           )}
@@ -2281,19 +2338,29 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   {voiceErrorMessage || VOICE_NOT_UNDERSTOOD_MESSAGE}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleStartVoiceDestination}
-                className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-black uppercase cursor-pointer self-end sm:self-center shrink-0 inline-flex items-center gap-1.5"
-              >
-                <Mic className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>FALAR DE NOVO</span>
-              </button>
+              <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                <button
+                  type="button"
+                  onClick={handleStartVoiceDestination}
+                  className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-black uppercase cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Mic className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>FALAR DE NOVO</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSwitchVoiceToTyping}
+                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-black uppercase cursor-pointer"
+                >
+                  DIGITAR
+                </button>
+              </div>
             </div>
           )}
 
           {/* 3. Alerta de Validação: Se endereço não tiver número */}
           {voiceStatus !== 'listening' &&
+            voiceStatus !== 'searching' &&
             voiceStatus !== 'confirm' &&
             !hasAddressNumber(destInput) &&
             destInput.trim().length > 3 && (

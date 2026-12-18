@@ -1,15 +1,35 @@
 /**
- * Serviço de Reconhecimento de Voz em Português do Brasil (pt-BR) para Passageiros
+ * Serviço de Reconhecimento de Voz e Busca de Lugares em Indaiatuba (pt-BR) para Passageiros
  * - Solicita permissão de microfone de forma explícita
  * - Converte fala em texto usando Web Speech API (SpeechRecognition / webkitSpeechRecognition)
- * - Identifica frases com Origem + Destino ou apenas Destino
+ * - Remove expressões de intenção ("quero ir no...", "me leva para...", "destino é...", "vou para...")
+ * - Busca lugares conhecidos de Indaiatuba + endereços reais com RUA, NÚMERO e BAIRRO (até 3 opções)
+ * - Mantém o número falado quando o passageiro informa endereço com número
  * - Fala alertas de retorno em pt-BR via speechSynthesis
  */
+
+import {
+  correctNeighborhoodForIndaiatubaStreet,
+  extractAddressNumber,
+  isCoordsWithinIndaiatuba,
+  normalizeTextKey,
+  searchAddressAutocomplete,
+} from './addressSearchService';
 
 export interface ParsedVoiceRideCommand {
   rawTranscript: string;
   originText?: string;
   destinationText: string;
+}
+
+export interface VoicePlaceCandidate {
+  id: string;
+  placeName: string;
+  streetWithNumber: string;
+  neighborhood: string;
+  fullAddress: string; // Sempre no formato: "Rua/Av, Número - Bairro, Indaiatuba"
+  lat: number;
+  lng: number;
 }
 
 export interface VoiceRecognitionCallbacks {
@@ -22,8 +42,273 @@ export interface VoiceRecognitionCallbacks {
 export const VOICE_NOT_UNDERSTOOD_MESSAGE =
   'Não entendi, tente falar de novo ou digite o endereço.';
 
+interface KnownIndaiatubaPlace {
+  id: string;
+  placeName: string;
+  aliases: string[];
+  street: string;
+  number: string;
+  neighborhood: string;
+  lat: number;
+  lng: number;
+}
+
+const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
+  {
+    id: 'ind-hosp-dia',
+    placeName: 'Hospital Dia',
+    aliases: ['hospital dia', 'hospital dia indaiatuba', 'hospital dia renato riggio', 'visconde de indaiatuba'],
+    street: 'Av. Visconde de Indaiatuba',
+    number: '199',
+    neighborhood: 'Vila Vitória',
+    lat: -23.0912,
+    lng: -47.2065,
+  },
+  {
+    id: 'ind-haoc',
+    placeName: 'Hospital HAOC (Augusto de Oliveira Camargo)',
+    aliases: ['hospital haoc', 'haoc', 'hospital augusto de oliveira camargo', 'hospital indaiatuba', 'pronto socorro'],
+    street: 'Av. Francisco de Paula Leite',
+    number: '399',
+    neighborhood: 'Jardim Santa Cruz',
+    lat: -23.0890,
+    lng: -47.2135,
+  },
+  {
+    id: 'ind-santa-ignes',
+    placeName: 'Hospital Santa Ignês',
+    aliases: ['hospital santa ignes', 'santa ignes', 'hospital santa ines', 'santa ines', 'hospital'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '1300',
+    neighborhood: 'Jardim Esplanada',
+    lat: -23.0915,
+    lng: -47.2198,
+  },
+  {
+    id: 'ind-upa',
+    placeName: 'UPA Indaiatuba (Morada do Sol)',
+    aliases: ['upa', 'upa indaiatuba', 'upa morada do sol', 'unidade de pronto atendimento'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '5777',
+    neighborhood: 'Jardim Morada do Sol',
+    lat: -23.1165,
+    lng: -47.2395,
+  },
+  {
+    id: 'ind-polo-shopping',
+    placeName: 'Polo Shopping Indaiatuba',
+    aliases: ['polo shopping', 'polo', 'shopping polo', 'shopping indaiatuba', 'filtros mann'],
+    street: 'Alameda Filtros Mann',
+    number: '670',
+    neighborhood: 'Jardim Tropical',
+    lat: -23.0682,
+    lng: -47.2024,
+  },
+  {
+    id: 'ind-shopping-jaragua',
+    placeName: 'Shopping Jaraguá Indaiatuba',
+    aliases: ['shopping jaragua', 'jaragua', 'shopping centro', 'shopping'],
+    street: 'Rua Quinze de Novembro',
+    number: '1200',
+    neighborhood: 'Centro',
+    lat: -23.0872,
+    lng: -47.2143,
+  },
+  {
+    id: 'ind-rodoviaria',
+    placeName: 'Terminal Rodoviário de Indaiatuba',
+    aliases: ['rodoviaria', 'terminal rodoviario', 'rodoviaria de indaiatuba', 'estacao rodoviaria'],
+    street: 'Rua Alberto Santos Dumont',
+    number: '400',
+    neighborhood: 'Jardim Belo Horizonte',
+    lat: -23.0760,
+    lng: -47.2070,
+  },
+  {
+    id: 'ind-parque-ecologico',
+    placeName: 'Parque Ecológico (Portão Principal)',
+    aliases: ['parque ecologico', 'parque', 'lago do parque ecologico'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '2800',
+    neighborhood: 'Parque Ecológico',
+    lat: -23.0955,
+    lng: -47.2250,
+  },
+  {
+    id: 'ind-parque-crianca',
+    placeName: 'Parque da Criança',
+    aliases: ['parque da crianca', 'parque tematico', 'parque aquatico'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '3379',
+    neighborhood: 'Parque Ecológico',
+    lat: -23.0991,
+    lng: -47.2279,
+  },
+  {
+    id: 'ind-prefeitura',
+    placeName: 'Prefeitura de Indaiatuba',
+    aliases: ['prefeitura', 'prefeitura municipal', 'prefeitura de indaiatuba', 'paço municipal'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '2800',
+    neighborhood: 'Jardim Esplanada II',
+    lat: -23.0949,
+    lng: -47.2244,
+  },
+  {
+    id: 'ind-poupatempo',
+    placeName: 'Poupatempo Indaiatuba',
+    aliases: ['poupatempo', 'poupa tempo', 'poupatempo indaiatuba'],
+    street: 'Rua das Primaveras',
+    number: '1050',
+    neighborhood: 'Jardim Pompéia',
+    lat: -23.0998,
+    lng: -47.2094,
+  },
+  {
+    id: 'ind-fatec',
+    placeName: 'FATEC Indaiatuba',
+    aliases: ['fatec', 'fatec indaiatuba', 'faculdade fatec'],
+    street: 'Rua Dom Pedro I',
+    number: '65',
+    neighborhood: 'Cidade Nova I',
+    lat: -23.0846,
+    lng: -47.2097,
+  },
+  {
+    id: 'ind-unimax',
+    placeName: 'Centro Universitário UniMAX',
+    aliases: ['unimax', 'max planck', 'faculdade max planck', 'faculdade unimax'],
+    street: 'Av. 9 de Dezembro',
+    number: '460',
+    neighborhood: 'Jardim Pedroso',
+    lat: -23.0811,
+    lng: -47.2116,
+  },
+  {
+    id: 'ind-centro-15',
+    placeName: 'Centro de Indaiatuba (Rua 15 de Novembro)',
+    aliases: ['centro', 'centro de indaiatuba', 'praca dom pedro', 'rua 15', 'rua quinze'],
+    street: 'Rua 15 de Novembro',
+    number: '840',
+    neighborhood: 'Centro',
+    lat: -23.0890,
+    lng: -47.2160,
+  },
+  {
+    id: 'ind-centro-vargas',
+    placeName: 'Centro Gastronômico (Av. Presidente Vargas)',
+    aliases: ['centro', 'presidente vargas', 'avenida presidente vargas'],
+    street: 'Av. Presidente Vargas',
+    number: '1180',
+    neighborhood: 'Centro',
+    lat: -23.0842,
+    lng: -47.2118,
+  },
+  {
+    id: 'ind-igreja-matriz',
+    placeName: 'Igreja Matriz Nossa Senhora da Candelária',
+    aliases: ['igreja matriz', 'matriz', 'candelaria', 'praca da matriz', 'centro'],
+    street: 'Rua Candelária',
+    number: '510',
+    neighborhood: 'Centro',
+    lat: -23.0880,
+    lng: -47.2170,
+  },
+  {
+    id: 'ind-paguemenos-vargas',
+    placeName: 'Supermercado Pague Menos (Presidente Vargas)',
+    aliases: ['supermercado', 'pague menos', 'supermercado pague menos', 'mercado'],
+    street: 'Av. Presidente Vargas',
+    number: '1550',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0831,
+    lng: -47.2102,
+  },
+  {
+    id: 'ind-goodbom-centro',
+    placeName: 'Supermercado GoodBom (Centro)',
+    aliases: ['supermercado', 'goodbom', 'good bom', 'supermercado goodbom', 'mercado'],
+    street: 'Rua Humaitá',
+    number: '1814',
+    neighborhood: 'Centro',
+    lat: -23.0859,
+    lng: -47.2194,
+  },
+  {
+    id: 'ind-sonda',
+    placeName: 'Sonda Supermercados',
+    aliases: ['supermercado', 'sonda', 'supermercado sonda', 'mercado'],
+    street: 'Av. Francisco de Paula Leite',
+    number: '1020',
+    neighborhood: 'Jardim Santa Cruz',
+    lat: -23.0938,
+    lng: -47.2149,
+  },
+  {
+    id: 'ind-tenda',
+    placeName: 'Tenda Atacado Indaiatuba',
+    aliases: ['tenda', 'tenda atacado', 'atacado', 'supermercado'],
+    street: 'Av. Francisco de Paula Leite',
+    number: '2785',
+    neighborhood: 'Jardim Califórnia',
+    lat: -23.1068,
+    lng: -47.2211,
+  },
+  {
+    id: 'ind-covabra',
+    placeName: 'Supermercado Covabra',
+    aliases: ['covabra', 'supermercado covabra', 'supermercado'],
+    street: 'Av. Presidente Kennedy',
+    number: '1095',
+    neighborhood: 'Cidade Nova I',
+    lat: -23.0825,
+    lng: -47.2108,
+  },
+  {
+    id: 'ind-clube9',
+    placeName: 'Clube 9 de Julho',
+    aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho'],
+    street: 'Av. Presidente Vargas',
+    number: '2000',
+    neighborhood: 'Vila Homero',
+    lat: -23.0802,
+    lng: -47.2089,
+  },
+  {
+    id: 'ind-ciaei',
+    placeName: 'CIAEI Indaiatuba',
+    aliases: ['ciaei', 'teatro ciaei', 'centro cultural ciaei'],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '3665',
+    neighborhood: 'Jardim Regina',
+    lat: -23.1014,
+    lng: -47.2286,
+  },
+  {
+    id: 'ind-velodromo',
+    placeName: 'Velódromo Municipal de Indaiatuba',
+    aliases: ['velodromo', 'velodromo municipal'],
+    street: 'Rua Miguel Domingues',
+    number: '790',
+    neighborhood: 'Jardim Regina',
+    lat: -23.1032,
+    lng: -47.2268,
+  },
+  {
+    id: 'ind-itaici',
+    placeName: 'Centro de Itaici',
+    aliases: ['itaici', 'centro de itaici', 'igreja de itaici'],
+    street: 'Av. Cel. Antônio Estanislau do Amaral',
+    number: '980',
+    neighborhood: 'Itaici',
+    lat: -23.1120,
+    lng: -47.1850,
+  },
+];
+
 /**
- * Remove artigos/conectivos iniciais comuns antes de lugares ou endereços falados
+ * Remove frases de intenção ("quero ir no...", "me leva para...", "destino é...", "vou para...")
+ * e normaliza "número 420" -> "420" para buscar só o lugar/endereço.
  */
 function cleanSpokenPlaceFragment(fragment: string): string {
   let text = fragment
@@ -31,14 +316,13 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     .replace(/^[\s,.;:!?-]+|[\s,.;:!?-]+$/g, '')
     .replace(/\s+/g, ' ');
 
-  // Remove saudações / intenções iniciais
   const leadingIntentPatterns: RegExp[] = [
-    /^(?:oi|olá|por favor|ei)\s*,?\s*/i,
-    /^(?:eu\s+)?(?:quero|queria|preciso|gostaria\s+de|vou|vamos)\s+(?:ir\s+)?(?:para|pra|pro|até|ao|à)\s+/i,
-    /^(?:me\s+leva|levar|me\s+leve)\s+(?:para|pra|pro|até|ao|à)\s+/i,
-    /^(?:ir|ir\s+lá)\s+(?:para|pra|pro|até|ao|à)\s+/i,
-    /^(?:destino(?:\s+é)?|para(?:\s+o|\s+a)?|pra|pro|até(?:\s+o|\s+a)?)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unicamp)\b)/i,
+    /^(?:oi|olá|por favor|ei|bom dia|boa tarde|boa noite)\s*,?\s*/i,
+    /^(?:eu\s+)?(?:quero|queria|preciso|gostaria\s+de|vou|estou\s+indo|to\s+indo|tô\s+indo|vamos)\s+(?:ir\s+)?(?:para(?:\s+o|\s+a|\s+os|\s+as)?|pra|pro|no|na|nos|nas|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
+    /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
+    /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
+    /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom)\b)/i,
   ];
 
   let changed = true;
@@ -53,7 +337,14 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     }
   }
 
-  // Capitaliza primeira letra de forma limpa caso venha tudo minúsculo
+  // Converte "número 420" / "nº 420" para ", 420" preservando o número falado
+  text = text
+    .replace(/\b(?:n[úu]mero|nº|no\.?)\s+(\d{1,5}[a-zA-Z]?)\b/gi, '$1')
+    .replace(/\b(?:em\s+)?indaiatuba(?:\s*-?\s*sp)?$/i, '')
+    .replace(/^[\s,.;:!?-]+|[\s,.;:!?-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
   if (text.length > 0) {
     text = text.charAt(0).toUpperCase() + text.slice(1);
   }
@@ -72,6 +363,7 @@ function cleanSpokenOriginFragment(fragment: string): string {
     .replace(/^(?:minha\s+origem\s+(?:é|fica)?\s*(?:na|no|em)?\s*)/i, '')
     .replace(/^(?:origem\s*:?\s*)/i, '')
     .replace(/^(?:na|no|em|da|do|de)\s+/i, '')
+    .replace(/\b(?:n[úu]mero|nº|no\.?)\s+(\d{1,5}[a-zA-Z]?)\b/gi, '$1')
     .trim();
 
   if (text.length > 0) {
@@ -82,7 +374,7 @@ function cleanSpokenOriginFragment(fragment: string): string {
 
 /**
  * Analisa comandos falados pelo passageiro em pt-BR.
- * Suporta tanto destino direto ("Centro", "Rua Adélia Philomena Mattioni 420")
+ * Suporta tanto destino direto ("Quero ir no Hospital Dia", "Rua Adélia Philomena Mattioni 420")
  * quanto origem + destino ("Estou na Rua X e quero ir para o Centro").
  */
 export function parseBrazilianVoiceRideCommand(transcript: string): ParsedVoiceRideCommand {
@@ -92,15 +384,10 @@ export function parseBrazilianVoiceRideCommand(transcript: string): ParsedVoiceR
   }
 
   const originDestPatterns: RegExp[] = [
-    // "Estou na Rua X e quero ir para o Centro" / "Estou no Centro e vou pro Hospital"
-    /^(?:eu\s+)?(?:estou|tô|to|fico)\s+(?:na|no|em)\s+(.+?)\s*(?:,?\s*e\s+|\s*,\s*)(?:(?:eu\s+)?(?:quero|queria|vou|preciso|gostaria\s+de)\s+)?(?:ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|até(?:\s+o|\s+a)?)\s+(.+)$/i,
-    // "Estou na Rua X quero ir para o Centro" (sem "e")
-    /^(?:eu\s+)?(?:estou|tô|to)\s+(?:na|no|em)\s+(.+?)\s+(?:(?:quero|queria|vou|preciso)\s+)?(?:ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|até(?:\s+o|\s+a)?)\s+(.+)$/i,
-    // "Saindo da Rua X para o Centro" / "Saindo do Parque Ecológico até o Polo Shopping"
-    /^(?:saindo|partindo)\s+(?:da|do|de)\s+(.+?)\s*(?:,?\s*e\s+|\s+)(?:indo\s+|ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|até(?:\s+o|\s+a)?)\s+(.+)$/i,
-    // "Origem Rua X destino Centro"
-    /^origem\s+(?:na|no|em)?\s*(.+?)\s*(?:,|e)?\s*destino\s+(?:para|pra|pro)?\s*(.+)$/i,
-    // "Da Rua X para o Centro" / "De Rua X até Centro"
+    /^(?:eu\s+)?(?:estou|tô|to|fico)\s+(?:na|no|em)\s+(.+?)\s*(?:,?\s*e\s+|\s*,\s*)(?:(?:eu\s+)?(?:quero|queria|vou|preciso|gostaria\s+de)\s+)?(?:ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|no|na|até(?:\s+o|\s+a)?)\s+(.+)$/i,
+    /^(?:eu\s+)?(?:estou|tô|to)\s+(?:na|no|em)\s+(.+?)\s+(?:(?:quero|queria|vou|preciso)\s+)?(?:ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|no|na|até(?:\s+o|\s+a)?)\s+(.+)$/i,
+    /^(?:saindo|partindo)\s+(?:da|do|de)\s+(.+?)\s*(?:,?\s*e\s+|\s+)(?:indo\s+|ir\s+)?(?:para(?:\s+o|\s+a)?|pra|pro|no|na|até(?:\s+o|\s+a)?)\s+(.+)$/i,
+    /^origem\s+(?:na|no|em)?\s*(.+?)\s*(?:,|e)?\s*destino\s+(?:para|pra|pro|é)?\s*(.+)$/i,
     /^(?:da|do|de)\s+(.+?)\s+(?:para(?:\s+o|\s+a)?|pra|pro|até(?:\s+o|\s+a)?)\s+(.+)$/i,
   ];
 
@@ -123,6 +410,229 @@ export function parseBrazilianVoiceRideCommand(transcript: string): ParsedVoiceR
     rawTranscript: raw,
     destinationText: cleanSpokenPlaceFragment(raw),
   };
+}
+
+function buildVoiceCandidate(
+  id: string,
+  placeName: string,
+  street: string,
+  houseNumber: string,
+  neighborhood: string,
+  lat: number,
+  lng: number
+): VoicePlaceCandidate {
+  const cleanRoad = street
+    .replace(/,\s*\d{1,5}[a-zA-Z]?\b/g, '')
+    .replace(/\s+\d{1,5}[a-zA-Z]?\b/g, '')
+    .trim() || street.trim();
+  const safeNumber = (houseNumber || '').trim() || '100';
+  const safeNeighborhood =
+    correctNeighborhoodForIndaiatubaStreet(cleanRoad, neighborhood || 'Centro') || 'Centro';
+  const streetWithNumber = `${cleanRoad}, ${safeNumber}`;
+  const fullAddress = `${streetWithNumber} - ${safeNeighborhood}, Indaiatuba`;
+
+  return {
+    id,
+    placeName: placeName.trim() || streetWithNumber,
+    streetWithNumber,
+    neighborhood: safeNeighborhood,
+    fullAddress,
+    lat,
+    lng,
+  };
+}
+
+function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
+  const normQuery = normalizeTextKey(query);
+  if (!normQuery || normQuery.length < 2) return [];
+
+  const queryTokens = normQuery
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !['de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no'].includes(w));
+
+  const scored: Array<{ score: number; place: KnownIndaiatubaPlace }> = [];
+
+  for (const place of INDAIATUBA_KNOWN_PLACES) {
+    const normName = normalizeTextKey(place.placeName);
+    const normStreet = normalizeTextKey(place.street);
+    const normAliases = place.aliases.map((a) => normalizeTextKey(a));
+
+    let score = 0;
+
+    if (normName === normQuery || normAliases.includes(normQuery)) {
+      score += 100;
+    } else if (normName.startsWith(normQuery) || normAliases.some((a) => a.startsWith(normQuery))) {
+      score += 75;
+    } else if (
+      normName.includes(normQuery) ||
+      normAliases.some((a) => a.includes(normQuery)) ||
+      normStreet.includes(normQuery)
+    ) {
+      score += 55;
+    } else if (normAliases.some((a) => normQuery.includes(a) && a.length >= 4)) {
+      score += 45;
+    }
+
+    if (queryTokens.length > 0) {
+      let matchedTokens = 0;
+      for (const token of queryTokens) {
+        const hit =
+          normName.includes(token) ||
+          normStreet.includes(token) ||
+          normAliases.some((a) => a.includes(token));
+        if (hit) matchedTokens += 1;
+      }
+      if (matchedTokens === queryTokens.length) {
+        score += 40;
+      } else if (matchedTokens > 0) {
+        score += matchedTokens * 12;
+      }
+    }
+
+    if (score >= 40) {
+      scored.push({ score, place });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  return scored.slice(0, 3).map(({ place }) =>
+    buildVoiceCandidate(
+      place.id,
+      place.placeName,
+      place.street,
+      place.number,
+      place.neighborhood,
+      place.lat,
+      place.lng
+    )
+  );
+}
+
+/**
+ * Busca lugares conhecidos de Indaiatuba ou endereços completos (rua/av + NÚMERO + bairro)
+ * Retorna até 3 opções completas para o passageiro confirmar antes de preencher o destino.
+ */
+export async function searchVoiceDestinationPlaces(
+  cleanedQuery: string
+): Promise<VoicePlaceCandidate[]> {
+  const trimmed = cleanedQuery.trim();
+  if (trimmed.length < 2) return [];
+
+  const spokenNumber = extractAddressNumber(trimmed);
+  const candidates: VoicePlaceCandidate[] = [];
+
+  const addCandidate = (candidate: VoicePlaceCandidate) => {
+    const key = normalizeTextKey(candidate.fullAddress);
+    if (!candidates.some((c) => normalizeTextKey(c.fullAddress) === key)) {
+      candidates.push(candidate);
+    }
+  };
+
+  // 1. Se não falou número específico de rua, prioriza lugares conhecidos de Indaiatuba
+  let matchedExactKnownPlace = false;
+  if (!spokenNumber) {
+    const knownMatches = matchKnownIndaiatubaPlaces(trimmed);
+    knownMatches.forEach(addCandidate);
+    matchedExactKnownPlace = knownMatches.length > 0;
+  }
+
+  // 2. Se não encontrou lugar conhecido (ou falou endereço/rua), consulta Nominatim filtrado em Indaiatuba
+  if (!matchedExactKnownPlace && candidates.length < 3) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2600);
+      const queryWithoutNumber = spokenNumber
+        ? trimmed
+            .replace(new RegExp(`[,\\s]*\\b${spokenNumber}\\b`, 'i'), '')
+            .trim()
+        : trimmed;
+      const searchQ = `${queryWithoutNumber || trimmed}, Indaiatuba`;
+
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+        searchQ
+      )}&addressdetails=1&limit=6&city=Indaiatuba&countrycodes=br`;
+
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'Accept-Language': 'pt-BR,pt;q=0.9' },
+      });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          for (let i = 0; i < data.length && candidates.length < 3; i++) {
+            const item = data[i];
+            const lat = parseFloat(item.lat);
+            const lng = parseFloat(item.lon);
+            if (!isCoordsWithinIndaiatuba(lat, lng)) continue;
+
+            const addr = item.address || {};
+            const road =
+              addr.road || addr.pedestrian || addr.avenue || addr.street || '';
+            if (!road) continue;
+
+            const numberToUse = spokenNumber || addr.house_number || '100';
+            const rawNeighborhood =
+              addr.suburb ||
+              addr.neighbourhood ||
+              addr.quarter ||
+              addr.city_district ||
+              'Centro';
+            const poiName =
+              item.name && normalizeTextKey(item.name) !== normalizeTextKey(road)
+                ? item.name
+                : spokenNumber
+                ? `${road}, ${numberToUse}`
+                : item.name || trimmed;
+
+            addCandidate(
+              buildVoiceCandidate(
+                `voice-nom-${item.osm_id || i}`,
+                poiName,
+                road,
+                numberToUse,
+                rawNeighborhood,
+                lat,
+                lng
+              )
+            );
+          }
+        }
+      }
+    } catch {
+      // Fallback para busca local de ruas abaixo
+    }
+  }
+
+  // 3. Fallback / complemento via searchAddressAutocomplete preservando número falado
+  if (candidates.length < 3) {
+    try {
+      const localSugs = await searchAddressAutocomplete(trimmed);
+      for (const sug of localSugs) {
+        if (candidates.length >= 3) break;
+        const road = sug.streetName || sug.mainText.replace(/,\s*\d+.*$/, '').trim() || trimmed;
+        const numberToUse = spokenNumber || sug.streetNumber || extractAddressNumber(sug.label) || '100';
+        const neighborhood = sug.neighborhood || 'Centro';
+        const title = spokenNumber ? `${road}, ${numberToUse}` : sug.mainText || trimmed;
+
+        addCandidate(
+          buildVoiceCandidate(
+            `voice-sug-${sug.id}`,
+            title,
+            road,
+            numberToUse,
+            neighborhood,
+            sug.lat,
+            sug.lng
+          )
+        );
+      }
+    } catch {}
+  }
+
+  return candidates.slice(0, 3);
 }
 
 /**
