@@ -1550,44 +1550,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   // Fluxo direto: ao confirmar o pagamento, abre direto o FullMapView fullscreen
   // Sem tela cheia intermediária do motorista na aba do passageiro
 
-  // Normal request mode in Clean White
   return (
     <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-5">
-      {/* 1. Login / Cadastro Success Direct Entry Notification */}
-      {loginSuccessBanner && (
-        <div className="bg-emerald-50 border-2 border-emerald-400 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm animate-fade-in min-w-0">
-          <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-xs">
-              <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-heading font-black text-slate-950 text-sm sm:text-base">
-                  Acesso Concluído com Sucesso
-                </span>
-                <span className="text-[11px] font-mono font-black bg-emerald-200 text-emerald-950 px-2 py-0.5 rounded-full">
-                  DIRETO NO ATENDIMENTO
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-emerald-900 font-medium mt-0.5">
-                {loginSuccessBanner}
-              </p>
-            </div>
-          </div>
-          {onClearLoginBanner && (
-            <button
-              type="button"
-              onClick={onClearLoginBanner}
-              className="text-emerald-700 hover:text-emerald-950 p-1 rounded-lg hover:bg-emerald-100 cursor-pointer"
-              title="Fechar aviso"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      )}
-
-
       {/* 2. Mini Card de Corrida Ativa: MODO PROCURANDO vs MODO A CAMINHO */}
       {activeRide && (() => {
         const isMotoRide =

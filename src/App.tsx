@@ -2156,22 +2156,7 @@ export default function App() {
       (isAppUserDriver(sanitizedUser) || Boolean(driver) || Boolean(sanitizedUser.driverData));
     setActiveTab(isAdminUser ? 'admin' : isDriverUser ? 'driver_portal' : 'rides');
     loadRoleScopedDataAfterLogin(sanitizedUser);
-    const isMotoboyUser = isAppUserMotoboy(sanitizedUser, driver);
-    const roleName = isAdminUser
-      ? 'Administrador ADM'
-      : isMotoboyUser
-      ? 'Motoboy Parceiro'
-      : isDriverUser
-      ? 'Motorista Parceiro'
-      : 'Passageiro';
-    setLoginSuccessBanner(
-      `Bem-vindo(a), ${user.name}! Acesso validado com login e senha (${roleName}). Você entrou direto na página de atendimento de corridas RACE!`
-    );
-    triggerPush(
-      '🎉 Acesso Liberado!',
-      `Olá ${user.name}! Você entrou direto na Central de Atendimento de Corridas RACE.`,
-      'system'
-    );
+    setLoginSuccessBanner(null);
   };
 
   const handleLogout = () => {
@@ -2264,12 +2249,11 @@ export default function App() {
               }
             } catch {}
           }}
-          onPasswordResetSuccess={(_id, msg) => {
+          onPasswordResetSuccess={(_id, _msg) => {
             setPasswordRecoveryEmail(null);
             try {
               window.history.replaceState({}, '', `${import.meta.env.BASE_URL}`);
             } catch {}
-            setLoginSuccessBanner(msg || 'Senha alterada com sucesso!');
           }}
         />
       </div>
@@ -2317,9 +2301,7 @@ export default function App() {
             setCurrentDriver(DEFAULT_NEW_DRIVER);
             setActiveTab('admin');
             loadRoleScopedDataAfterLogin(cleanAdminUser);
-            setLoginSuccessBanner(
-              'Bem-vindo, Administrador Geral! Painel de controle e auditoria liberados.'
-            );
+            setLoginSuccessBanner(null);
             return;
           }
 
@@ -2383,20 +2365,12 @@ export default function App() {
               captureAndSyncDriverGps(driverWithBal, 'online');
             }
             setActiveTab('driver_portal');
-            setLoginSuccessBanner(
-              !isConfigured
-                ? `Bem-vindo(a), ${targetDriver.name}! Escolha sua modalidade, informe os dados do veículo e envie as fotos da CNH (frente e verso) e CRLV.`
-                : !isApproved
-                ? `Bem-vindo(a), ${targetDriver.name}! Seu cadastro está PENDENTE de aprovação do ADM. Assim que aprovado, você poderá ficar ONLINE.`
-                : `Bem-vindo(a), ${targetDriver.name}! Central de Corridas pronta. ${getDriverEarningsStatusText(false)}!`
-            );
+            setLoginSuccessBanner(null);
           } else {
             // Passageiro: vai direto para tela de pedir corrida com mapa
             setCurrentDriver(DEFAULT_NEW_DRIVER);
             setActiveTab('rides');
-            setLoginSuccessBanner(
-              `Olá, ${user.name}! Escolha seu ponto de embarque e destino para solicitar sua corrida ou entrega.`
-            );
+            setLoginSuccessBanner(null);
           }
         }}
         onRegisterDriverSuccess={(_user, newDriver) => {
@@ -2469,11 +2443,7 @@ export default function App() {
             saveSessionUser(updatedUser);
             handleRegisterDriver(configuredDriver);
             setActiveTab('driver_portal');
-            setLoginSuccessBanner(
-              isApproved
-                ? `Modalidade configurada! Você já pode ficar ONLINE e receber corridas na RACE.`
-                : `Cadastro completo! AGUARDANDO APROVAÇÃO! - Equipe RACE`
-            );
+            setLoginSuccessBanner(null);
           }}
         />
         <PushNotificationToast
@@ -2766,15 +2736,11 @@ export default function App() {
                 } else {
                   saveSessionUser(user);
                 }
-                setLoginSuccessBanner(
-                  `Bem-vindo(a), ${user.name}! ${getDriverEarningsStatusText(false)}.`
-                );
+                setLoginSuccessBanner(null);
               }}
               onNavigateToRides={() => {
                 setActiveTab('rides');
-                setLoginSuccessBanner(
-                  `Você alternou para a página de pedidos de corrida (Passageiro).`
-                );
+                setLoginSuccessBanner(null);
               }}
               onOpenSupport={() => setIsSupportOpen(true)}
               onOpenShare={() => setIsShareOpen(true)}
@@ -2815,11 +2781,7 @@ export default function App() {
                 setCurrentUser(updatedUser);
                 setCurrentDriver(pendingDriver);
                 saveSessionUser(updatedUser);
-                setLoginSuccessBanner(
-                  isApproved
-                    ? `Parabéns, ${pendingDriver.name}! Cadastro de motorista aprovado!`
-                    : `Cadastro enviado! Aguardando aprovação do ADM. Você será avisado quando for aprovado.`
-                );
+                setLoginSuccessBanner(null);
               }}
               onBackToRides={() => setActiveTab('rides')}
               onRenewWeeklyPlan={handleRenewWeeklyPlan}
