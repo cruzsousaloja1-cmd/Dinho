@@ -363,6 +363,14 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     }
   }, [destination]);
 
+  // Ajusta altura do campo de destino para mostrar o endereço inteiro em múltiplas linhas sem corte nem barra de rolagem
+  useEffect(() => {
+    const el = destTextareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(64, el.scrollHeight)}px`;
+  }, [destInput, passengerStep]);
+
   // Keep category & payment method synced from OPÇÃO tab
   useEffect(() => {
     if (selectedCategoryProp) {
@@ -2113,8 +2121,26 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </label>
           </div>
 
-          <div className="flex items-stretch gap-2.5 w-full min-w-0">
-            <div className="relative flex-1 min-w-0">
+          <div className="flex flex-col gap-2 w-full min-w-0">
+            <button
+              type="button"
+              onClick={handleStartVoiceDestination}
+              className={`w-full py-2 px-4 rounded-xl font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-2 shadow-xs border-2 transition-all cursor-pointer active:scale-[0.99] ${
+                voiceStatus === 'listening'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-400 animate-pulse'
+                  : 'bg-slate-950 hover:bg-slate-900 text-white border-amber-400'
+              }`}
+              title="Falar destino por voz"
+            >
+              <span className="text-sm sm:text-base leading-none" aria-hidden="true">
+                🎤
+              </span>
+              <span className="leading-none">
+                {voiceStatus === 'listening' ? 'OUVINDO... TOQUE PARA CANCELAR' : 'FALAR DESTINO'}
+              </span>
+            </button>
+
+            <div className="relative w-full min-w-0">
               <textarea
                 ref={destTextareaRef}
                 rows={2}
@@ -2130,7 +2156,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   setActiveDropdown('destination');
                   if (!destSuggestions.length) setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
                 }}
-                placeholder="Para onde você vai? Ex: Av. dos Trabalhadores, 350"
+                placeholder="Para onde você vai? Ex: Av. Presidente Vargas, 1550 - Cidade Nova, Indaiatuba-SP"
                 style={{
                   width: '100%',
                   whiteSpace: 'normal',
@@ -2139,11 +2165,11 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   textAlign: 'left',
                   paddingLeft: '16px',
                 }}
-                className={`w-full min-w-0 box-border bg-white border-2 ${
+                className={`w-full min-w-0 min-h-[64px] box-border bg-white border-2 ${
                   !hasAddressNumber(destInput) && destInput.trim().length > 3
                     ? 'border-amber-400 focus:border-amber-500'
                     : 'border-slate-300 hover:border-amber-400 focus:border-amber-500'
-                } rounded-2xl py-3.5 pl-4 ${destInput || isSearchingDest ? 'pr-11' : 'pr-4'} text-[14px] sm:text-base leading-snug text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-amber-500/10 font-bold shadow-xs transition-all resize-none whitespace-normal break-words text-left`}
+                } rounded-2xl py-3.5 pl-4 ${destInput || isSearchingDest ? 'pr-11' : 'pr-4'} text-[14px] sm:text-base leading-snug text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-amber-500/10 font-bold shadow-xs transition-all resize-none overflow-hidden whitespace-normal break-words text-left`}
               />
               {isSearchingDest && (
                 <Loader2 className="w-5 h-5 text-amber-600 animate-spin absolute right-3.5 top-4" />
@@ -2164,24 +2190,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </button>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={handleStartVoiceDestination}
-              className={`shrink-0 px-3 sm:px-5 py-3 rounded-2xl font-heading font-black text-xs sm:text-sm uppercase tracking-wide flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 shadow-md border-2 transition-all cursor-pointer active:scale-95 min-w-[116px] sm:min-w-[172px] ${
-                voiceStatus === 'listening'
-                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-400 animate-pulse'
-                  : 'bg-slate-950 hover:bg-slate-900 text-white border-amber-400'
-              }`}
-              title="Falar destino por voz"
-            >
-              <span className="text-base sm:text-lg leading-none" aria-hidden="true">
-                🎤
-              </span>
-              <span className="text-center leading-tight">
-                {voiceStatus === 'listening' ? 'OUVINDO...' : 'FALAR DESTINO'}
-              </span>
-            </button>
           </div>
 
           {/* Feedback de escuta ativa por voz */}
