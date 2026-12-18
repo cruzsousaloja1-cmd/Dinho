@@ -1084,6 +1084,149 @@ export type GpsErrorCode =
   | 'OUTSIDE_CITY'
   | 'GEOCODE_FAILED';
 
+export interface KnownGpsPlace {
+  id: string;
+  name: string;
+  preposition: 'no' | 'na';
+  shortAddress: string;
+  fullAddress: string;
+  lat: number;
+  lng: number;
+}
+
+export interface NearbyKnownGpsPlace extends KnownGpsPlace {
+  distanceMeters: number;
+}
+
+export const INDAIATUBA_KNOWN_GPS_PLACES: KnownGpsPlace[] = [
+  {
+    id: 'hosp-dia',
+    name: 'Hospital Dia',
+    preposition: 'no',
+    shortAddress: 'Av. Visconde de Indaiatuba, 199 - Vila Vitória',
+    fullAddress: 'Av. Visconde de Indaiatuba, 199 - Vila Vitória, Indaiatuba-SP',
+    lat: -23.08755,
+    lng: -47.20215,
+  },
+  {
+    id: 'hosp-haoc',
+    name: 'Hospital HAOC',
+    preposition: 'no',
+    shortAddress: 'Av. Francisco de Paula Leite, 399 - Jardim Santa Cruz',
+    fullAddress: 'Av. Francisco de Paula Leite, 399 - Jardim Santa Cruz, Indaiatuba-SP',
+    lat: -23.0930125,
+    lng: -47.2127211,
+  },
+  {
+    id: 'hosp-santa-ignes',
+    name: 'Hospital Santa Ignês',
+    preposition: 'no',
+    shortAddress: 'Av. Presidente Vargas, 1591 - Jardim América',
+    fullAddress: 'Av. Presidente Vargas, 1591 - Jardim América, Indaiatuba-SP',
+    lat: -23.0849312,
+    lng: -47.1963539,
+  },
+  {
+    id: 'upa-indaiatuba',
+    name: 'UPA Indaiatuba',
+    preposition: 'na',
+    shortAddress: 'Av. Eng. Fábio Roberto Barnabé, 5777 - Jardim Morada do Sol',
+    fullAddress: 'Av. Eng. Fábio Roberto Barnabé, 5777 - Jardim Morada do Sol, Indaiatuba-SP',
+    lat: -23.1192024,
+    lng: -47.2334069,
+  },
+  {
+    id: 'polo-shopping',
+    name: 'Polo Shopping Indaiatuba',
+    preposition: 'no',
+    shortAddress: 'Alameda Filtros Mann, 670 - Jardim Tropical',
+    fullAddress: 'Alameda Filtros Mann, 670 - Jardim Tropical, Indaiatuba-SP',
+    lat: -23.116911,
+    lng: -47.2196422,
+  },
+  {
+    id: 'shopping-jaragua',
+    name: 'Shopping Jaraguá Indaiatuba',
+    preposition: 'no',
+    shortAddress: 'Rua Quinze de Novembro, 1200 - Centro',
+    fullAddress: 'Rua Quinze de Novembro, 1200 - Centro, Indaiatuba-SP',
+    lat: -23.0835536,
+    lng: -47.212987,
+  },
+  {
+    id: 'rodoviaria-indaiatuba',
+    name: 'Terminal Rodoviário de Indaiatuba',
+    preposition: 'no',
+    shortAddress: 'Rua Alberto Santos Dumont, 400 - Jardim Belo Horizonte',
+    fullAddress: 'Rua Alberto Santos Dumont, 400 - Jardim Belo Horizonte, Indaiatuba-SP',
+    lat: -23.1098922,
+    lng: -47.2094666,
+  },
+  {
+    id: 'prefeitura-indaiatuba',
+    name: 'Prefeitura de Indaiatuba',
+    preposition: 'na',
+    shortAddress: 'Av. Eng. Fábio Roberto Barnabé, 2800 - Jardim Esplanada II',
+    fullAddress: 'Av. Eng. Fábio Roberto Barnabé, 2800 - Jardim Esplanada II, Indaiatuba-SP',
+    lat: -23.092297,
+    lng: -47.2299063,
+  },
+  {
+    id: 'poupatempo-indaiatuba',
+    name: 'Poupatempo Indaiatuba',
+    preposition: 'no',
+    shortAddress: 'Rua das Primaveras, 1050 - Jardim Pompéia',
+    fullAddress: 'Rua das Primaveras, 1050 - Jardim Pompéia, Indaiatuba-SP',
+    lat: -23.0961333,
+    lng: -47.2241383,
+  },
+  {
+    id: 'fatec-indaiatuba',
+    name: 'FATEC Indaiatuba',
+    preposition: 'na',
+    shortAddress: 'Rua Dom Pedro I, 65 - Cidade Nova I',
+    fullAddress: 'Rua Dom Pedro I, 65 - Cidade Nova I, Indaiatuba-SP',
+    lat: -23.0835675,
+    lng: -47.2009227,
+  },
+  {
+    id: 'parque-da-crianca',
+    name: 'Parque da Criança',
+    preposition: 'no',
+    shortAddress: 'Av. Eng. Fábio Roberto Barnabé, 3379 - Parque Ecológico',
+    fullAddress: 'Av. Eng. Fábio Roberto Barnabé, 3379 - Parque Ecológico, Indaiatuba-SP',
+    lat: -23.1007321,
+    lng: -47.2266262,
+  },
+  {
+    id: 'ciaei-indaiatuba',
+    name: 'CIAEI Indaiatuba',
+    preposition: 'no',
+    shortAddress: 'Av. Eng. Fábio Roberto Barnabé, 3665 - Jardim Regina',
+    fullAddress: 'Av. Eng. Fábio Roberto Barnabé, 3665 - Jardim Regina, Indaiatuba-SP',
+    lat: -23.0988657,
+    lng: -47.2280179,
+  },
+];
+
+export function findNearestKnownPlace(
+  lat: number,
+  lng: number,
+  maxDistanceMeters = 200
+): NearbyKnownGpsPlace | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  let closest: NearbyKnownGpsPlace | null = null;
+  for (const place of INDAIATUBA_KNOWN_GPS_PLACES) {
+    const distanceMeters = Math.round(calculateDistanceKm(lat, lng, place.lat, place.lng) * 1000);
+    if (distanceMeters <= maxDistanceMeters) {
+      if (!closest || distanceMeters < closest.distanceMeters) {
+        closest = { ...place, distanceMeters };
+      }
+    }
+  }
+  return closest;
+}
+
 export interface FastGpsLookupResult {
   status: 'ok' | 'outside_indaiatuba' | 'error';
   errorCode?: GpsErrorCode;
@@ -1094,6 +1237,7 @@ export interface FastGpsLookupResult {
   road?: string;
   number?: string;
   neighborhood?: string;
+  nearbyKnownPlace?: NearbyKnownGpsPlace;
   notice?: string;
   errorMessage?: string;
 }
@@ -1109,6 +1253,7 @@ export interface FastGpsLookupOptions {
  * - Usa enableHighAccuracy: true, timeout: 15000ms, maximumAge: 0
  * - Refina via watchPosition por até 15s para evitar amostra inicial imprecisa de torre/IP
  * - Retorna precisão em metros junto com rua, número e bairro reais
+ * - Detecta lugar conhecido em até 200m (somente como sugestão para confirmação)
  * - Em caso de erro/permissão negada/GPS desligado, retorna erro claro sem inventar endereço
  */
 export async function requestCurrentLocationFast(
@@ -1147,6 +1292,7 @@ export async function requestCurrentLocationFast(
       typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
         ? Math.round(pos.coords.accuracy)
         : undefined;
+    const nearbyKnownPlace = findNearestKnownPlace(lat, lng, 200) || undefined;
 
     try {
       const geoResult = await reverseGeocodeCoords(lat, lng);
@@ -1170,6 +1316,7 @@ export async function requestCurrentLocationFast(
         road: geoResult.road,
         number: geoResult.number,
         neighborhood: geoResult.neighborhood,
+        nearbyKnownPlace,
       };
     } catch {
       return buildErrorResult('GEOCODE_FAILED');

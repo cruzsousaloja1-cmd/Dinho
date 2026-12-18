@@ -25,7 +25,8 @@ import {
   openAppLocationSettings,
   GPS_CHROME_PRECISE_RETRY_MESSAGE,
   GPS_PERMISSION_DENIED_MESSAGE,
-  AddressSuggestion, 
+  AddressSuggestion,
+  NearbyKnownGpsPlace,
   POPULAR_DATABASE_LOCATIONS 
 } from '../services/addressSearchService';
 import { 
@@ -314,6 +315,13 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [gpsPermissionDenied, setGpsPermissionDenied] = useState(false);
   const [gpsFallbackNotice, setGpsFallbackNotice] = useState<string | null>(null);
   const [gpsPinCoords, setGpsPinCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsKnownPlacePrompt, setGpsKnownPlacePrompt] = useState<{
+    place: NearbyKnownGpsPlace;
+    gpsAddress: string;
+    gpsLat: number;
+    gpsLng: number;
+    accuracyMeters: number | null;
+  } | null>(null);
   const [manualPickupNumber, setManualPickupNumber] = useState('');
   const pickupNumberInputRef = useRef<HTMLInputElement | null>(null);
   const pickupTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -607,6 +615,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     onRouteSearched?.(false);
     if (addressValidationError) setAddressValidationError(null);
     if (gpsErrorNotice) setGpsErrorNotice(null);
+    if (gpsKnownPlacePrompt) setGpsKnownPlacePrompt(null);
     setActiveDropdown('pickup');
 
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
@@ -853,6 +862,52 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     }
   };
 
+  const handleAcceptNearbyKnownPlace = () => {
+    if (!gpsKnownPlacePrompt) return;
+    const { place, accuracyMeters } = gpsKnownPlacePrompt;
+    setPickup({
+      address: place.fullAddress,
+      lat: place.lat,
+      lng: place.lng,
+    });
+    setPickupInput(place.fullAddress);
+    setGpsDetectedNotice(place.fullAddress);
+    setGpsAccuracyMeters(accuracyMeters);
+    setGpsPinCoords({ lat: place.lat, lng: place.lng });
+    setGpsPermissionDenied(false);
+    setGpsErrorNotice(null);
+    setGpsFallbackNotice(null);
+    setGpsKnownPlacePrompt(null);
+    if (addressValidationError) setAddressValidationError(null);
+    onRouteSearched?.(false);
+  };
+
+  const handleUseRawGpsStreet = () => {
+    if (!gpsKnownPlacePrompt) return;
+    const { gpsAddress, gpsLat, gpsLng, accuracyMeters } = gpsKnownPlacePrompt;
+    setPickup({
+      address: gpsAddress,
+      lat: gpsLat,
+      lng: gpsLng,
+    });
+    setPickupInput(gpsAddress);
+    setGpsDetectedNotice(gpsAddress);
+    setGpsAccuracyMeters(accuracyMeters);
+    setGpsPinCoords({ lat: gpsLat, lng: gpsLng });
+    setGpsPermissionDenied(false);
+    setGpsErrorNotice(null);
+    setGpsFallbackNotice(null);
+    setGpsKnownPlacePrompt(null);
+    onRouteSearched?.(false);
+
+    if (!hasAddressNumber(gpsAddress)) {
+      setAddressValidationError(
+        'Endereço encontrado sem número. Digite o número da casa ou local abaixo para continuar.'
+      );
+      focusManualNumberField();
+    }
+  };
+
   const handleUseCurrentLocation = async () => {
     if (isLocatingUser) return;
 
@@ -869,6 +924,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setGpsPermissionDenied(false);
     setGpsFallbackNotice(null);
     setGpsPinCoords(null);
+    setGpsKnownPlacePrompt(null);
     setManualPickupNumber('');
     if (addressValidationError) setAddressValidationError(null);
     setActiveDropdown(null);
@@ -885,6 +941,26 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         typeof result.lat === 'number' &&
         typeof result.lng === 'number'
       ) {
+        const accMeters =
+          typeof result.accuracy === 'number' && Number.isFinite(result.accuracy)
+            ? Math.round(result.accuracy)
+            : null;
+
+        // Se estiver a até 200m de um lugar conhecido de Indaiatuba, pergunta antes de preencher (nunca troca sozinho)
+        if (result.nearbyKnownPlace) {
+          setGpsKnownPlacePrompt({
+            place: result.nearbyKnownPlace,
+            gpsAddress: result.fullAddress,
+            gpsLat: result.lat,
+            gpsLng: result.lng,
+            accuracyMeters: accMeters,
+          });
+          setGpsPermissionDenied(false);
+          setGpsErrorNotice(null);
+          setGpsFallbackNotice(null);
+          return;
+        }
+
         setPickup({
           address: result.fullAddress,
           lat: result.lat,
@@ -892,11 +968,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         });
         setPickupInput(result.fullAddress);
         setGpsDetectedNotice(result.fullAddress);
-        setGpsAccuracyMeters(
-          typeof result.accuracy === 'number' && Number.isFinite(result.accuracy)
-            ? Math.round(result.accuracy)
-            : null
-        );
+        setGpsAccuracyMeters(accMeters);
         setGpsPinCoords({ lat: result.lat, lng: result.lng });
         setGpsPermissionDenied(false);
         setGpsErrorNotice(null);
@@ -1931,6 +2003,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   setGpsPermissionDenied(false);
                   setGpsFallbackNotice(null);
                   setGpsPinCoords(null);
+                  setGpsKnownPlacePrompt(null);
                   setManualPickupNumber('');
                   onRouteSearched?.(false);
                 }}
@@ -1986,6 +2059,46 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               </div>
             )}
           </div>
+
+          {/* Confirmação de lugar conhecido em até 200m (nunca troca sem confirmação) */}
+          {gpsKnownPlacePrompt && (
+            <div className="mt-2.5 p-4 bg-emerald-50 border-2 border-emerald-500 rounded-2xl space-y-3 animate-fade-in shadow-md">
+              <div className="space-y-1">
+                <p className="text-sm sm:text-base font-black text-slate-950 leading-snug">
+                  Você está {gpsKnownPlacePrompt.place.preposition} {gpsKnownPlacePrompt.place.name}?
+                </p>
+                <p className="text-xs sm:text-sm font-bold text-emerald-900 leading-snug">
+                  {gpsKnownPlacePrompt.place.shortAddress}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAcceptNearbyKnownPlace}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                >
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>SIM, USAR ESSE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleUseRawGpsStreet}
+                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 active:scale-95 border-2 border-slate-300 text-slate-900 text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                >
+                  <Crosshair className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>NÃO, USAR GPS</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-600 leading-snug break-words">
+                GPS detectou: {gpsKnownPlacePrompt.gpsAddress}
+                {gpsKnownPlacePrompt.accuracyMeters !== null
+                  ? ` - Precisão: ${gpsKnownPlacePrompt.accuracyMeters} metros`
+                  : ''}
+              </p>
+            </div>
+          )}
 
           {/* 3. Alerta de Validação: Se endereço não tiver número */}
           {!hasAddressNumber(pickupInput) && pickupInput.trim().length > 3 && (
