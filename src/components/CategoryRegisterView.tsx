@@ -4,7 +4,6 @@ import { WEEKLY_FEE } from '../config/pricing';
 import { saveUserAccount } from '../services/userService';
 import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isValidEmail, isValidPassword, isValidWhatsApp11 } from '../utils/security';
-import { getDriverEarningsStatusText, isDriverInLaunchZeroFeePromo } from '../services/promoService';
 import { LegalConsentSection } from './LegalConsentSection';
 import { checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase } from '../supabase';
 import { 

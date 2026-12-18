@@ -117,7 +117,6 @@ import { PersonalReferralShareBox } from './PersonalReferralShareBox';
 import { MapRealtime } from './MapRealtime';
 import {
   calculateRideSplitForDriver,
-  isDriverInLaunchZeroFeePromo,
   parseReferralBonusMeta,
   formatReferralBonusMessage,
   formatPassengerReferralBonusMessage,
@@ -1927,7 +1926,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  // Financial calculations - Soma EXCLUSIVA das tabelas pagamentos e corridas do Supabase (considera Promo 0% quando aplicável)
+  // Financial calculations - Soma EXCLUSIVA das tabelas pagamentos e corridas do Supabase (15% Race / 85% Condutor)
   const activeWeeklySubs = approvedApprovalsList.length;
   const referralBonusesAdmin = supabasePagamentos.filter((p) => {
     if (p.tipo !== 'bonus_indicacao') return false;
@@ -2509,7 +2508,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     })
     .reduce((acc, p) => acc + Number(p.valor || 0), 0);
 
-  const isPromoZeroFeeNow = isDriverInLaunchZeroFeePromo();
   const ridesTotalFromSupabase = supabaseCorridas.reduce((acc, r) => acc + Number(r.price || 0), 0);
   const totalRidesAdmin = supabaseCorridas.length;
   const totalArrecadadoAdmin = Number((paidPaymentsTotal > 0 ? paidPaymentsTotal : ridesTotalFromSupabase).toFixed(2));
@@ -2566,7 +2564,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const exportReportCSV = () => {
     const rows = [
-      ['ID', 'Nome', 'Categoria', 'Placa', 'Avaliação', 'Status Conta', isPromoZeroFeeNow ? 'Ganhos Líquidos (100%)' : 'Ganhos Líquidos (85%)'],
+      ['ID', 'Nome', 'Categoria', 'Placa', 'Avaliação', 'Status Conta', 'Ganhos Líquidos (85%)'],
       ...drivers.map((d) => [
         d.id,
         d.name,
@@ -2973,8 +2971,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       'Taxa App',
                     ],
                     ...approvedOverviewDrivers.map((d) => {
-                      const driverShare = isPromoZeroFeeNow ? 1 : 0.85;
-                      const feeShare = isPromoZeroFeeNow ? 0 : 0.15;
+                      const driverShare = 0.85;
+                      const feeShare = 0.15;
                       const driverTotal = d.saldo ? Number((d.saldo / driverShare).toFixed(2)) : 0;
                       const driverNet = d.saldo || 0;
                       const raceFee = Number((driverTotal * feeShare).toFixed(2));
@@ -4550,10 +4548,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ) : (
                   filteredRides.map((ride) => {
                     const statusBadge = formatRideStatusInfo(ride.status);
-                    const split = calculateRideSplitForDriver(ride.price, ride.driver, ride.createdAt);
-                    const dEarns = typeof ride.driverEarnings === 'number' ? ride.driverEarnings : split.driverEarnings;
-                    const pFee = typeof ride.platformFee === 'number' ? ride.platformFee : split.platformFee;
-                    const isZeroFee = pFee === 0;
+                    const split = calculateRideSplitForDriver(ride.originalPrice ?? ride.price, ride.driver, ride.createdAt);
+                    const dEarns =
+                      typeof ride.driverEarnings === 'number' && typeof ride.platformFee === 'number' && ride.platformFee > 0
+                        ? ride.driverEarnings
+                        : split.driverEarnings;
+                    const pFee =
+                      typeof ride.platformFee === 'number' && ride.platformFee > 0
+                        ? ride.platformFee
+                        : split.platformFee;
                     const rideDateFormatted = ride.createdAt
                       ? new Date(ride.createdAt).toLocaleString('pt-BR', {
                           day: '2-digit',
@@ -4628,7 +4631,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               {formatBRL(ride.price)}
                             </div>
                             <span className="text-xs text-emerald-700 block font-extrabold">
-                              Condutor: {formatBRL(dEarns)}
+                              Condutor (85%): {formatBRL(dEarns)}
+                            </span>
+                            <span className="text-[11px] text-amber-700 block font-bold">
+                              Taxa Race (15%): {formatBRL(pFee)}
                             </span>
                           </div>
 
@@ -6633,10 +6639,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {selectedAdminRideDetail && (() => {
         const ride = selectedAdminRideDetail;
         const statusBadge = formatRideStatusInfo(ride.status);
-        const split = calculateRideSplitForDriver(ride.price, ride.driver, ride.createdAt);
-        const dEarns = typeof ride.driverEarnings === 'number' ? ride.driverEarnings : split.driverEarnings;
-        const pFee = typeof ride.platformFee === 'number' ? ride.platformFee : split.platformFee;
-        const isZeroFee = pFee === 0;
+        const split = calculateRideSplitForDriver(ride.originalPrice ?? ride.price, ride.driver, ride.createdAt);
+        const dEarns =
+          typeof ride.driverEarnings === 'number' && typeof ride.platformFee === 'number' && ride.platformFee > 0
+            ? ride.driverEarnings
+            : split.driverEarnings;
+        const pFee =
+          typeof ride.platformFee === 'number' && ride.platformFee > 0
+            ? ride.platformFee
+            : split.platformFee;
 
         // Enriquece foto/WhatsApp do passageiro e do motorista com os dados da tabela usuarios/drivers
         const matchedPassengerUser = parsedUsers.find((u) => {
@@ -6826,7 +6837,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {formatBRL(ride.price)}
                     </strong>
                     <span className="text-[10px] font-bold text-emerald-700 block">
-                      Condutor ({isZeroFee ? '100%' : '85%'}): {formatBRL(dEarns)}
+                      Condutor (85%): {formatBRL(dEarns)}
                     </span>
                   </div>
 
@@ -6847,7 +6858,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {rideDateStr}
                     </strong>
                     <span className="text-[10px] font-bold text-amber-700 block">
-                      Taxa Race ({isZeroFee ? '0% Promo' : '15%'}): {formatBRL(pFee)}
+                      Taxa Race (15%): {formatBRL(pFee)}
                     </span>
                   </div>
                 </div>

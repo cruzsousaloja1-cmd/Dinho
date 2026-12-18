@@ -2,22 +2,16 @@ export const LAUNCH_PROMO_BANNER_TEXT =
   '⚡ RACE! BENEFÍCIOS RACE - TODO MUNDO GANHA: R$10 (Passageiro 1ª corrida - ele ganha R$10!) e R$50 (Motorista / Motoboy 10 corridas - ele ganha R$20)!';
 
 export const LAUNCH_PROMO_EARNINGS_BADGE_TEXT =
-  'Repasse toda sexta via PIX';
+  'Você recebe 85% • Pagamento toda sexta via PIX';
 
 export const STANDARD_EARNINGS_BADGE_TEXT =
-  'Você ganha 85% - taxa 15% - Pagamento toda sexta';
+  'Você recebe 85% • Pagamento toda sexta via PIX';
 
-export const getDriverEarningsStatusText = (isPromoActive: boolean): string =>
-  isPromoActive ? LAUNCH_PROMO_EARNINGS_BADGE_TEXT : STANDARD_EARNINGS_BADGE_TEXT;
+export const getDriverEarningsStatusText = (_isPromoActive?: boolean): string =>
+  STANDARD_EARNINGS_BADGE_TEXT;
 
-// Launch window end timestamp
-export const PROMO_ZERO_FEE_START_MS = new Date('2026-11-17T00:00:00Z').getTime();
-export const PROMO_ZERO_FEE_END_MS = new Date('2026-12-18T02:59:59.999Z').getTime();
-
-export const getLaunchPromoDaysRemaining = (now: Date = new Date()): number => {
-  const endUtcDay = Date.UTC(2026, 11, 17); // Launch period end UTC day
-  const todayUtcDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((endUtcDay - todayUtcDay) / (1000 * 60 * 60 * 24));
+export const getLaunchPromoDaysRemaining = (_now: Date = new Date()): number => {
+  return 0;
 };
 
 export const getLaunchPromoCountdownText = (_now: Date = new Date()): string => {
@@ -69,60 +63,34 @@ const roundCurrency = (value: number): number => {
   return Number(Math.max(0, n).toFixed(2));
 };
 
-const parseDateMs = (isoOrDate?: string | null): number | null => {
-  if (!isoOrDate || typeof isoOrDate !== 'string') return null;
-  const trimmed = isoOrDate.trim();
-  if (!trimmed) return null;
-  // Support DD/MM/YYYY format if stored as Brazilian locale date
-  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  if (brMatch) {
-    const [, dd, mm, yyyy] = brMatch;
-    const ms = new Date(`${yyyy}-${mm}-${dd}T12:00:00-03:00`).getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-  // Support date-only YYYY-MM-DD in BRT (-03:00)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const ms = new Date(`${trimmed}T12:00:00-03:00`).getTime();
-    return Number.isFinite(ms) ? ms : null;
-  }
-  const ms = new Date(trimmed).getTime();
-  return Number.isFinite(ms) ? ms : null;
-};
-
 /**
- * Taxa por período configurado:
- * - Durante período promocional: taxa = 0%.
- * - Período padrão: taxa = 15% (motorista / motoboy ganha 85%).
+ * Comissão automática oficial do RACE:
+ * - Taxa Race = 15% (salva internamente e exibida apenas no ADM).
+ * - Condutor (Motorista / Motoboy) recebe = 85%.
+ * Promoção sem taxa encerrada em 17/12/2026.
  */
 export const isDriverInLaunchZeroFeePromo = (
   _driverCreatedAt?: string | null,
-  referenceDateIso?: string | null
+  _referenceDateIso?: string | null
 ): boolean => {
-  const refMs = parseDateMs(referenceDateIso) ?? Date.now();
-  return refMs <= PROMO_ZERO_FEE_END_MS;
+  return false;
 };
 
 export const calculateRideSplitForDriver = (
   totalPrice: number,
-  driver?: { createdAt?: string | null; registrationDate?: string | null; data_cadastro?: string | null } | null,
-  rideDateIso?: string | null
+  _driver?: { createdAt?: string | null; registrationDate?: string | null; data_cadastro?: string | null } | null,
+  _rideDateIso?: string | null
 ): RideSplitResult => {
   const safeTotal = roundCurrency(totalPrice);
-  const createdAtCandidate =
-    driver?.createdAt || driver?.registrationDate || driver?.data_cadastro || undefined;
-  const isPromoZeroFee = isDriverInLaunchZeroFeePromo(createdAtCandidate, rideDateIso);
-
-  const commissionRate = isPromoZeroFee ? 0 : STANDARD_COMMISSION_RATE;
-  const commissionPercent = isPromoZeroFee ? 0 : 15;
-  const driverSharePercent = isPromoZeroFee ? 100 : 85;
-  const platformFee = isPromoZeroFee ? 0 : roundCurrency(safeTotal * STANDARD_COMMISSION_RATE);
-  const driverEarnings = isPromoZeroFee
-    ? safeTotal
-    : roundCurrency(Math.max(0, safeTotal - platformFee));
+  const commissionRate = STANDARD_COMMISSION_RATE;
+  const commissionPercent = 15;
+  const driverSharePercent = 85;
+  const platformFee = roundCurrency(safeTotal * STANDARD_COMMISSION_RATE);
+  const driverEarnings = roundCurrency(Math.max(0, safeTotal - platformFee));
 
   return {
     totalPrice: safeTotal,
-    isPromoZeroFee,
+    isPromoZeroFee: false,
     commissionRate,
     commissionPercent,
     driverSharePercent,

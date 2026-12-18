@@ -45,6 +45,7 @@ import {
   INDAIATUBA_REAL_STEPS,
 } from '../services/osrmRoutingService';
 import { formatBRL, generateUniqueRideConfirmationCode } from '../services/pricingService';
+import { calculateRideSplitForDriver } from '../services/promoService';
 import {
   isAudioEnabled,
   setAudioEnabled,
@@ -721,7 +722,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       setShowCashCollectionModal(true);
       if (!isVoiceMuted) {
         speakNavigationInstruction(
-          `Corrida finalizada. Receber ${formatBRL(effectiveRide.price || 0)} em dinheiro do passageiro.`
+          `Corrida finalizada. Você recebe ${formatBRL(driverNetValue)}.`
         );
       }
       return;
@@ -880,8 +881,9 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const minutesLeft = Math.max(Math.ceil(secondsRemaining / 60), 1);
   const kmLeftFormatted = (distanceRemainingMeters / 1000).toFixed(1).replace('.', ',');
   const totalValue = effectiveRide.price || 0;
-  const driverNetValue = Number((totalValue * 0.85).toFixed(2));
-  const raceCommissionValue = Number((totalValue * 0.15).toFixed(2));
+  const grossFareForSplit = effectiveRide.originalPrice ?? totalValue;
+  const rideSplit = calculateRideSplitForDriver(grossFareForSplit, driver, effectiveRide.createdAt);
+  const driverNetValue = rideSplit.driverEarnings;
   const cleanPhone = (effectiveRide.passengerPhone || '').replace(/\D/g, '');
   const activeTargetAddress =
     tripPhase === 'to_destination' ? effectiveRide.destination.address : effectiveRide.pickup.address;
@@ -1023,8 +1025,8 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                           DINHEIRO
                         </span>
                       )}
-                      <span className="font-heading font-black text-sm text-emerald-700">
-                        {formatBRL(totalValue)}
+                      <span className="font-heading font-black text-xs sm:text-sm text-emerald-700">
+                        VOCÊ RECEBE: {formatBRL(driverNetValue)}
                       </span>
                     </div>
                   </div>
@@ -1298,7 +1300,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
             {isCashPayment && (
               <div className="bg-emerald-600 text-white border-2 border-emerald-400 rounded-2xl p-3.5 text-center shadow-md space-y-0.5">
                 <div className="font-heading font-black text-base sm:text-lg uppercase tracking-wider">
-                  Pagamento em DINHEIRO - Receba {formatBRL(totalValue)} do passageiro
+                  PAGAMENTO EM DINHEIRO • VOCÊ RECEBE: {formatBRL(driverNetValue)}
                 </div>
                 <div className="text-xs sm:text-sm font-bold text-emerald-50">
                   Confirme o recebimento em dinheiro no final da corrida
@@ -1306,22 +1308,13 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </div>
             )}
 
-            {/* 4. Valor total + Você recebe (85%), 5. Forma de pagamento, 6. Distância + tempo */}
+            {/* 4. VOCÊ RECEBE (líquido 85%), 5. Forma de pagamento, 6. Distância + tempo */}
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-                <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">
-                  Valor Total da Corrida
+              <div className="col-span-2 bg-emerald-50 border border-emerald-300 rounded-xl p-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-black text-emerald-800 uppercase block">
+                  VOCÊ RECEBE:
                 </span>
-                <span className="font-heading font-black text-base text-slate-950">
-                  {formatBRL(totalValue)}
-                </span>
-              </div>
-
-              <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-2.5">
-                <span className="text-[10px] font-mono font-bold text-emerald-800 uppercase block">
-                  Você Recebe
-                </span>
-                <span className="font-heading font-black text-base text-emerald-700">
+                <span className="font-heading font-black text-lg text-emerald-700">
                   {formatBRL(driverNetValue)}
                 </span>
               </div>
@@ -1735,15 +1728,15 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 PAGAMENTO EM DINHEIRO
               </span>
               <h3 className="font-heading font-black text-2xl sm:text-3xl text-slate-950">
-                Pagamento em DINHEIRO - Receba {formatBRL(totalValue)} do passageiro
+                VOCÊ RECEBE: {formatBRL(driverNetValue)}
               </h3>
               <p className="text-sm text-slate-600 font-semibold">
-                Confirme o recebimento em dinheiro ao concluir a corrida (sem cobrança no Asaas).
+                Confirme o recebimento em dinheiro ao concluir a corrida.
               </p>
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between text-sm">
-              <span className="text-slate-600 font-bold">Seu ganho garantido (85%):</span>
+              <span className="text-slate-600 font-bold">VOCÊ RECEBE:</span>
               <span className="font-heading font-black text-emerald-700 text-lg">
                 {formatBRL(driverNetValue)}
               </span>
@@ -1771,7 +1764,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </button>
 
               <p className="text-[11px] text-slate-600 font-semibold leading-snug pt-1">
-                Se o passageiro NÃO pagar, a Race bloqueia novas corridas para ele até quitar via PIX Asaas e paga seus 85% ({formatBRL(driverNetValue)}) na sexta-feira mesmo assim!
+                Se o passageiro NÃO pagar, a Race bloqueia novas corridas para ele até quitar via PIX Asaas e garante seu repasse (VOCÊ RECEBE: {formatBRL(driverNetValue)}) na sexta-feira mesmo assim!
               </p>
             </div>
           </div>

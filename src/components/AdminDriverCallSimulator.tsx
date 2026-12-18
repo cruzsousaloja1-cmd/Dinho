@@ -23,7 +23,6 @@ import {
 } from '../services/audioNotificationService';
 import {
   calculateRideSplitForDriver,
-  isDriverInLaunchZeroFeePromo,
 } from '../services/promoService';
 import { ConductorSignupFlow } from './ConductorSignupFlow';
 
@@ -130,8 +129,6 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
-
-  const isPromoZeroFee = isDriverInLaunchZeroFeePromo();
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -322,7 +319,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
             <div className="flex items-center gap-2.5">
               <span className="w-4 h-4 rounded-full bg-emerald-400 animate-ping shrink-0" />
               <span className="text-lg sm:text-2xl font-heading font-black text-emerald-400 tracking-wide">
-                Nova corrida! {formatBRL(split.driverEarnings)} para você
+                Nova corrida! VOCÊ RECEBE: {formatBRL(split.driverEarnings)}
               </span>
             </div>
             <span className="text-xs font-mono font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full self-start sm:self-center">
@@ -332,7 +329,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
 
           {simulatedCall.paymentLabel === 'DINHEIRO' && (
             <div className="bg-emerald-600 text-white rounded-2xl px-4 py-3 text-center font-heading font-black text-base sm:text-lg shadow-md">
-              Receber {formatBRL(simulatedCall.price)} em dinheiro no final da corrida
+              PAGAMENTO EM DINHEIRO • VOCÊ RECEBE: {formatBRL(split.driverEarnings)}
             </div>
           )}
 
@@ -366,8 +363,8 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
               </div>
 
               <div className="text-left sm:text-right bg-zinc-950 border border-emerald-500/40 rounded-2xl px-4 py-2.5 shrink-0">
-                <span className="text-[10px] font-mono font-bold uppercase text-zinc-400 block">
-                  Valor da Corrida
+                <span className="text-[10px] font-mono font-bold uppercase text-emerald-300 block">
+                  VOCÊ RECEBE:
                 </span>
                 <span className="text-2xl sm:text-3xl font-heading font-black text-emerald-400 block">
                   {formatBRL(split.driverEarnings)}
@@ -454,6 +451,9 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
               </div>
             </div>
             <div className="text-left sm:text-right">
+              <span className="text-[11px] font-heading font-black uppercase text-emerald-700 block">
+                VOCÊ RECEBE:
+              </span>
               <span className="text-2xl font-heading font-black text-emerald-700 block">
                 {formatBRL(split.driverEarnings)}
               </span>
@@ -565,7 +565,7 @@ export const AdminDriverCallSimulator: React.FC<AdminDriverCallSimulatorProps> =
               Corrida Finalizada!
             </h4>
             <p className="text-sm text-emerald-200 font-semibold">
-              Ganho do condutor:{' '}
+              VOCÊ RECEBE:{' '}
               <strong className="text-emerald-400 text-lg">{formatBRL(split.driverEarnings)}</strong>
             </p>
           </div>

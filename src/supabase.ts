@@ -7794,8 +7794,9 @@ export async function saveCorridaSupabase(
     }
 
     const totalPrice = Number((ride.price || 0).toFixed(2));
+    const grossFare = Number((ride.originalPrice ?? totalPrice).toFixed(2));
     const nowIso = ride.createdAt || new Date().toISOString();
-    const fallbackSplit = calculateRideSplitForDriver(totalPrice, undefined, nowIso);
+    const fallbackSplit = calculateRideSplitForDriver(grossFare, undefined, nowIso);
     const driverEarnings = Number((ride.driverEarnings ?? fallbackSplit.driverEarnings).toFixed(2));
     const raceFee = Number((ride.platformFee ?? fallbackSplit.platformFee).toFixed(2));
 
@@ -8468,6 +8469,9 @@ export async function reportPassengerCashNonPaymentSupabase(params: {
         forma_pagamento: 'dinheiro',
         detalhe_problema: NON_PAYMENT_NOTE,
         dinheiro_pago: false,
+        valor_total: totalValue,
+        valor_motorista: split.driverEarnings,
+        valor_race: split.platformFee,
       };
       const { error } = await supabase
         .from('corridas')
@@ -8525,7 +8529,7 @@ export async function reportPassengerCashNonPaymentSupabase(params: {
       }
     }
 
-    // 3. Garante o repasse do motorista (100% na Promoção Lançamento ou 85% padrão) na sexta-feira em public.pagamentos
+    // 3. Garante o repasse do motorista (85%) na sexta-feira em public.pagamentos
     await savePagamentoSupabase({
       id_motorista: params.driver.id,
       nome_motorista: params.driver.name,

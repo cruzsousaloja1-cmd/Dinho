@@ -100,7 +100,7 @@ import {
   withPhotoCacheBuster
 } from './supabase';
 import { generateUniqueRideConfirmationCode } from './services/pricingService';
-import { calculateRideSplitForDriver, getDriverEarningsStatusText, isDriverInLaunchZeroFeePromo } from './services/promoService';
+import { calculateRideSplitForDriver, getDriverEarningsStatusText } from './services/promoService';
 
 export default function App() {
   const initialSessionRef = React.useRef<AppUser | null | undefined>(undefined);
@@ -1343,7 +1343,7 @@ export default function App() {
       }).catch(() => {});
     }
 
-    // Credita o valor líquido da corrida (100% na Promo Lançamento ou 85% normal) na carteira do motorista
+    // Credita o valor líquido da corrida (85%) na carteira do motorista
     if (activeRide.driver?.id) {
       const updatedBalance = !isCash
         ? addDriverEarnings(activeRide.driver.id, split.driverEarnings)
@@ -1392,7 +1392,7 @@ export default function App() {
       '🏁 Viagem Finalizada!',
       isCash
         ? `Corrida em dinheiro (R$ ${activeRide.price.toFixed(2).replace('.', ',')}) finalizada! Avalie seu condutor.`
-        : `Total de R$ ${split.driverEarnings.toFixed(2).replace('.', ',')} (${split.driverSharePercent}%) creditado ao motorista! Avalie seu condutor.`,
+        : `Corrida finalizada! Avalie seu condutor.`,
       'ride'
     );
   };
@@ -1629,7 +1629,7 @@ export default function App() {
       !isConfigured
         ? `Olá ${normalizedDriver.name}! Escolha sua categoria e informe os dados do veículo e documentos.`
         : isApproved
-        ? `Cadastro de ${normalizedDriver.name} aprovado! ${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}.`
+        ? `Cadastro de ${normalizedDriver.name} aprovado! ${getDriverEarningsStatusText(false)}.`
         : `Recebemos sua CNH (frente e verso), CRLV e dados do veículo. Assim que o ADM aprovar, você poderá ficar ONLINE.`,
       isApproved ? 'financial' : 'system'
     );
@@ -1742,7 +1742,7 @@ export default function App() {
     }
     triggerPush(
       '🎉 Status Online Ativado!',
-      `${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}. Sem taxa semanal ou mensalidade!`,
+      `${getDriverEarningsStatusText(false)}. Sem taxa semanal ou mensalidade!`,
       'financial'
     );
     try {
@@ -1880,7 +1880,7 @@ export default function App() {
 
     triggerPush(
       'Cadastro Ativo!',
-      `${driver.name} está ONLINE! ${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}.`,
+      `${driver.name} está ONLINE! ${getDriverEarningsStatusText(false)}.`,
       'financial'
     );
     try {
@@ -2289,7 +2289,7 @@ export default function App() {
                 ? `Bem-vindo(a), ${targetDriver.name}! Escolha sua modalidade, informe os dados do veículo e envie as fotos da CNH (frente e verso) e CRLV.`
                 : !isApproved
                 ? `Bem-vindo(a), ${targetDriver.name}! Seu cadastro está PENDENTE de aprovação do ADM. Assim que aprovado, você poderá ficar ONLINE.`
-                : `Bem-vindo(a), ${targetDriver.name}! Central de Corridas pronta. ${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}!`
+                : `Bem-vindo(a), ${targetDriver.name}! Central de Corridas pronta. ${getDriverEarningsStatusText(false)}!`
             );
           } else {
             // Passageiro: vai direto para tela de pedir corrida com mapa
@@ -2665,7 +2665,7 @@ export default function App() {
                   saveSessionUser(user);
                 }
                 setLoginSuccessBanner(
-                  `Bem-vindo(a), ${user.name}! ${getDriverEarningsStatusText(isDriverInLaunchZeroFeePromo())}.`
+                  `Bem-vindo(a), ${user.name}! ${getDriverEarningsStatusText(false)}.`
                 );
               }}
               onNavigateToRides={() => {

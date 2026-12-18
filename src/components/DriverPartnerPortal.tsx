@@ -4,9 +4,7 @@ import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCod
 import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin, isAppUserMotoboy } from '../services/userService';
 import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
 import {
-  isDriverInLaunchZeroFeePromo,
   calculateRideSplitForDriver,
-  LAUNCH_PROMO_EARNINGS_BADGE_TEXT,
   getDriverEarningsStatusText,
   buildReferralLink,
   buildReferralWhatsappShareText,
@@ -1155,10 +1153,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     preloadRaceLogoBlob().catch(() => {});
   }, []);
 
-  const isPromoZeroFeeActive = isDriverInLaunchZeroFeePromo(
-    currentDriver.createdAt || currentDriver.registrationDate || currentUser?.createdAt
-  );
-
   // Carrega exclusivamente os saques, bônus de indicação e indicados do motorista logado direto do Supabase
   useEffect(() => {
     const drvId = currentDriver?.id || currentUser?.id || '';
@@ -1206,12 +1200,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
             driverEmail: (p.email_motorista || drvEmail).toLowerCase(),
             driverPhone: currentDriver.phone || '',
             pixKey: p.chave_pix || '',
-            grossAmount: isPromoZeroFeeActive
-              ? Number(Number(p.valor || 0).toFixed(2))
-              : Number(((Number(p.valor || 0)) / 0.85).toFixed(2)),
-            platformFee15: isPromoZeroFeeActive
-              ? 0
-              : Number((((Number(p.valor || 0)) / 0.85) * 0.15).toFixed(2)),
+            grossAmount: Number(((Number(p.valor || 0)) / 0.85).toFixed(2)),
+            platformFee15: Number((((Number(p.valor || 0)) / 0.85) * 0.15).toFixed(2)),
             weeklyFeeDeducted: 0,
             netAmount: Number(p.valor || 0),
             status: (p.status === 'paid' || p.status === 'pago' || p.status === 'approved') ? 'paid' : 'pending',
@@ -1441,7 +1431,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   // Economia comparativa semanal vs outros aplicativos
   const weeklyEarnings = currentDriver.earningsWeek || 0;
   const uberCut = Math.round(weeklyEarnings * 0.28);
-  const raceFee = isPromoZeroFeeActive ? 0 : Math.round(weeklyEarnings * 0.15);
+  const raceFee = Math.round(weeklyEarnings * 0.15);
   const driverSavingsVsUber99 = Math.max(0, uberCut - raceFee);
 
   const executeToggleOnline = (nextStatus: boolean) => {
@@ -2082,8 +2072,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     }
     setAcceptedRideNotice(
       isCash
-        ? `Corrida em dinheiro aceita! Receber ${formatBRL(price)} em dinheiro no final da corrida (Ganho: ${formatBRL(driverEarns)})`
-        : `Corrida aceita! Você receberá ${formatBRL(driverEarns)}`
+        ? `Corrida em dinheiro aceita! VOCÊ RECEBE: ${formatBRL(driverEarns)}`
+        : `Corrida aceita! VOCÊ RECEBE: ${formatBRL(driverEarns)}`
     );
     setIsDriverGpsOpen(true);
     try {
@@ -2137,13 +2127,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
                 <div className="text-left sm:text-right bg-emerald-950/80 border border-emerald-400/70 rounded-2xl px-4 py-2.5 shrink-0">
                   <span className="text-[11px] font-bold uppercase text-emerald-300 block">
-                    Seu ganho ({paymentLabel})
+                    VOCÊ RECEBE ({paymentLabel}):
                   </span>
                   <span className="text-2xl sm:text-3xl font-heading font-black text-white block leading-tight">
                     {formatBRL(driverNetAlert)}
-                  </span>
-                  <span className="text-[11px] font-mono text-amber-300 block">
-                    Total corrida: {formatBRL(alertPrice)}
                   </span>
                 </div>
               </div>
@@ -2168,7 +2155,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
               {isCashAlert && (
                 <div className="bg-emerald-600 text-white rounded-2xl px-4 py-3 text-center font-heading font-black text-base sm:text-lg shadow-md">
-                  Receber {formatBRL(alertPrice)} em dinheiro no final da corrida
+                  PAGAMENTO EM DINHEIRO • VOCÊ RECEBE: {formatBRL(driverNetAlert)}
                 </div>
               )}
 
@@ -2843,10 +2830,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                           {isCashCall && (
                             <div className="bg-emerald-600 text-white border-2 border-emerald-400 rounded-2xl p-4 text-center shadow-lg space-y-1">
                               <div className="text-lg sm:text-2xl font-heading font-black uppercase tracking-wider">
-                                Pagamento em DINHEIRO - Receba {formatBRL(incomingPrice)} do passageiro
+                                PAGAMENTO EM DINHEIRO • VOCÊ RECEBE: {formatBRL(incomingDriverEarns)}
                               </div>
                               <p className="text-sm sm:text-base font-extrabold text-emerald-50">
-                                Confirme o recebimento de {formatBRL(incomingPrice)} em espécie no final da corrida
+                                Confirme o recebimento em espécie no final da corrida
                               </p>
                             </div>
                           )}
@@ -2858,7 +2845,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <div>
                                 <span className="bg-emerald-600 text-white font-heading font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider shadow-sm">
                                   {isAcceptedCall ? 'Corrida Aceita! ' : 'Nova corrida! '}
-                                  {formatBRL(incomingDriverEarns)} para você
+                                  VOCÊ RECEBE: {formatBRL(incomingDriverEarns)}
                                 </span>
                                 <p className="text-xs text-slate-500 font-mono font-bold mt-0.5">
                                   {isCashCall ? 'PAGAMENTO: DINHEIRO • Chamado em tempo real' : 'Chamado em tempo real'}
@@ -2866,11 +2853,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               </div>
                             </div>
                             <div className="text-right self-end sm:self-auto space-y-0.5">
+                              <span className="text-[11px] font-heading font-black uppercase text-emerald-700 block">
+                                VOCÊ RECEBE:
+                              </span>
                               <span className="text-2xl sm:text-3xl font-heading font-black text-[#ff6a00] block">
                                 {formatBRL(incomingDriverEarns)}
-                              </span>
-                              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-full inline-block">
-                                Total: {formatBRL(incomingPrice)}
                               </span>
                             </div>
                           </div>
@@ -3058,8 +3045,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <CheckCircle2 className="w-6 h-6 shrink-0" />
                               <span>
                                 {isCashCall
-                                  ? `Aceitar (${formatBRL(incomingDriverEarns)} • DINHEIRO)`
-                                  : `Aceitar (${formatBRL(incomingDriverEarns)})`}
+                                  ? `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)} • DINHEIRO)`
+                                  : `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)})`}
                               </span>
                             </button>
 
@@ -3156,7 +3143,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       .map((ride) => {
                         const rSplit = calculateRideSplitForDriver(ride.originalPrice ?? ride.price, currentDriver, ride.createdAt);
                         const driverEarns = rSplit.driverEarnings;
-                        const raceCommission = rSplit.platformFee;
                         return (
                           <div key={ride.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-4">
                             <div className="space-y-1">
@@ -3170,12 +3156,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <p className="text-xs text-slate-500">Passageiro: {ride.passengerName} • {ride.distanceKm} km</p>
                             </div>
                             <div className="text-right shrink-0 space-y-0.5">
-                              <span className="text-base font-heading font-black text-slate-900 block">{formatBRL(ride.price)}</span>
-                              <span className="text-xs text-emerald-700 font-bold block">
-                                Ganho ({rSplit.driverSharePercent}%): {formatBRL(driverEarns)}
+                              <span className="text-[10px] font-heading font-black uppercase text-emerald-700 block">
+                                VOCÊ RECEBE:
                               </span>
-                              <span className="text-[10px] text-slate-500 font-mono block">
-                                Race ({rSplit.commissionPercent}%): {formatBRL(raceCommission)}
+                              <span className="text-base font-heading font-black text-emerald-700 block">
+                                {formatBRL(driverEarns)}
                               </span>
                             </div>
                           </div>
@@ -3199,9 +3184,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 (currentDriver.id && r.driver?.id === currentDriver.id) ||
                 (currentDriver.email && r.driver?.email?.toLowerCase() === currentDriver.email.toLowerCase())
             );
-            const computedRaceFee = isPromoZeroFeeActive
-              ? 0
-              : ownDriverRides.length > 0
+            const computedRaceFee = ownDriverRides.length > 0
               ? Number(
                   ownDriverRides
                     .reduce(
@@ -3375,7 +3358,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               </span>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              Valor Líquido ({isPromoZeroFeeActive ? '100%' : '85%'}): {formatBRL(w.netAmount)} &bull; Chave PIX: {w.pixKey}
+                              VOCÊ RECEBE: {formatBRL(w.netAmount)} &bull; Chave PIX: {w.pixKey}
                             </p>
                             <p className="text-[10px] text-slate-400 font-mono">
                               Solicitado em: {new Date(w.requestedAt).toLocaleString('pt-BR')}
@@ -3529,15 +3512,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-md space-y-5">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-4 flex-wrap gap-2">
                   <div>
-                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border uppercase tracking-wider inline-block mb-1 ${
-                      isPromoZeroFeeActive
-                        ? 'text-orange-700 bg-orange-50 border-orange-300'
-                        : 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                    }`}>
-                      {isPromoZeroFeeActive ? 'PROMOÇÃO LANÇAMENTO ATIVA' : 'MODELO OFICIAL RACE'}
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full border uppercase tracking-wider inline-block mb-1 text-emerald-700 bg-emerald-50 border-emerald-200">
+                      MODELO OFICIAL RACE
                     </span>
                     <h3 className="font-heading font-black text-xl sm:text-2xl text-slate-950">
-                      {getDriverEarningsStatusText(isPromoZeroFeeActive)}
+                      {getDriverEarningsStatusText(false)}
                     </h3>
                   </div>
                   <span className="px-3 py-1 rounded-full text-xs font-heading font-black flex items-center gap-1.5 bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -3553,9 +3532,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     <span className="font-bold text-emerald-700">R$ 0,00</span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-600 font-medium">Repasse líquido atual por corrida:</span>
+                    <span className="text-slate-600 font-medium">Repasse líquido por corrida:</span>
                     <span className="font-black text-emerald-700">
-                      {isPromoZeroFeeActive ? 'Valor integral para o condutor' : '85% do valor integral'}
+                      85% para você
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
@@ -4386,7 +4365,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <div className="text-left">
                     <span className="text-[10px] uppercase font-bold text-slate-500 block">Repasse</span>
                     <span className="text-xs font-heading font-black text-emerald-700">
-                      {isPromoZeroFeeActive ? 'Integral para Você' : '85% para Você'}
+                      85% para Você
                     </span>
                   </div>
                 </div>
@@ -4397,12 +4376,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-1">
                   <div className="flex items-center gap-2 text-emerald-700 font-heading font-black text-xs uppercase">
                     <DollarSign className="w-4 h-4" />
-                    <span>{isPromoZeroFeeActive ? 'Ganhos para Você' : 'Você Fica com 85%'}</span>
+                    <span>Você Fica com 85%</span>
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
-                    {isPromoZeroFeeActive
-                      ? 'Repasse toda sexta-feira via PIX.'
-                      : selectedGuide.earningsDescription}
+                    {selectedGuide.earningsDescription}
                   </p>
                 </div>
 
@@ -5128,18 +5105,18 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         );
       })()}
 
-      {/* SUBTAB 4: COMISSÕES & GANHOS (85% MOTORISTA / 15% RACE) */}
+      {/* SUBTAB 4: GANHOS DO CONDUTOR */}
       {activeSubTab === 'subscription' && (
         <div className="space-y-4">
-          {/* Card Principal do Modelo 85% / 15% */}
+          {/* Card Principal de Ganhos */}
           <div className="bg-white border-2 border-slate-200 rounded-3xl p-6 sm:p-7 shadow-lg space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
               <div>
                 <span className="text-xs font-mono font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 inline-block mb-1">
-                  NOVO MODELO DE REPASSE RACE
+                  MODELO OFICIAL DE REPASSE RACE
                 </span>
                 <h2 className="font-heading font-black text-slate-950 text-xl sm:text-2xl">
-                  {getDriverEarningsStatusText(isPromoZeroFeeActive)}
+                  {getDriverEarningsStatusText(false)}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 font-medium mt-1">
                   Pagamento toda sexta via PIX
@@ -5157,30 +5134,23 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               </div>
             </div>
 
-            {/* Exemplos Práticos de Corridas */}
+            {/* Exemplos Práticos de Ganhos Líquidos */}
             <div className="space-y-3">
               <h4 className="font-heading font-black text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#ff6a00]" />
-                <span>Simulação Real de Ganhos (Corrida de R$ 20,00 e Categorias)</span>
+                <span>Exemplos de Ganhos Líquidos por Categoria</span>
               </h4>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                {/* Exemplo 1: Motorista Confort */}
+                {/* Exemplo 1: Motorista */}
                 <div className="p-4 bg-orange-50/60 rounded-2xl border border-orange-200 space-y-2">
                   <span className="text-xs font-heading font-black text-[#ff6a00] uppercase block">
-                    Exemplo Corrida R$ 20,00
+                    Motorista Econômico / Confort
                   </span>
-                  <div className="text-xl font-heading font-black text-slate-900">
-                    Passageiro paga R$ 20,00
-                  </div>
                   <div className="space-y-1 text-xs pt-1 border-t border-orange-200">
-                    <p className="font-bold text-emerald-700 flex items-center justify-between">
-                      <span>Você recebe ({isPromoZeroFeeActive ? '100%' : '85%'}):</span>
-                      <span className="font-mono text-sm">{isPromoZeroFeeActive ? 'R$ 20,00' : 'R$ 17,00'}</span>
-                    </p>
-                    <p className="text-slate-600 flex items-center justify-between">
-                      <span>Taxa Race ({isPromoZeroFeeActive ? '0%' : '15%'}):</span>
-                      <span className="font-mono">{isPromoZeroFeeActive ? 'R$ 0,00' : 'R$ 3,00'}</span>
+                    <p className="font-black text-emerald-700 flex items-center justify-between">
+                      <span>VOCÊ RECEBE:</span>
+                      <span className="font-mono text-base">R$ 17,00</span>
                     </p>
                   </div>
                 </div>
@@ -5190,17 +5160,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <span className="text-xs font-heading font-black text-cyan-700 uppercase block">
                     Motoboy Passageiro
                   </span>
-                  <div className="text-xl font-heading font-black text-slate-900">
-                    Passageiro paga R$ 10,00
-                  </div>
                   <div className="space-y-1 text-xs pt-1 border-t border-cyan-200">
-                    <p className="font-bold text-emerald-700 flex items-center justify-between">
-                      <span>Você recebe ({isPromoZeroFeeActive ? '100%' : '85%'}):</span>
-                      <span className="font-mono text-sm">{isPromoZeroFeeActive ? 'R$ 10,00' : 'R$ 8,50'}</span>
-                    </p>
-                    <p className="text-slate-600 flex items-center justify-between">
-                      <span>Taxa Race ({isPromoZeroFeeActive ? '0%' : '15%'}):</span>
-                      <span className="font-mono">{isPromoZeroFeeActive ? 'R$ 0,00' : 'R$ 1,50'}</span>
+                    <p className="font-black text-emerald-700 flex items-center justify-between">
+                      <span>VOCÊ RECEBE:</span>
+                      <span className="font-mono text-base">R$ 8,50</span>
                     </p>
                   </div>
                 </div>
@@ -5210,17 +5173,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <span className="text-xs font-heading font-black text-amber-700 uppercase block">
                     Motoboy Entregas
                   </span>
-                  <div className="text-xl font-heading font-black text-slate-900">
-                    Passageiro paga R$ 12,00
-                  </div>
                   <div className="space-y-1 text-xs pt-1 border-t border-amber-200">
-                    <p className="font-bold text-emerald-700 flex items-center justify-between">
-                      <span>Você recebe ({isPromoZeroFeeActive ? '100%' : '85%'}):</span>
-                      <span className="font-mono text-sm">{isPromoZeroFeeActive ? 'R$ 12,00' : 'R$ 10,20'}</span>
-                    </p>
-                    <p className="text-slate-600 flex items-center justify-between">
-                      <span>Taxa Race ({isPromoZeroFeeActive ? '0%' : '15%'}):</span>
-                      <span className="font-mono">{isPromoZeroFeeActive ? 'R$ 0,00' : 'R$ 1,80'}</span>
+                    <p className="font-black text-emerald-700 flex items-center justify-between">
+                      <span>VOCÊ RECEBE:</span>
+                      <span className="font-mono text-base">R$ 10,20</span>
                     </p>
                   </div>
                 </div>
@@ -5235,7 +5191,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <span>Sua Chave PIX Cadastrada para Recebimento de Saques</span>
                 </label>
                 <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  {isPromoZeroFeeActive ? 'Repasse Integral' : 'Repasse Direto 85%'}
+                  Repasse Direto 85%
                 </span>
               </div>
               <p className="text-xs text-slate-600 font-medium">
@@ -5373,8 +5329,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               }).catch(() => {});
               if (onTriggerToast) {
                 onTriggerToast(
-                  `Calote registrado • ${split.driverSharePercent}% garantido!`,
-                  `Dívida de ${formatBRL(totalRideVal)} registrada no passageiro. A Race garante seu repasse de ${split.driverSharePercent}% (${formatBRL(driverEarns)}) na sexta-feira mesmo assim!`,
+                  `Calote registrado • Repasse garantido!`,
+                  `Dívida registrada no passageiro. A Race garante seu repasse (VOCÊ RECEBE: ${formatBRL(driverEarns)}) na sexta-feira mesmo assim!`,
                   'financial'
                 );
               }
@@ -5421,9 +5377,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
             setAcceptedRideNotice(
               isCash
                 ? didPassengerNotPay
-                  ? `Passageiro NÃO pagou (${formatBRL(totalRideVal)}). Dívida bloqueou o passageiro no app e a Race paga seus ${split.driverSharePercent}% (${formatBRL(driverEarns)}) na sexta-feira mesmo assim!`
-                  : `Corrida finalizada! Recebido ${formatBRL(totalRideVal)} em dinheiro do passageiro.`
-                : `Corrida finalizada! Você recebeu ${formatBRL(driverEarns)}.`
+                  ? `Passageiro NÃO pagou. Dívida bloqueou o passageiro no app e VOCÊ RECEBE: ${formatBRL(driverEarns)} na sexta-feira mesmo assim!`
+                  : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}.`
+                : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}.`
             );
             setAcceptedDriverRide(null);
             setIsDriverGpsOpen(false);
