@@ -19,7 +19,7 @@ import {
   Bell,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { saveUserAccount, isAppUserAdmin } from '../services/userService';
+import { saveUserAccount, isAppUserAdmin, isAppUserDriver } from '../services/userService';
 import {
   updateMotoristaSupabase,
   saveUsuarioSupabase,
@@ -593,8 +593,11 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
 
   const photoProgressKey = `${Boolean(profilePhoto)}|${Boolean(cnhFrontPhoto)}|${Boolean(cnhBackPhoto)}|${Boolean(crlvPhoto)}|${Boolean(vehiclePhoto)}`;
 
+  const isConductorAccount = Boolean(!isAppUserAdmin(currentUser) && isAppUserDriver(currentUser));
+  const isAlreadyApprovedConductor = currentUser?.driverData?.approvalStatus === 'aprovado';
+
   useEffect(() => {
-    if (isAppUserAdmin(currentUser)) return;
+    if (!isConductorAccount || isAlreadyApprovedConductor) return;
     if (missingCheck.signature === lastNotifiedSignatureRef.current) return;
 
     const isInitialOrPhotoChange =
@@ -613,47 +616,50 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [currentUser, missingCheck, photoProgressKey]);
+  }, [isConductorAccount, isAlreadyApprovedConductor, missingCheck, photoProgressKey]);
 
-  const renderRaceAutoCheckBanner = () => (
-    <div
-      className={`rounded-2xl p-4 border-2 shadow-sm flex items-start gap-3 ${
-        missingCheck.isComplete
-          ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
-          : 'bg-amber-50 border-amber-400 text-amber-950'
-      }`}
-    >
+  const renderRaceAutoCheckBanner = () => {
+    if (!isConductorAccount || isAlreadyApprovedConductor) return null;
+    return (
       <div
-        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+        className={`rounded-2xl p-4 border-2 shadow-sm flex items-start gap-3 ${
           missingCheck.isComplete
-            ? 'bg-emerald-500 text-white'
-            : 'bg-amber-400 text-slate-950'
+            ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
+            : 'bg-amber-50 border-amber-400 text-amber-950'
         }`}
       >
-        <Bell className="w-5 h-5" />
-      </div>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[11px] font-mono font-black uppercase tracking-wider">
-            {missingCheck.isComplete
-              ? 'RACE • AGUARDANDO APROVAÇÃO'
-              : `RACE • FALTANDO DOCUMENTOS (${missingCheck.missingItems.length})`}
-          </span>
-          {onOpenNotifications && (
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-mono font-black cursor-pointer hover:bg-slate-800"
-            >
-              <Bell className="w-3 h-3" />
-              <span>Ver sino ({unreadNotifsCount})</span>
-            </button>
-          )}
+        <div
+          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+            missingCheck.isComplete
+              ? 'bg-emerald-500 text-white'
+              : 'bg-amber-400 text-slate-950'
+          }`}
+        >
+          <Bell className="w-5 h-5" />
         </div>
-        <p className="text-xs sm:text-sm font-bold leading-snug">{missingCheck.message}</p>
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-mono font-black uppercase tracking-wider">
+              {missingCheck.isComplete
+                ? 'RACE • AGUARDANDO APROVAÇÃO'
+                : `RACE • FALTANDO DOCUMENTOS (${missingCheck.missingItems.length})`}
+            </span>
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-mono font-black cursor-pointer hover:bg-slate-800"
+              >
+                <Bell className="w-3 h-3" />
+                <span>Ver sino ({unreadNotifsCount})</span>
+              </button>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm font-bold leading-snug">{missingCheck.message}</p>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const getStepMissingMessage = (step: 1 | 2 | 3 | 4 | 5): string | null => {
     if (step === 1 && !profilePhoto) {

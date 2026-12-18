@@ -1785,7 +1785,8 @@ export function purgeLegacyTestLocalStorage(preserveCurrentSession: boolean = tr
         k &&
         (k.startsWith('race_user_') ||
           k.startsWith('race_rides_') ||
-          k.startsWith('asaas_status_'))
+          k.startsWith('asaas_status_') ||
+          (!preserveCurrentSession && k.startsWith('race_pending_conductor_msg_v1:')))
       ) {
         dynamicKeys.push(k);
       }

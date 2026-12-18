@@ -61,7 +61,12 @@ import {
   cancelVoiceSpeech,
   notifyRideFinished
 } from './services/audioNotificationService';
-import { fetchPendingConductorBellMessageCloud } from './services/conductorRegistrationCheckService';
+import {
+  fetchPendingConductorBellMessageCloud,
+  clearPendingConductorBellMessageLocal,
+  isConductorOrDocumentNotification,
+  isPassengerBellNotificationAllowed,
+} from './services/conductorRegistrationCheckService';
 import {
   getDriverBalance,
   addDriverEarnings,
@@ -261,6 +266,10 @@ export default function App() {
   const [notifications, setNotifications] = useState<PushNotification[]>(INITIAL_NOTIFICATIONS);
   const [currentToast, setCurrentToast] = useState<PushNotification | null>(null);
   const [passwordRecoveryEmail, setPasswordRecoveryEmail] = useState<string | null>(null);
+  const currentUserRef = useRef<AppUser | null>(currentUser);
+  currentUserRef.current = currentUser;
+  const currentDriverRef = useRef<Driver>(currentDriver);
+  currentDriverRef.current = currentDriver;
 
   const isPrivacyPath = () => {
     if (typeof window === 'undefined') return false;
@@ -1113,9 +1122,27 @@ export default function App() {
     return () => clearInterval(interval);
   }, [activeRide]);
 
+  const isPassengerAccount = (user?: AppUser | null): boolean =>
+    Boolean(user && !isAppUserAdmin(user) && !isAppUserDriver(user));
+
+  const clearAllNotifications = (preserveEmailPendingBell?: string | null) => {
+    deliveredPendingBellKeyRef.current = '';
+    setNotifications([]);
+    setCurrentToast(null);
+    setIsNotifCenterOpen(false);
+    if (preserveEmailPendingBell === undefined) {
+      clearPendingConductorBellMessageLocal();
+    } else if (preserveEmailPendingBell) {
+      clearPendingConductorBellMessageLocal(preserveEmailPendingBell);
+    }
+  };
+
   // Dispatch a push notification
   const triggerPush = (title: string, message: string, type: 'ride' | 'financial' | 'safety' | 'system' = 'ride') => {
-    const newNotif: PushNotification = {
+    const activeUser = currentUserRef.current;
+    if (!activeUser) return;
+
+    const candidateNotif: PushNotification = {
       id: `push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title,
       message,
@@ -1123,18 +1150,77 @@ export default function App() {
       type,
       read: false,
     };
-    setNotifications((prev) => [newNotif, ...prev]);
-    setCurrentToast(newNotif);
+
+    if (isPassengerAccount(activeUser)) {
+      if (!isPassengerBellNotificationAllowed(candidateNotif)) {
+        return;
+      }
+    } else if (isConductorOrDocumentNotification(title, message)) {
+      if (isAppUserAdmin(activeUser) || !isAppUserDriver(activeUser)) {
+        return;
+      }
+      const approvalSt =
+        currentDriverRef.current?.approvalStatus || activeUser.driverData?.approvalStatus;
+      if (approvalSt === 'aprovado' && title.toUpperCase().includes('FALTANDO')) {
+        return;
+      }
+    }
+
+    setNotifications((prev) => [candidateNotif, ...prev]);
+    setCurrentToast(candidateNotif);
 
     // Auto dismiss toast after 6 seconds
     setTimeout(() => {
-      setCurrentToast((curr) => (curr?.id === newNotif.id ? null : curr));
+      setCurrentToast((curr) => (curr?.id === candidateNotif.id ? null : curr));
     }, 6000);
   };
 
   const deliveredPendingBellKeyRef = useRef<string>('');
+  const lastAccountIdentityRef = useRef<string>(
+    initialUser
+      ? `${initialUser.id || ''}:${normalizeEmail(initialUser.email)}:${String(initialUser.role || '').toLowerCase()}:${String(initialUser.tipo || '').toLowerCase()}`
+      : ''
+  );
+
+  // Limpa notificações ao trocar/deslogar conta e remove avisos de condutor se conta logada for passageiro
   useEffect(() => {
-    if (!currentUser || isAppUserAdmin(currentUser) || !isAppUserDriver(currentUser)) return;
+    if (!currentUser) {
+      lastAccountIdentityRef.current = '';
+      deliveredPendingBellKeyRef.current = '';
+      setNotifications([]);
+      setCurrentToast(null);
+      setIsNotifCenterOpen(false);
+      return;
+    }
+
+    const nextIdentity = `${currentUser.id || ''}:${normalizeEmail(currentUser.email)}:${String(currentUser.role || '').toLowerCase()}:${String(currentUser.tipo || '').toLowerCase()}`;
+    if (lastAccountIdentityRef.current && lastAccountIdentityRef.current !== nextIdentity) {
+      deliveredPendingBellKeyRef.current = '';
+      setNotifications([]);
+      setCurrentToast(null);
+      setIsNotifCenterOpen(false);
+    }
+    lastAccountIdentityRef.current = nextIdentity;
+
+    if (isPassengerAccount(currentUser)) {
+      clearPendingConductorBellMessageLocal(currentUser.email);
+      setNotifications((prev) => {
+        const filtered = prev.filter((n) => isPassengerBellNotificationAllowed(n));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      setCurrentToast((curr) =>
+        curr && !isPassengerBellNotificationAllowed(curr) ? null : curr
+      );
+    }
+  }, [currentUser?.id, currentUser?.email, currentUser?.role, currentUser?.tipo]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (isPassengerAccount(currentUser)) {
+      clearPendingConductorBellMessageLocal(currentUser.email);
+      return;
+    }
+    if (isAppUserAdmin(currentUser) || !isAppUserDriver(currentUser)) return;
     if (currentDriver.approvalStatus === 'aprovado') return;
     const email = normalizeEmail(currentUser.email);
     if (!email) return;
@@ -1143,6 +1229,8 @@ export default function App() {
     fetchPendingConductorBellMessageCloud(email)
       .then((record) => {
         if (cancelled || !record || !record.message) return;
+        const latestUser = currentUserRef.current;
+        if (!latestUser || isAppUserAdmin(latestUser) || !isAppUserDriver(latestUser)) return;
         const deliveryKey = `${email}:${record.sentAt}`;
         if (deliveredPendingBellKeyRef.current === deliveryKey) return;
         deliveredPendingBellKeyRef.current = deliveryKey;
@@ -1157,7 +1245,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.email, currentDriver.approvalStatus]);
+  }, [currentUser?.id, currentUser?.email, currentUser?.role, currentUser?.tipo, currentDriver.approvalStatus]);
 
   // Passenger confirma corrida -> só cria se for Dinheiro ou Asaas RECEIVED/CONFIRMED (e sem dívida bloqueada)
   const handleStartRide = (ride: Ride) => {
@@ -1280,20 +1368,22 @@ export default function App() {
     }
     setIsFullMapOpen(true);
 
-    // Notificação silenciosa para o radar (sem voz enquanto aguarda motorista aceitar)
-    const driverAlert: PushNotification = {
-      id: `driver-call-${Date.now()}`,
-      title: isCash
-        ? `💵 Pagamento em DINHEIRO - Receba ${`R$ ${ride.price.toFixed(2).replace('.', ',')}`} do passageiro`
-        : isCreditCovered
-        ? '🎟️ Nova corrida (Crédito RACE) - Aceitar'
-        : '🔔 Nova corrida - Aceitar',
-      message: `${ride.passengerName || 'Passageiro'} • ${ride.pickup.address} → ${ride.destination.address} (R$ ${(ride.originalPrice ?? ride.price).toFixed(2).replace('.', ',')})`,
-      time: 'Agora',
-      type: 'ride',
-      read: false,
-    };
-    setNotifications((prev) => [driverAlert, ...prev]);
+    // Notificação silenciosa para o radar (apenas quando conta logada for condutor/ADM)
+    if (!isPassengerAccount(currentUserRef.current)) {
+      const driverAlert: PushNotification = {
+        id: `driver-call-${Date.now()}`,
+        title: isCash
+          ? `💵 Pagamento em DINHEIRO - Receba ${`R$ ${ride.price.toFixed(2).replace('.', ',')}`} do passageiro`
+          : isCreditCovered
+          ? '🎟️ Nova corrida (Crédito RACE) - Aceitar'
+          : '🔔 Nova corrida - Aceitar',
+        message: `${ride.passengerName || 'Passageiro'} • ${ride.pickup.address} → ${ride.destination.address} (R$ ${(ride.originalPrice ?? ride.price).toFixed(2).replace('.', ',')})`,
+        time: 'Agora',
+        type: 'ride',
+        read: false,
+      };
+      setNotifications((prev) => [driverAlert, ...prev]);
+    }
   };
 
   // Complete active ride - fecha mapa e abre modal de Avaliação
@@ -2010,6 +2100,7 @@ export default function App() {
   const handleAuthSuccess = (user: AppUser, driver?: Driver) => {
     clearWalletMemoryCache();
     clearReviewsCache();
+    clearAllNotifications(isAppUserDriver(user) ? '' : undefined);
     setRidesHistory([]);
     setActiveRide(null);
     setIsCancelConfirmOpen(false);
@@ -2029,6 +2120,7 @@ export default function App() {
       ? { ...user, role: 'admin', tipo: 'ADM', isAdmin: true, placa: '', driverData: undefined }
       : user;
 
+    currentUserRef.current = sanitizedUser;
     setCurrentUser(sanitizedUser);
     saveSessionUser(sanitizedUser);
     setHasSearchedRoute(false);
@@ -2093,8 +2185,10 @@ export default function App() {
     signOutSupabase().catch(() => {});
     saveSessionUser(null);
     purgeLegacyTestLocalStorage(false);
+    clearAllNotifications();
     clearWalletMemoryCache();
     clearReviewsCache();
+    currentUserRef.current = null;
     setCurrentUser(null);
     setHasSearchedRoute(false);
     setPickup(null);
@@ -2112,10 +2206,12 @@ export default function App() {
     setDriverPosition(undefined);
     setPassengerDebt({ debtAmount: 0, isBlocked: false, unpaidRideIds: [] });
     setActiveTab('rides');
-    triggerPush('Sessão Encerrada', 'Você saiu da sua conta RACE.', 'system');
   };
 
-  const unreadNotifsCount = notifications.filter((n) => !n.read).length;
+  const visibleNotifications = isPassengerAccount(currentUser)
+    ? notifications.filter((n) => isPassengerBellNotificationAllowed(n))
+    : notifications;
+  const unreadNotifsCount = visibleNotifications.filter((n) => !n.read).length;
 
   // Reusable real-time GPS map component instance (SOMENTE motoristas APROVADOS e ONLINE com categoria configurada)
   const mapElement = (
@@ -2191,6 +2287,7 @@ export default function App() {
         onLoginSuccess={(user, driver) => {
           clearWalletMemoryCache();
           clearReviewsCache();
+          clearAllNotifications(isAppUserDriver(user) ? '' : undefined);
           setRidesHistory([]);
           setActiveRide(null);
           setCompletedRideForRating(null);
@@ -2213,6 +2310,7 @@ export default function App() {
               placa: '',
               driverData: undefined,
             };
+            currentUserRef.current = cleanAdminUser;
             setCurrentUser(cleanAdminUser);
             saveSessionUser(cleanAdminUser);
             setHasSearchedRoute(false);
@@ -2225,6 +2323,7 @@ export default function App() {
             return;
           }
 
+          currentUserRef.current = user;
           setCurrentUser(user);
           saveSessionUser(user);
           setHasSearchedRoute(false);
@@ -2382,7 +2481,7 @@ export default function App() {
           onDismiss={() => setCurrentToast(null)}
           isOpenCenter={isNotifCenterOpen}
           onCloseCenter={() => setIsNotifCenterOpen(false)}
-          notificationsList={notifications}
+          notificationsList={visibleNotifications}
           onMarkAllAsRead={() =>
             setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
           }
@@ -2614,6 +2713,7 @@ export default function App() {
                 handleRegisterDriver(newDriver);
               }}
               onLoginDriverSuccess={(user, driver) => {
+                clearAllNotifications(isAppUserDriver(user) ? '' : undefined);
                 if (isAppUserAdmin(user)) {
                   const cleanAdminUser: AppUser = {
                     ...user,
@@ -2623,12 +2723,14 @@ export default function App() {
                     placa: '',
                     driverData: undefined,
                   };
+                  currentUserRef.current = cleanAdminUser;
                   setCurrentUser(cleanAdminUser);
                   setCurrentDriver(DEFAULT_NEW_DRIVER);
                   saveSessionUser(cleanAdminUser);
                   setActiveTab('admin');
                   return;
                 }
+                currentUserRef.current = user;
                 setCurrentUser(user);
                 if (driver) {
                   const isApproved = driver.approvalStatus === 'aprovado';
@@ -2680,7 +2782,7 @@ export default function App() {
               onRenewWeeklyPlan={handleRenewWeeklyPlan}
               onTriggerToast={(title, msg, type) => triggerPush(title, msg, type || 'financial')}
             />
-          ) : (
+          ) : activeTab === 'driver_portal' ? (
             <DriverWorkSelectionView
               currentUser={currentUser!}
               onOpenPrivacyPage={openPrivacyPage}
@@ -2722,7 +2824,7 @@ export default function App() {
               onBackToRides={() => setActiveTab('rides')}
               onRenewWeeklyPlan={handleRenewWeeklyPlan}
             />
-          )}
+          ) : null}
         </div>
 
         {/* 4. Histórico Completo & Recibos - APENAS dados do próprio usuário no Supabase */}
@@ -2911,7 +3013,7 @@ export default function App() {
         onDismiss={() => setCurrentToast(null)}
         isOpenCenter={isNotifCenterOpen}
         onCloseCenter={() => setIsNotifCenterOpen(false)}
-        notificationsList={notifications}
+        notificationsList={visibleNotifications}
         onMarkAllAsRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
         }

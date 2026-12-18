@@ -1,4 +1,4 @@
-import { Driver } from '../types';
+import { Driver, PushNotification } from '../types';
 import { supabase } from '../supabase';
 import {
   DUPLICATE_PHOTO_ERROR,
@@ -376,3 +376,116 @@ export async function fetchPendingConductorBellMessageCloud(
   return localRecord;
 }
 
+export function clearPendingConductorBellMessageLocal(email?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (email) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (cleanEmail) {
+        localStorage.removeItem(`${PENDING_BELL_MSG_STORAGE_PREFIX}${cleanEmail}`);
+      }
+      return;
+    }
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(PENDING_BELL_MSG_STORAGE_PREFIX)) {
+        keysToDelete.push(k);
+      }
+    }
+    keysToDelete.forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
+    });
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function normalizeNotificationText(text?: string | null): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function isConductorOrDocumentNotification(
+  title?: string | null,
+  message?: string | null
+): boolean {
+  const combined = normalizeNotificationText(`${title || ''} ${message || ''}`);
+  if (!combined.trim()) return false;
+
+  const conductorKeywords = [
+    'faltando documentos',
+    'aguardando completar cadastro',
+    'aguardando aprovacao',
+    'cadastro em analise',
+    'foto repetida',
+    'documento reprovado',
+    'cadastro completo',
+    'cadastro aprovado',
+    'auditoria aprovada',
+    'motorista aprovado',
+    'cadastro ativo',
+    'escolha sua categoria',
+    'status online ativado',
+    'todos os cadastros ativados',
+    'cnh',
+    'crlv',
+    'foto do carro',
+    'foto da moto',
+    'foto de perfil',
+    'chave pix',
+    'numero da cnh',
+    'cpf',
+    'placa',
+    'ficar online',
+    'carteira race',
+    'repasse garantido',
+    'calote registrado',
+    'documento',
+    'documentos',
+    'nova corrida - aceitar',
+    'pagamento em dinheiro - receba',
+    'receba r$',
+  ];
+
+  return conductorKeywords.some((kw) => combined.includes(kw));
+}
+
+export function isPassengerBellNotificationAllowed(
+  notif?: Partial<PushNotification> | null
+): boolean {
+  if (!notif) return false;
+  if (String(notif.id || '').startsWith('driver-call-')) return false;
+  if (isConductorOrDocumentNotification(notif.title, notif.message)) return false;
+
+  const combined = normalizeNotificationText(`${notif.title || ''} ${notif.message || ''}`);
+  if (!combined.trim()) return false;
+
+  const allowedKeywords = [
+    'corrida',
+    'corridas',
+    'viagem',
+    'embarque',
+    'destino',
+    'pagamento',
+    'pix',
+    'cartao',
+    'asaas',
+    'credito',
+    'saldo',
+    'bonus',
+    'indicacao',
+    'indicou',
+    'indicado',
+    'codigo',
+    'divida',
+    'avaliacao',
+    'chamar o motorista',
+  ];
+
+  return allowedKeywords.some((kw) => combined.includes(kw));
+}
