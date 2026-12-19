@@ -53,7 +53,6 @@ interface ConductorSignupFlowProps {
 const MODALITY_ORDER: WorkCategoryKey[] = [
   'motorista_economico',
   'motorista_confort',
-  'motoboy_passageiro',
   'motoboy_entregas',
 ];
 
@@ -449,7 +448,7 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
             Escolha sua modalidade para trabalhar
           </h2>
           <p className="text-xs sm:text-sm text-zinc-300 font-medium max-w-lg mx-auto">
-            Selecione 1 das 4 opções abaixo. Primeiro você faz um cadastro simples (sem documentos) e depois envia os documentos dentro do app.
+            Selecione 1 das 3 opções abaixo. Primeiro você faz um cadastro simples (sem documentos) e depois envia os documentos dentro do app.
           </p>
         </div>
 
@@ -462,7 +461,9 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
                 key={key}
                 type="button"
                 onClick={() => handleChooseModality(key)}
-                className={`p-5 rounded-3xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-md hover:shadow-xl active:scale-[0.98] ${vis.border} ${vis.bg}`}
+                className={`p-5 rounded-3xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-md hover:shadow-xl active:scale-[0.98] ${
+                  key === 'motoboy_entregas' ? 'sm:col-span-2' : ''
+                } ${vis.border} ${vis.bg}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div

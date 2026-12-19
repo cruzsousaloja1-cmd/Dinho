@@ -6,7 +6,6 @@ import { normalizeRideCategory } from '../supabase';
 import {
   Car,
   Sparkles,
-  Bike,
   PackageCheck,
   Check,
   ArrowRight,
@@ -95,21 +94,6 @@ export const PassengerOptionsView: React.FC<PassengerOptionsViewProps> = ({
         'Automóveis 2020+ selecionados com mais espaço interno',
         'Motoristas com excelente avaliação de atendimento',
         'Ideal para viagens tranquilas ou com bagagens',
-      ],
-    },
-    {
-      id: 'moto_passageiro' as VehicleCategory,
-      name: 'Motoboy Passageiro',
-      badge: 'Mais Rápido',
-      badgeColor: 'bg-cyan-100 text-cyan-900 border-cyan-300',
-      icon: Bike,
-      iconBg: 'bg-cyan-100 text-cyan-800 border-cyan-300',
-      priceColor: 'text-cyan-800',
-      headline: 'Deslocamento ágil para chegar rápido sem trânsito',
-      features: [
-        'Trajeto direto e econômico em horários de pico',
-        'Capacete higienizado fornecido pelo condutor',
-        'Condutores habilitados e experientes em Indaiatuba',
       ],
     },
     {
@@ -252,7 +236,7 @@ export const PassengerOptionsView: React.FC<PassengerOptionsViewProps> = ({
         </div>
       </div>
 
-      {/* Grid com as 4 Categorias e Valores (zerados até buscar corrida) */}
+      {/* Grid com as 3 Categorias e Valores (zerados até buscar corrida) */}
       <div className="space-y-3 min-w-0">
         <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg px-1">
           2. Escolha sua modalidade e valor
@@ -274,6 +258,8 @@ export const PassengerOptionsView: React.FC<PassengerOptionsViewProps> = ({
                   if (!isConfortBlocked) onSelectCategory(item.id);
                 }}
                 className={`border-2 rounded-3xl p-5 shadow-md transition-all flex flex-col justify-between min-w-0 w-full box-border ${
+                  item.id === 'moto_entrega' ? 'md:col-span-2' : ''
+                } ${
                   isConfortBlocked
                     ? 'bg-slate-100 border-slate-300 opacity-90 cursor-not-allowed'
                     : isSelected

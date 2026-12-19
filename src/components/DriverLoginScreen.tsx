@@ -591,7 +591,7 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
           approvalStatus: 'pendente',
           cpf: '',
           cnh: '',
-          category: isMotoboyRole ? 'moto_passageiro' : 'economica',
+          category: isMotoboyRole ? 'moto_entrega' : 'economica',
           categoryConfigured: false,
           requirementsConfirmed: false,
           documentosAceitos: false,

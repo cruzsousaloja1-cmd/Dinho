@@ -167,7 +167,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   onRouteSearched,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<VehicleCategory>(
-    selectedCategoryProp || 'economica'
+    selectedCategoryProp && selectedCategoryProp !== 'moto_passageiro'
+      ? selectedCategoryProp
+      : 'economica'
   );
   const [paymentMethod, setPaymentMethod] = useState<
     'pix' | 'credit_card' | 'money' | 'dinheiro' | 'race_pay'
@@ -182,7 +184,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Estados do Fluxo do Passageiro:
   // 1. 'search': Entrada dos endereços de embarque e destino com número + botão "Buscar corrida"
-  // 2. 'options': Mostra as 4 modalidades com VALOR FINAL (Confort bloqueia se 0 motoristas Confort online)
+  // 2. 'options': Mostra as 3 modalidades com VALOR FINAL (Confort bloqueia se 0 motoristas Confort online)
   // 3. 'details': Campos obrigatórios EXCLUSIVOS da modalidade escolhida (botão cinza desabilitado se faltar algo)
   // 4. 'payment': Página de Pagamento ("Você escolheu [Categoria] - R$ [Valor]") -> aprovado vai DIRETO para FullMapView
   const [passengerStep, setPassengerStep] = useState<'search' | 'options' | 'details' | 'payment'>('search');
@@ -423,7 +425,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Keep category & payment method synced from OPÇÃO tab
   useEffect(() => {
-    if (selectedCategoryProp) {
+    if (selectedCategoryProp && selectedCategoryProp !== 'moto_passageiro') {
       setSelectedCategory(selectedCategoryProp);
     }
   }, [selectedCategoryProp]);
@@ -2840,7 +2842,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             )}
           </div>
 
-          {/* Opções de Corrida para Passageiro (4 Opções com VALOR FINAL e desconto de crédito) */}
+          {/* Opções de Corrida para Passageiro (3 Opções com VALOR FINAL e desconto de crédito) */}
           <div className="space-y-3 min-w-0">
             {passengerCredit > 0 && (
               <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-3.5 flex items-center gap-2.5 text-xs sm:text-sm font-black text-emerald-950 shadow-xs">
@@ -3042,85 +3044,14 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 );
               })()}
 
-              {/* 3. Motoboy Passageiro */}
-              {(() => {
-                const cat = VEHICLE_CATEGORIES.moto_passageiro;
-                const creditInfo = getCategoryCreditPricing('moto_passageiro');
-                return (
-                  <div
-                    onClick={() => handleSelectCategory('moto_passageiro')}
-                    className="p-4 sm:p-5 rounded-2xl border-2 border-cyan-200 hover:border-cyan-500 bg-white transition-all cursor-pointer flex flex-col justify-between shadow-md hover:shadow-lg group min-w-0"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 min-w-0">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-2xl bg-cyan-100 text-cyan-800 flex items-center justify-center shrink-0 border border-cyan-300">
-                            <Bike className="w-6 h-6 sm:w-7 sm:h-7" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-heading font-black text-slate-950 text-base sm:text-lg leading-tight">
-                                Motoboy Passageiro
-                              </span>
-                              <span className="bg-cyan-100 text-cyan-900 font-bold text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full border border-cyan-300 font-mono shrink-0">
-                                Mais Rápido
-                              </span>
-                            </div>
-                            <p className="text-xs sm:text-sm text-slate-600 font-medium leading-tight mt-1">
-                              Rápido no trânsito &bull; {cat.estimatedTimeMin} min
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="text-left sm:text-right shrink-0">
-                          {creditInfo.creditUsed > 0 && (
-                            <span className="block text-xs font-mono text-slate-400 line-through">
-                              {formatBRL(creditInfo.originalPrice)}
-                            </span>
-                          )}
-                          <span className="font-heading font-black text-cyan-900 text-2xl sm:text-3xl whitespace-nowrap">
-                            {formatBRL(creditInfo.finalPayable)}
-                          </span>
-                          <p className="text-[10px] sm:text-xs text-cyan-600 font-bold uppercase font-mono">
-                            {creditInfo.creditUsed > 0 ? 'Com Crédito' : 'Preço Final'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {creditInfo.creditUsed > 0 && (
-                        <div className="mt-2.5 p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-[11px] sm:text-xs font-bold text-emerald-950 leading-snug">
-                          {formatCreditSummaryText(creditInfo)}
-                        </div>
-                      )}
-
-                      <div className="mt-3 text-xs text-slate-600 border-t border-slate-100 pt-2 flex flex-wrap items-center justify-between gap-1 font-medium">
-                        <span>{cat.tagline}</span>
-                        <span className="text-cyan-700 font-bold">Capacete incluso</span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelectCategory('moto_passageiro');
-                      }}
-                      className="w-full mt-4 py-3.5 px-4 rounded-2xl font-heading font-black text-sm flex items-center justify-center gap-2 transition-all shadow-md active:scale-95 cursor-pointer bg-cyan-600 hover:bg-cyan-500 text-white border border-cyan-500 uppercase tracking-wide"
-                    >
-                      <span>Escolher Motoboy Passageiro ({formatBRL(creditInfo.finalPayable)})</span>
-                    </button>
-                  </div>
-                );
-              })()}
-
-              {/* 4. Motoboy Entregas */}
+              {/* 3. Motoboy Entregas */}
               {(() => {
                 const cat = VEHICLE_CATEGORIES.moto_entrega;
                 const creditInfo = getCategoryCreditPricing('moto_entrega');
                 return (
                   <div
                     onClick={() => handleSelectCategory('moto_entrega')}
-                    className="p-4 sm:p-5 rounded-2xl border-2 border-amber-200 hover:border-amber-500 bg-white transition-all cursor-pointer flex flex-col justify-between shadow-md hover:shadow-lg group min-w-0"
+                    className="sm:col-span-2 p-4 sm:p-5 rounded-2xl border-2 border-amber-200 hover:border-amber-500 bg-white transition-all cursor-pointer flex flex-col justify-between shadow-md hover:shadow-lg group min-w-0"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 min-w-0">

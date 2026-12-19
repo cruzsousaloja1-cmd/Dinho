@@ -891,7 +891,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       appRec?.category ||
       matchedDriver?.category ||
       u.raw?.categoria ||
-      (u.isMotoboy ? 'moto_passageiro' : 'economica');
+      (u.isMotoboy ? 'moto_entrega' : 'economica');
     const resolvedCategory = normalizeRideCategory(String(rawCat));
     const resolvedModel = appRec?.vehicleModel || matchedDriver?.vehicleModel || u.model || '';
     const resolvedColor = appRec?.vehicleColor || matchedDriver?.vehicleColor || u.raw?.cor || u.raw?.cor_veiculo || '';
@@ -1783,7 +1783,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const resolvedOverviewCat = normalizeRideCategory(
         existing?.category ||
           u.raw?.categoria ||
-          (u.isMotoboy ? 'moto_passageiro' : u.categoryKey)
+          (u.isMotoboy ? 'moto_entrega' : u.categoryKey)
       );
       byEmail.set(key, {
         ...(existing || {}),
@@ -3511,7 +3511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             avatar: app.avatar || '',
                             raw: {
                               tipo: isMotoApp ? 'motoboy' : 'driver',
-                              categoria: app.category || (isMotoApp ? 'moto_passageiro' : 'economica'),
+                              categoria: app.category || (isMotoApp ? 'moto_entrega' : 'economica'),
                               cor: app.vehicleColor || '',
                               chave_pix: app.pixKey || '',
                               foto_perfil: app.avatar || '',
@@ -4269,7 +4269,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <option value="all">Todas Categorias</option>
                 <option value="economica">Econômica</option>
                 <option value="confort">Confort</option>
-                <option value="moto_passageiro">Moto Passageiro</option>
                 <option value="moto_entrega">Moto Entrega</option>
                 <option value="passenger">Passageiro</option>
               </select>
@@ -4395,7 +4394,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {u.userType}
                         </span>
 
-                        {/* Categoria: Econômico, Confort, Motoboy Passageiro, Motoboy Entregas */}
+                        {/* Categoria: Econômico, Confort, Motoboy Entregas */}
                         <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-bold border border-slate-200">
                           {u.categoryLabel}
                         </span>
@@ -4798,7 +4797,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <span className="text-xs text-slate-500 uppercase font-black block">Tarifas Praticadas</span>
               <p className="text-slate-900 text-sm font-bold">Econômica: R$ 2,50 / km</p>
               <p className="text-slate-900 text-sm font-bold">Confort: R$ 3,50 / km</p>
-              <p className="text-slate-900 text-sm font-bold">Moto Passageiro: R$ 1,80 / km</p>
               <p className="text-slate-900 text-sm font-bold">Moto Entrega Flash: R$ 2,00 / km</p>
             </div>
 
@@ -5147,7 +5145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             titleSubtitle={`Somente indicações confirmadas vinculadas ao código ${admReferralCode} (motoristas pendentes só aparecem aqui após aprovação).`}
           />
 
-          {/* SEÇÃO 1 (LARANJA): R$50 MOTORISTA / MOTOBOY ENTREGAS / MOTOBOY PASSAGEIRO */}
+          {/* SEÇÃO 1 (LARANJA): R$50 MOTORISTA / MOTOBOY ENTREGAS */}
           <div className="bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="font-heading font-black text-xl sm:text-2xl flex items-center gap-2">
@@ -5155,7 +5153,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span>Indicação R$50 &bull; TODO MUNDO GANHA</span>
               </h3>
               <p className="text-xs sm:text-sm text-amber-50 font-medium">
-                VOCÊ ganha R$ 50,00 por Motorista, Motoboy Entregas ou Motoboy Passageiro ao completar 10 corridas (e ELE ganha R$ 20,00 de bônus)!
+                VOCÊ ganha R$ 50,00 por Motorista ou Motoboy Entregas ao completar 10 corridas (e ELE ganha R$ 20,00 de bônus)!
               </p>
             </div>
             <button
@@ -5454,7 +5452,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span>Controle Geral dos Beneficiados (Todos os Usuários)</span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 font-medium">
-                  Audite todas as indicações R$50 (Motorista, Motoboy Entregas e Motoboy Passageiro) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
+                  Audite todas as indicações R$50 (Motorista e Motoboy Entregas) e R$10 (Passageiro). 1 indicado = 1 bônus só; ao marcar como Pago grava data e trava.
                 </p>
               </div>
               <button
@@ -5826,7 +5824,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           whatsapp: d.phone,
                           login: d.email.split('@')[0],
                           senha: '',
-                          tipo: d.category === 'economica' ? 'motorista_economico' : d.category === 'confort' ? 'motorista_confort' : 'motoboy_passageiro',
+                          tipo: d.category === 'economica' ? 'motorista_economico' : d.category === 'confort' ? 'motorista_confort' : 'motoboy_entregas',
                           categoria: d.category,
                           placa: d.vehiclePlate,
                           modelo: d.vehicleModel,
@@ -7163,7 +7161,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         <option value="economica">Carro Econômico</option>
                         <option value="confort">Carro Confort</option>
-                        <option value="moto_passageiro">Motoboy Passageiro</option>
                         <option value="moto_entrega">Motoboy Entregas</option>
                       </select>
                     </div>

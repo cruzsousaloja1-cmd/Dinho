@@ -21,7 +21,7 @@ export const LEGAL_DOCUMENTS: Record<
       '3. Repasse toda sexta-feira para a conta do motorista.',
       '4. Sem taxa fixa semanal para trabalhar.',
       '5. O motorista é responsável por seu veículo, CNH válida, CRLV em dia, seguro obrigatório e manutenção.',
-      '6. O motorista deve seguir as exigências da sua modalidade: Econômico (carro a partir de 2015), Confort (carro a partir de 2020 SUV/Sedã), Motoboy Passageiro (moto a partir de 2018, mínimo 150cc), Motoboy Entregas (moto a partir de 2015 com baú 90L).',
+      '6. O motorista deve seguir as exigências da sua modalidade: Econômico (carro a partir de 2015), Confort (carro a partir de 2020 SUV/Sedã), Motoboy Entregas (moto a partir de 2015 com baú 90L).',
       '7. Se o passageiro não pagar em dinheiro, o RACE paga os 85% para o motorista na sexta e cobra a dívida do passageiro.',
       '8. O RACE pode desativar o motorista em caso de avaliação baixa, reclamações ou descumprimento das regras.',
       '9. Foro: Indaiatuba-SP.',

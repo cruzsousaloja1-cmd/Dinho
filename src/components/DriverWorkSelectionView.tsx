@@ -226,8 +226,7 @@ export const WORK_CATEGORIES: Record<WorkCategoryKey, CategoryWorkInfo> = {
 
 export function mapVehicleCategoryToWorkKey(cat?: VehicleCategory): WorkCategoryKey {
   if (cat === 'confort') return 'motorista_confort';
-  if (cat === 'moto_passageiro') return 'motoboy_passageiro';
-  if (cat === 'moto_entrega') return 'motoboy_entregas';
+  if (cat === 'moto_entrega' || cat === 'moto_passageiro') return 'motoboy_entregas';
   return 'motorista_economico';
 }
 
@@ -278,20 +277,22 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   const tipoAsWorkKey: WorkCategoryKey | null =
     currentUser.tipo === 'motorista_economico' ||
     currentUser.tipo === 'motorista_confort' ||
-    currentUser.tipo === 'motoboy_passageiro' ||
     currentUser.tipo === 'motoboy_entregas'
       ? currentUser.tipo
+      : currentUser.tipo === 'motoboy_passageiro'
+      ? 'motoboy_entregas'
       : null;
 
-  const initialKey: WorkCategoryKey = initialWorkKey
-    ? initialWorkKey
-    : hasExistingVehicleSetup
-    ? mapVehicleCategoryToWorkKey(currentUser.driverData?.category)
-    : tipoAsWorkKey
-    ? tipoAsWorkKey
-    : currentUser.role === 'motoboy'
-    ? 'motoboy_passageiro'
-    : 'motorista_economico';
+  const initialKey: WorkCategoryKey =
+    initialWorkKey && initialWorkKey !== 'motoboy_passageiro'
+      ? initialWorkKey
+      : hasExistingVehicleSetup
+      ? mapVehicleCategoryToWorkKey(currentUser.driverData?.category)
+      : tipoAsWorkKey
+      ? tipoAsWorkKey
+      : currentUser.role === 'motoboy'
+      ? 'motoboy_entregas'
+      : 'motorista_economico';
 
   const isRejectedResubmission = currentUser.driverData?.approvalStatus === 'reprovado';
   const rejectionMessage = String(currentUser.driverData?.rejectionReason || '').trim();
@@ -1255,7 +1256,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           </h2>
 
           <p className="text-xs sm:text-sm text-zinc-300 font-medium max-w-lg mx-auto">
-            Olá, <strong className="text-white">{currentUser.name}</strong>! Selecione uma das 4 modalidades abaixo para ver os requisitos obrigatórios, informar os dados do veículo e confirmar suas exigências.
+            Olá, <strong className="text-white">{currentUser.name}</strong>! Selecione uma das 3 modalidades abaixo para ver os requisitos obrigatórios, informar os dados do veículo e confirmar suas exigências.
           </p>
 
           <div className="pt-1 flex flex-col gap-2">
@@ -1281,9 +1282,11 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           </div>
         </div>
 
-        {/* 4 Cards Grandes Clicáveis com Prévia dos Requisitos */}
+        {/* 3 Cards Grandes Clicáveis com Prévia dos Requisitos */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {(Object.keys(WORK_CATEGORIES) as WorkCategoryKey[]).map((catKey) => {
+          {(Object.keys(WORK_CATEGORIES) as WorkCategoryKey[])
+            .filter((catKey) => catKey !== 'motoboy_passageiro')
+            .map((catKey) => {
             const cat = WORK_CATEGORIES[catKey];
             return (
               <button
@@ -1293,10 +1296,8 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
                 className={`p-5 sm:p-6 rounded-3xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-4 shadow-lg hover:shadow-xl active:scale-[0.98] ${
                   catKey === 'motorista_confort'
                     ? 'border-[#ff6a00] bg-gradient-to-br from-[#fff6ef] to-white hover:bg-[#fff0e3]'
-                    : catKey === 'motoboy_passageiro'
-                    ? 'border-cyan-400 bg-gradient-to-br from-[#f2fbff] to-white hover:border-cyan-600'
                     : catKey === 'motoboy_entregas'
-                    ? 'border-amber-400 bg-gradient-to-br from-[#fffaf0] to-white hover:border-amber-600'
+                    ? 'sm:col-span-2 border-amber-400 bg-gradient-to-br from-[#fffaf0] to-white hover:border-amber-600'
                     : 'border-slate-300 bg-white hover:border-slate-900'
                 }`}
               >

@@ -6457,7 +6457,7 @@ export function mapSupabaseRowToDriver(u: any): Driver {
   const category = u.categoria
     ? normalizeRideCategory(u.categoria)
     : isMoto
-    ? 'moto_passageiro'
+    ? 'moto_entrega'
     : 'economica';
 
   const localMap = email ? getLocalDriverApprovalsMap() : {};
@@ -7166,7 +7166,8 @@ export function normalizeRideCategory(rawCat?: string): 'economica' | 'confort' 
     .trim();
   if (c.includes('confort')) return 'confort';
   if (c.includes('entrega') || c.includes('flash')) return 'moto_entrega';
-  if (c.includes('moto')) return 'moto_passageiro';
+  if (c.includes('passageiro')) return 'moto_passageiro';
+  if (c.includes('moto')) return 'moto_entrega';
   return 'economica';
 }
 

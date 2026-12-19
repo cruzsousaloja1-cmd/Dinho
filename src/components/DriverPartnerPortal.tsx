@@ -3595,7 +3595,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       })
                       .finally(() => setIsLoadingReferrals(false));
                   }}
-                  titleSubtitle="TODO MUNDO GANHA: Passageiro R$10 (ele ganha R$10) • Motorista, Motoboy Entregas e Motoboy Passageiro R$50 nas 10 corridas (ele ganha R$20)."
+                  titleSubtitle="TODO MUNDO GANHA: Passageiro R$10 (ele ganha R$10) • Motorista e Motoboy Entregas R$50 nas 10 corridas (ele ganha R$20)."
                 />
               </div>
             );
@@ -4345,7 +4345,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               </div>
             </div>
 
-            {/* SELETOR DAS 4 OPÇÕES DE CATEGORIA */}
+            {/* SELETOR DAS 3 OPÇÕES DE CATEGORIA */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-heading font-black uppercase tracking-wider text-slate-700">
@@ -4356,7 +4356,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
                   {
                     id: 'economica' as VehicleCategory,
@@ -4375,15 +4375,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     icon: Sparkles,
                     accent: 'border-[#ff6a00] bg-gradient-to-br from-[#ff6a00] to-orange-600 text-white',
                     inactive: 'border-orange-200 bg-orange-50/50 text-slate-800 hover:border-orange-400',
-                  },
-                  {
-                    id: 'moto_passageiro' as VehicleCategory,
-                    title: 'Motoboy Passageiro',
-                    desc: 'Moto táxi rápida (150cc+)',
-                    rate: 'R$ 1,80/km',
-                    icon: Bike,
-                    accent: 'border-cyan-600 bg-gradient-to-br from-cyan-600 to-teal-700 text-white',
-                    inactive: 'border-cyan-200 bg-cyan-50/50 text-slate-800 hover:border-cyan-400',
                   },
                   {
                     id: 'moto_entrega' as VehicleCategory,
@@ -5236,7 +5227,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 <span>Exemplos de Ganhos Líquidos por Categoria</span>
               </h4>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* Exemplo 1: Motorista */}
                 <div className="p-4 bg-orange-50/60 rounded-2xl border border-orange-200 space-y-2">
                   <span className="text-xs font-heading font-black text-[#ff6a00] uppercase block">
@@ -5250,20 +5241,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </div>
                 </div>
 
-                {/* Exemplo 2: Motoboy Passageiro */}
-                <div className="p-4 bg-cyan-50/60 rounded-2xl border border-cyan-200 space-y-2">
-                  <span className="text-xs font-heading font-black text-cyan-700 uppercase block">
-                    Motoboy Passageiro
-                  </span>
-                  <div className="space-y-1 text-xs pt-1 border-t border-cyan-200">
-                    <p className="font-black text-emerald-700 flex items-center justify-between">
-                      <span>VOCÊ RECEBE:</span>
-                      <span className="font-mono text-base">R$ 8,50</span>
-                    </p>
-                  </div>
-                </div>
-
-                {/* Exemplo 3: Motoboy Entregas */}
+                {/* Exemplo 2: Motoboy Entregas */}
                 <div className="p-4 bg-amber-50/60 rounded-2xl border border-amber-200 space-y-2">
                   <span className="text-xs font-heading font-black text-amber-700 uppercase block">
                     Motoboy Entregas

@@ -2328,7 +2328,7 @@ export default function App() {
               email: user.email,
               phone: user.phone,
               avatar: user.avatar || '',
-              category: user.role === 'motoboy' || loginTipoLower.includes('moto') ? 'moto_passageiro' : 'economica',
+              category: user.role === 'motoboy' || loginTipoLower.includes('moto') ? 'moto_entrega' : 'economica',
               categoryConfigured: false,
               status: 'offline',
             };

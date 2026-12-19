@@ -487,7 +487,7 @@ export async function saveUserAccount(
         : account.driverData?.category
         ? account.driverData.category
         : isConfiguredDriver
-        ? (isMotoRoleOrCat ? 'moto_passageiro' : 'economica')
+        ? (isMotoRoleOrCat ? 'moto_entrega' : 'economica')
         : undefined,
       placa: isAdminAccount ? '' : account.role === 'passenger' ? undefined : (account.placa || account.driverData?.vehiclePlate || undefined),
       modelo: isAdminAccount ? '' : account.role === 'passenger' ? undefined : (account.driverData?.vehicleModel || undefined),
