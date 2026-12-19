@@ -30,7 +30,7 @@ import {
 } from '../supabase';
 import { ADMIN_EMAIL, isAppUserAdmin, normalizeEmail } from '../services/userService';
 import { compressImageToMax200KB } from '../utils/imageCompression';
-import { getReferralCodeFromUrl } from '../services/promoService';
+import { getReferralCodeFromUrl, clearSavedReferralCode } from '../services/promoService';
 import { validateEmailCom, validateWhatsAppBR } from '../utils/documentValidation';
 import {
   DriverWorkSelectionView,
@@ -128,6 +128,10 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [regAvatar, setRegAvatar] = useState('');
+  const [lockedReferralCode, setLockedReferralCode] = useState<string>(() =>
+    normalizeReferralCodeInput(getReferralCodeFromUrl())
+  );
+  const isReferralLockedFromLink = Boolean(lockedReferralCode);
   const [regIndicadoPor, setRegIndicadoPor] = useState(() =>
     normalizeReferralCodeInput(getReferralCodeFromUrl())
   );
@@ -142,11 +146,14 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const indicadoPorInputRef = useRef<HTMLInputElement>(null);
 
-  // Preenche código de indicação da URL (?codigo=XXXX, ?indicado=XXXX ou ?ref=XXXX) se existir
+  // Preenche e trava código de indicação da URL (?ref=XXXX, ?codigo=XXXX ou ?indicado=XXXX) se existir
   useEffect(() => {
     try {
       const ref = normalizeReferralCodeInput(getReferralCodeFromUrl());
-      if (ref) setRegIndicadoPor((prev) => prev || ref);
+      if (ref) {
+        setLockedReferralCode(ref);
+        setRegIndicadoPor(ref);
+      }
     } catch {
       // ignore
     }
@@ -240,7 +247,8 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
       }
 
       // 2. Valida código de indicação (preservando lógica JOSE492)
-      const normalizedReferralInput = normalizeReferralCodeInput(regIndicadoPor);
+      const rawReferralValue = isReferralLockedFromLink ? lockedReferralCode : regIndicadoPor;
+      const normalizedReferralInput = normalizeReferralCodeInput(rawReferralValue);
       if (normalizedReferralInput !== regIndicadoPor) {
         setRegIndicadoPor(normalizedReferralInput);
       }
@@ -298,6 +306,11 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
         const safeErr = String(supabaseRes.error || 'Falha ao salvar cadastro no Supabase.');
         setRegError(safeErr);
         return;
+      }
+
+      if (normalizedIndicadoPor || isReferralLockedFromLink) {
+        clearSavedReferralCode();
+        setLockedReferralCode('');
       }
 
       const supabaseGeneratedId =
@@ -679,24 +692,55 @@ export const ConductorSignupFlow: React.FC<ConductorSignupFlowProps> = ({
               className={`space-y-1.5 p-3.5 rounded-2xl border ${
                 regIndicadoPorError
                   ? 'bg-rose-50 border-rose-400'
+                  : isReferralLockedFromLink
+                  ? 'bg-emerald-50 border-emerald-400'
                   : 'bg-orange-50/70 border-orange-300'
               }`}
             >
-              <label className="text-orange-800 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <Gift className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
-                <span>Código de quem indicou (opcional)</span>
+              <label
+                className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                  isReferralLockedFromLink ? 'text-emerald-800' : 'text-orange-800'
+                }`}
+              >
+                {isReferralLockedFromLink ? (
+                  <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                ) : (
+                  <Gift className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
+                )}
+                <span>
+                  {isReferralLockedFromLink
+                    ? 'Código de quem te indicou'
+                    : 'Código de quem indicou (opcional)'}
+                </span>
               </label>
-              <input
-                ref={indicadoPorInputRef}
-                type="text"
-                value={regIndicadoPor}
-                onChange={(e) => {
-                  setRegIndicadoPor(e.target.value.toUpperCase());
-                  if (regIndicadoPorError) setRegIndicadoPorError(null);
-                }}
-                placeholder="Ex: JOSE492"
-                className="w-full bg-white border border-orange-300 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 uppercase focus:outline-none focus:border-[#ff6a00]"
-              />
+              <div className="relative">
+                <input
+                  ref={indicadoPorInputRef}
+                  type="text"
+                  value={isReferralLockedFromLink ? lockedReferralCode : regIndicadoPor}
+                  readOnly={isReferralLockedFromLink}
+                  disabled={isReferralLockedFromLink}
+                  onChange={(e) => {
+                    if (isReferralLockedFromLink) return;
+                    setRegIndicadoPor(e.target.value.toUpperCase());
+                    if (regIndicadoPorError) setRegIndicadoPorError(null);
+                  }}
+                  placeholder="Ex: JOSE492"
+                  className={`w-full rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold uppercase focus:outline-none ${
+                    isReferralLockedFromLink
+                      ? 'bg-emerald-100/70 border border-emerald-400 text-emerald-950 cursor-not-allowed select-none pr-10'
+                      : 'bg-white border border-orange-300 text-slate-900 focus:border-[#ff6a00]'
+                  }`}
+                />
+                {isReferralLockedFromLink && (
+                  <Lock className="w-4 h-4 text-emerald-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                )}
+              </div>
+              {isReferralLockedFromLink && (
+                <p className="text-[11px] font-bold text-emerald-800">
+                  Código fixado pelo link de indicação (não pode ser alterado).
+                </p>
+              )}
               {regIndicadoPorError && (
                 <p className="text-xs font-bold text-rose-700">{regIndicadoPorError}</p>
               )}

@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Driver, AppUser } from '../types';
-import { Eye, EyeOff, AlertTriangle, ArrowLeft, Car, Bike, User, CheckCircle2, ShieldCheck, Camera, Gift } from 'lucide-react';
+import { Eye, EyeOff, AlertTriangle, ArrowLeft, Car, Bike, User, CheckCircle2, ShieldCheck, Camera, Gift, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
   saveSessionUser,
@@ -28,7 +28,7 @@ import {
 import { compressImageToMax200KB } from '../utils/imageCompression';
 import { isValidEmail, isValidWhatsApp11, isValidPassword } from '../utils/security';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
-import { getReferralCodeFromUrl, normalizeReferralDigits } from '../services/promoService';
+import { getReferralCodeFromUrl, clearSavedReferralCode, normalizeReferralDigits } from '../services/promoService';
 import { getRaceCircleIconUrl } from '../utils/brandAssets';
 import { APP_VERSION } from '../utils/appVersion';
 import { LegalDocumentModal, FullLegalDocType } from './LegalDocumentModal';
@@ -86,6 +86,8 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
   const [regLogin, setRegLogin] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [lockedReferralCode, setLockedReferralCode] = useState<string>(() => getReferralCodeFromUrl());
+  const isReferralLockedFromLink = Boolean(lockedReferralCode);
   const [regIndicadoPor, setRegIndicadoPor] = useState<string>(() => getReferralCodeFromUrl());
   const [regIndicadoPorError, setRegIndicadoPorError] = useState<string | null>(null);
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -123,7 +125,8 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
     setRegSuccessMessage(null);
     setAcceptedLegalTerms(false);
     const urlCode = getReferralCodeFromUrl();
-    if (urlCode && !regIndicadoPor.trim()) {
+    if (urlCode) {
+      setLockedReferralCode(urlCode);
       setRegIndicadoPor(urlCode);
     }
     setViewMode('register');
@@ -528,7 +531,8 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
         return;
       }
 
-      const normalizedReferralInput = normalizeReferralCodeInput(regIndicadoPor);
+      const rawReferralValue = isReferralLockedFromLink ? lockedReferralCode : regIndicadoPor;
+      const normalizedReferralInput = normalizeReferralCodeInput(rawReferralValue);
       if (normalizedReferralInput !== regIndicadoPor) {
         setRegIndicadoPor(normalizedReferralInput);
       }
@@ -641,6 +645,11 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
             : `Erro Supabase: ${safeErr}`
         );
         return;
+      }
+
+      if (normalizedIndicadoPor || isReferralLockedFromLink) {
+        clearSavedReferralCode();
+        setLockedReferralCode('');
       }
 
       const supabaseGeneratedId =
@@ -1501,41 +1510,66 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
               <div className={`space-y-1.5 p-3.5 rounded-2xl border ${
                 regIndicadoPorError
                   ? 'bg-red-950/30 border-red-500/70'
+                  : isReferralLockedFromLink
+                  ? 'bg-emerald-950/35 border-emerald-500/60'
                   : 'bg-orange-950/30 border-orange-500/40'
               }`}>
-                <label className="text-orange-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-                  <Gift className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
-                  <span>Código de quem indicou (opcional)</span>
+                <label className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                  isReferralLockedFromLink ? 'text-emerald-300' : 'text-orange-300'
+                }`}>
+                  {isReferralLockedFromLink ? (
+                    <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Gift className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
+                  )}
+                  <span>
+                    {isReferralLockedFromLink
+                      ? 'Código de quem te indicou'
+                      : 'Código de quem indicou (opcional)'}
+                  </span>
                 </label>
-                <input
-                  ref={indicadoPorInputRef}
-                  type="text"
-                  value={regIndicadoPor}
-                  onChange={(e) => {
-                    setRegIndicadoPor(e.target.value);
-                    if (regIndicadoPorError) setRegIndicadoPorError(null);
-                  }}
-                  onBlur={() => {
-                    const normalized = normalizeReferralCodeInput(regIndicadoPor);
-                    if (normalized !== regIndicadoPor) {
-                      setRegIndicadoPor(normalized);
-                    }
-                  }}
-                  placeholder="Ex: JOSE123 ou WhatsApp (19) 99999-9999"
-                  className={`w-full bg-[#121212] border text-white placeholder-zinc-500 rounded-2xl px-4 py-3 text-sm focus:outline-none transition-colors font-medium font-mono uppercase ${
-                    regIndicadoPorError
-                      ? 'border-red-500 focus:border-red-500'
-                      : 'border-[#2a2a2a] focus:border-[#ff6a00]'
-                  }`}
-                />
+                <div className="relative">
+                  <input
+                    ref={indicadoPorInputRef}
+                    type="text"
+                    value={isReferralLockedFromLink ? lockedReferralCode : regIndicadoPor}
+                    readOnly={isReferralLockedFromLink}
+                    disabled={isReferralLockedFromLink}
+                    onChange={(e) => {
+                      if (isReferralLockedFromLink) return;
+                      setRegIndicadoPor(e.target.value);
+                      if (regIndicadoPorError) setRegIndicadoPorError(null);
+                    }}
+                    onBlur={() => {
+                      if (isReferralLockedFromLink) return;
+                      const normalized = normalizeReferralCodeInput(regIndicadoPor);
+                      if (normalized !== regIndicadoPor) {
+                        setRegIndicadoPor(normalized);
+                      }
+                    }}
+                    placeholder="Ex: JOSE123 ou WhatsApp (19) 99999-9999"
+                    className={`w-full rounded-2xl px-4 py-3 text-sm focus:outline-none transition-colors font-bold font-mono uppercase ${
+                      isReferralLockedFromLink
+                        ? 'bg-zinc-900/90 border border-emerald-500/50 text-emerald-200 cursor-not-allowed select-none pr-10'
+                        : regIndicadoPorError
+                        ? 'bg-[#121212] border border-red-500 text-white placeholder-zinc-500 focus:border-red-500'
+                        : 'bg-[#121212] border border-[#2a2a2a] text-white placeholder-zinc-500 focus:border-[#ff6a00]'
+                    }`}
+                  />
+                  {isReferralLockedFromLink && (
+                    <Lock className="w-4 h-4 text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  )}
+                </div>
                 {regIndicadoPorError && (
                   <p className="text-xs text-red-400 font-bold flex items-start gap-1.5 pt-0.5" role="alert">
                     <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
                     <span>{regIndicadoPorError}</span>
                   </p>
                 )}
-                <p className="text-[11px] text-orange-200/80 font-medium">
-                  Se alguém te indicou, informe o código (ex: JOSE123) ou WhatsApp para ele ganhar R$ 50 quando o Motorista OU Motoboy indicado fizer 10 corridas!
+                <p className={`text-[11px] font-medium ${isReferralLockedFromLink ? 'text-emerald-200/90' : 'text-orange-200/80'}`}>
+                  {isReferralLockedFromLink
+                    ? 'Código fixado pelo link de indicação (não pode ser alterado).'
+                    : 'Se alguém te indicou, informe o código (ex: JOSE123) ou WhatsApp para ele ganhar R$ 50 quando o Motorista OU Motoboy indicado fizer 10 corridas!'}
                 </p>
               </div>
 

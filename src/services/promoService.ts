@@ -116,8 +116,8 @@ const URL_REFERRAL_STORAGE_KEY = 'race_url_referral_code';
 
 export const buildPersonalReferralLink = (code?: string | null): string => {
   const cleanCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
-  if (!cleanCode) return PUBLIC_RACE_INSTALL_URL;
-  return `${PUBLIC_RACE_INSTALL_URL}/?codigo=${encodeURIComponent(cleanCode)}`;
+  if (!cleanCode) return 'www.raceindaiatuba.com.br';
+  return `www.raceindaiatuba.com.br/?ref=${encodeURIComponent(cleanCode)}`;
 };
 
 export const buildReferralLink = (whatsappOrCode: string): string => {
@@ -125,18 +125,18 @@ export const buildReferralLink = (whatsappOrCode: string): string => {
   if (raw) {
     return buildPersonalReferralLink(raw);
   }
-  return PUBLIC_RACE_INSTALL_URL;
+  return 'www.raceindaiatuba.com.br';
 };
 
 const readReferralCodeFromLocation = (): string => {
   if (typeof window === 'undefined') return '';
   try {
     const params = new URLSearchParams(window.location.search);
-    let raw = params.get('codigo') || params.get('indicado') || params.get('ref') || '';
+    let raw = params.get('ref') || params.get('codigo') || params.get('indicado') || '';
     if (!raw && window.location.hash && window.location.hash.includes('?')) {
       const hashQuery = window.location.hash.slice(window.location.hash.indexOf('?') + 1);
       const hashParams = new URLSearchParams(hashQuery);
-      raw = hashParams.get('codigo') || hashParams.get('indicado') || hashParams.get('ref') || '';
+      raw = hashParams.get('ref') || hashParams.get('codigo') || hashParams.get('indicado') || '';
     }
     return raw.replace(/\s+/g, '').trim().toUpperCase();
   } catch {
@@ -149,11 +149,25 @@ export const getReferralCodeFromUrl = (): string => {
   const fromUrl = readReferralCodeFromLocation();
   if (fromUrl) {
     try {
+      localStorage.setItem(URL_REFERRAL_STORAGE_KEY, fromUrl);
+    } catch {
+      // ignore storage errors
+    }
+    try {
       sessionStorage.setItem(URL_REFERRAL_STORAGE_KEY, fromUrl);
     } catch {
       // ignore storage errors
     }
     return fromUrl;
+  }
+  try {
+    const fromLocal = String(localStorage.getItem(URL_REFERRAL_STORAGE_KEY) || '')
+      .replace(/\s+/g, '')
+      .trim()
+      .toUpperCase();
+    if (fromLocal) return fromLocal;
+  } catch {
+    // ignore storage errors
   }
   try {
     return String(sessionStorage.getItem(URL_REFERRAL_STORAGE_KEY) || '')
@@ -165,7 +179,21 @@ export const getReferralCodeFromUrl = (): string => {
   }
 };
 
-// Captura imediatamente ?codigo= ao abrir o app (antes da SplashScreen ou navegações)
+export const clearSavedReferralCode = (): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(URL_REFERRAL_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    sessionStorage.removeItem(URL_REFERRAL_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
+// Captura imediatamente ?ref= ao abrir o app (antes da SplashScreen ou navegações)
 if (typeof window !== 'undefined') {
   getReferralCodeFromUrl();
 }
@@ -349,15 +377,11 @@ export const buildPersonalInstallShareText = (
   code?: string | null,
   _role: PersonalShareRole = 'passenger'
 ): string => {
-  const rawCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
-  const cleanCode = !rawCode || rawCode === 'JOSE367' ? 'JOSE492' : rawCode;
-
-  return [
-    `Baixe o RACE: www.raceindaiatuba.com.br - Meu código: ${cleanCode} - Digite no cadastro!`,
-    '',
-    RACE_BENEFITS_TITLE,
-    ...RACE_BENEFITS_LINES,
-  ].join('\n');
+  const cleanCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
+  if (!cleanCode) {
+    return 'Entre na RACE Indaiatuba: www.raceindaiatuba.com.br';
+  }
+  return `Entre na RACE Indaiatuba com meu código ${cleanCode} e ganhe benefícios na primeira corrida: www.raceindaiatuba.com.br/?ref=${cleanCode}`;
 };
 
 export const buildReferralWhatsappShareText = (
