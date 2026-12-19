@@ -42,6 +42,9 @@ export interface VoiceRecognitionCallbacks {
 export const VOICE_NOT_UNDERSTOOD_MESSAGE =
   'Não entendi, tente falar de novo ou digite o endereço.';
 
+export const VOICE_PLACE_NOT_FOUND_MESSAGE =
+  'Não achei esse lugar, fale de novo ou digite.';
+
 interface KnownIndaiatubaPlace {
   id: string;
   placeName: string;
@@ -265,6 +268,70 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.2108,
   },
   {
+    id: 'ind-sumerbol-cidade-nova',
+    placeName: 'Sumerbol Cidade Nova',
+    aliases: [
+      'sumerbol',
+      'sumerbol cidade nova',
+      'sumerbol kennedy',
+      'sumerbol da kennedy',
+      'sumerbol presidente kennedy',
+      'sumerbol av kennedy',
+      'sumerbol da av kennedy',
+      'sumerbol avenida kennedy',
+      'supermercado sumerbol',
+      'supermercado sumerbol cidade nova',
+      'supermercado sumerbol kennedy',
+    ],
+    street: 'Av. Presidente Kennedy',
+    number: '895',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0820885,
+    lng: -47.2056479,
+  },
+  {
+    id: 'ind-sumerbol-parque-ecologico',
+    placeName: 'Sumerbol Parque Ecológico',
+    aliases: [
+      'sumerbol',
+      'sumerbol parque ecologico',
+      'sumerbol do parque ecologico',
+      'sumerbol parque',
+      'sumerbol do parque',
+      'sumerbol chacara areal',
+      'sumerbol areal',
+      'sumerbol fabio barnabe',
+      'sumerbol fabio roberto barnabe',
+      'supermercado sumerbol',
+      'supermercado sumerbol parque ecologico',
+    ],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '1260',
+    neighborhood: 'Chácara Areal',
+    lat: -23.079558,
+    lng: -47.223917,
+  },
+  {
+    id: 'ind-sumerbol-morada-do-sol',
+    placeName: 'Sumerbol Morada do Sol',
+    aliases: [
+      'sumerbol',
+      'sumerbol morada do sol',
+      'sumerbol da morada do sol',
+      'sumerbol morada',
+      'sumerbol da morada',
+      'sumerbol jardim morada do sol',
+      'sumerbol jose da silva maciel',
+      'supermercado sumerbol',
+      'supermercado sumerbol morada do sol',
+    ],
+    street: 'Rua José da Silva Maciel',
+    number: '81',
+    neighborhood: 'Jardim Morada do Sol',
+    lat: -23.120563,
+    lng: -47.225605,
+  },
+  {
     id: 'ind-clube9',
     placeName: 'Clube 9 de Julho',
     aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho'],
@@ -322,7 +389,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol)\b)/i,
   ];
 
   let changed = true;
@@ -420,22 +487,35 @@ function buildVoiceCandidate(
   neighborhood: string,
   lat: number,
   lng: number
-): VoicePlaceCandidate {
-  const cleanRoad = street
-    .replace(/,\s*\d{1,5}[a-zA-Z]?\b/g, '')
-    .replace(/\s+\d{1,5}[a-zA-Z]?\b/g, '')
-    .trim() || street.trim();
-  const safeNumber = (houseNumber || '').trim() || '100';
-  const safeNeighborhood =
-    correctNeighborhoodForIndaiatubaStreet(cleanRoad, neighborhood || 'Centro') || 'Centro';
+): VoicePlaceCandidate | null {
+  const cleanRoad =
+    street
+      .replace(/,\s*\d{1,5}[a-zA-Z]?\b/g, '')
+      .replace(/\s+\d{1,5}[a-zA-Z]?\b/g, '')
+      .trim() || street.trim();
+  const safeNumber = (houseNumber || '').trim();
+  const rawNeighborhood = (neighborhood || '').trim();
+
+  if (!cleanRoad || !safeNumber || !rawNeighborhood) {
+    return null;
+  }
+
+  const correctedNeighborhood = correctNeighborhoodForIndaiatubaStreet(
+    cleanRoad,
+    rawNeighborhood
+  );
+  if (!correctedNeighborhood) {
+    return null;
+  }
+
   const streetWithNumber = `${cleanRoad}, ${safeNumber}`;
-  const fullAddress = `${streetWithNumber} - ${safeNeighborhood}, Indaiatuba`;
+  const fullAddress = `${streetWithNumber} - ${correctedNeighborhood}, Indaiatuba`;
 
   return {
     id,
     placeName: placeName.trim() || streetWithNumber,
     streetWithNumber,
-    neighborhood: safeNeighborhood,
+    neighborhood: correctedNeighborhood,
     fullAddress,
     lat,
     lng,
@@ -455,6 +535,7 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
   for (const place of INDAIATUBA_KNOWN_PLACES) {
     const normName = normalizeTextKey(place.placeName);
     const normStreet = normalizeTextKey(place.street);
+    const normNeighborhood = normalizeTextKey(place.neighborhood);
     const normAliases = place.aliases.map((a) => normalizeTextKey(a));
 
     let score = 0;
@@ -479,6 +560,7 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
         const hit =
           normName.includes(token) ||
           normStreet.includes(token) ||
+          normNeighborhood.includes(token) ||
           normAliases.some((a) => a.includes(token));
         if (hit) matchedTokens += 1;
       }
@@ -496,21 +578,33 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
 
   scored.sort((a, b) => b.score - a.score);
 
-  return scored.slice(0, 3).map(({ place }) =>
-    buildVoiceCandidate(
-      place.id,
-      place.placeName,
-      place.street,
-      place.number,
-      place.neighborhood,
-      place.lat,
-      place.lng
+  // Quando uma unidade/lugar específico casa muito acima de matches genéricos da mesma marca,
+  // mostra apenas o(s) lugar(es) específico(s) correspondente(s).
+  const topScore = scored[0]?.score ?? 0;
+  const filtered =
+    scored.length > 1 && topScore >= 80
+      ? scored.filter((item) => item.score >= topScore - 20)
+      : scored;
+
+  return filtered
+    .slice(0, 3)
+    .map(({ place }) =>
+      buildVoiceCandidate(
+        place.id,
+        place.placeName,
+        place.street,
+        place.number,
+        place.neighborhood,
+        place.lat,
+        place.lng
+      )
     )
-  );
+    .filter((item): item is VoicePlaceCandidate => item !== null);
 }
 
 /**
- * Busca lugares conhecidos de Indaiatuba ou endereços completos (rua/av + NÚMERO + bairro)
+ * Busca lugares conhecidos de Indaiatuba ou endereços reais completos (rua/av + NÚMERO + bairro).
+ * Nunca inventa rua, número ou bairro.
  * Retorna até 3 opções completas para o passageiro confirmar antes de preencher o destino.
  */
 export async function searchVoiceDestinationPlaces(
@@ -522,7 +616,8 @@ export async function searchVoiceDestinationPlaces(
   const spokenNumber = extractAddressNumber(trimmed);
   const candidates: VoicePlaceCandidate[] = [];
 
-  const addCandidate = (candidate: VoicePlaceCandidate) => {
+  const addCandidate = (candidate: VoicePlaceCandidate | null) => {
+    if (!candidate) return;
     const key = normalizeTextKey(candidate.fullAddress);
     if (!candidates.some((c) => normalizeTextKey(c.fullAddress) === key)) {
       candidates.push(candidate);
@@ -569,23 +664,31 @@ export async function searchVoiceDestinationPlaces(
             if (!isCoordsWithinIndaiatuba(lat, lng)) continue;
 
             const addr = item.address || {};
-            const road =
-              addr.road || addr.pedestrian || addr.avenue || addr.street || '';
+            const road = String(
+              addr.road || addr.pedestrian || addr.avenue || addr.street || ''
+            ).trim();
             if (!road) continue;
 
-            const numberToUse = spokenNumber || addr.house_number || '100';
+            const numberToUse = String(spokenNumber || addr.house_number || '').trim();
+            const isAdeliaPhilomena =
+              normalizeTextKey(road).includes('adelia philomena mattioni') ||
+              normalizeTextKey(road).includes('philomena mattioni');
             const rawNeighborhood =
-              addr.suburb ||
-              addr.neighbourhood ||
-              addr.quarter ||
-              addr.city_district ||
-              'Centro';
+              String(
+                addr.suburb ||
+                  addr.neighbourhood ||
+                  addr.quarter ||
+                  addr.city_district ||
+                  ''
+              ).trim() || (isAdeliaPhilomena ? 'Jardim do Sol' : '');
+
+            // Nunca inventa número ou bairro quando não houver dado real
+            if (!numberToUse || !rawNeighborhood) continue;
+
             const poiName =
               item.name && normalizeTextKey(item.name) !== normalizeTextKey(road)
                 ? item.name
-                : spokenNumber
-                ? `${road}, ${numberToUse}`
-                : item.name || trimmed;
+                : `${road}, ${numberToUse}`;
 
             addCandidate(
               buildVoiceCandidate(
@@ -602,20 +705,32 @@ export async function searchVoiceDestinationPlaces(
         }
       }
     } catch {
-      // Fallback para busca local de ruas abaixo
+      // Fallback apenas para base local verificada abaixo
     }
   }
 
-  // 3. Fallback / complemento via searchAddressAutocomplete preservando número falado
-  if (candidates.length < 3) {
+  // 3. Complemento apenas com locais reais da base local (ignora resultados inventados custom-ind-* e remote-ind-*)
+  if (!matchedExactKnownPlace && candidates.length < 3) {
     try {
       const localSugs = await searchAddressAutocomplete(trimmed);
       for (const sug of localSugs) {
         if (candidates.length >= 3) break;
-        const road = sug.streetName || sug.mainText.replace(/,\s*\d+.*$/, '').trim() || trimmed;
-        const numberToUse = spokenNumber || sug.streetNumber || extractAddressNumber(sug.label) || '100';
-        const neighborhood = sug.neighborhood || 'Centro';
-        const title = spokenNumber ? `${road}, ${numberToUse}` : sug.mainText || trimmed;
+        if (
+          sug.id.startsWith('custom-ind-') ||
+          sug.id.startsWith('remote-ind-')
+        ) {
+          continue;
+        }
+        const road = (sug.streetName || '').trim();
+        const numberToUse = String(
+          spokenNumber || sug.streetNumber || ''
+        ).trim();
+        const neighborhood = (sug.neighborhood || '').trim();
+        if (!road || !numberToUse || !neighborhood) continue;
+
+        const title = spokenNumber
+          ? `${road}, ${numberToUse}`
+          : (sug.placeName || sug.mainText || `${road}, ${numberToUse}`).trim();
 
         addCandidate(
           buildVoiceCandidate(

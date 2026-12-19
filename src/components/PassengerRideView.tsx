@@ -78,6 +78,7 @@ import {
 } from '../services/audioNotificationService';
 import {
   VOICE_NOT_UNDERSTOOD_MESSAGE,
+  VOICE_PLACE_NOT_FOUND_MESSAGE,
   ensureMicrophonePermission,
   searchVoiceDestinationPlaces,
   speakVoiceFeedbackPtBr,
@@ -774,19 +775,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
           if (!destResults || destResults.length === 0) {
             setVoiceStatus('error');
-            setVoiceErrorMessage(VOICE_NOT_UNDERSTOOD_MESSAGE);
-            speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+            setVoiceErrorMessage(VOICE_PLACE_NOT_FOUND_MESSAGE);
+            speakVoiceFeedbackPtBr(VOICE_PLACE_NOT_FOUND_MESSAGE);
             return;
           }
 
           setVoiceOriginCandidate(originResults[0] || null);
           setVoiceDestCandidates(destResults.slice(0, 3));
-          setSelectedVoiceCandidateIdx(0);
+          setSelectedVoiceCandidateIdx(destResults.length === 1 ? 0 : -1);
           setVoiceStatus('confirm');
         } catch {
           setVoiceStatus('error');
-          setVoiceErrorMessage(VOICE_NOT_UNDERSTOOD_MESSAGE);
-          speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+          setVoiceErrorMessage(VOICE_PLACE_NOT_FOUND_MESSAGE);
+          speakVoiceFeedbackPtBr(VOICE_PLACE_NOT_FOUND_MESSAGE);
         }
       },
       onError: (reason) => {
@@ -805,7 +806,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Só preenche origem/destino quando o passageiro tocar em CONFIRMAR
   const handleConfirmVoiceDestination = () => {
-    const chosenDest = voiceDestCandidates[selectedVoiceCandidateIdx] || voiceDestCandidates[0];
+    if (selectedVoiceCandidateIdx < 0) return;
+    const chosenDest = voiceDestCandidates[selectedVoiceCandidateIdx];
     if (!chosenDest) {
       handleSwitchVoiceToTyping();
       return;
@@ -2396,7 +2398,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     : 'Destino encontrado:'}
                 </p>
 
-                <div className="space-y-2 max-h-[395px] overflow-y-auto overscroll-contain">
+                <div className="space-y-2.5 max-h-[420px] overflow-y-auto overscroll-contain">
                   {voiceDestCandidates.slice(0, 3).map((cand, idx) => {
                     const isSelected = idx === selectedVoiceCandidateIdx;
                     return (
@@ -2404,26 +2406,29 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         key={cand.id}
                         type="button"
                         onClick={() => setSelectedVoiceCandidateIdx(idx)}
-                        className={`w-full text-left px-4 py-3.5 sm:py-4 min-h-[72px] rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                        className={`w-full text-left px-4 py-4 min-h-[82px] rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-3 ${
                           isSelected
                             ? 'bg-white border-emerald-600 shadow-xs'
-                            : 'bg-white/90 hover:bg-white border-emerald-200'
+                            : 'bg-white/95 hover:bg-white border-emerald-200'
                         }`}
                       >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <p className="text-[15px] sm:text-base font-black text-slate-950 leading-snug whitespace-normal break-words">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-base font-black text-slate-950 leading-snug whitespace-normal break-words">
                             {cand.placeName}
                           </p>
-                          <p className="text-[13px] sm:text-sm font-semibold text-slate-700 leading-snug whitespace-normal break-words">
-                            {cand.fullAddress}
+                          <p className="text-sm font-bold text-slate-800 leading-snug whitespace-normal break-words">
+                            {cand.streetWithNumber}
+                          </p>
+                          <p className="text-[13px] sm:text-sm font-black text-emerald-900 leading-snug whitespace-normal break-words">
+                            Bairro: {cand.neighborhood}
                           </p>
                         </div>
                         {voiceDestCandidates.length > 1 && (
                           <span
-                            className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase ${
+                            className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-black uppercase ${
                               isSelected
                                 ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-100 text-slate-600'
+                                : 'bg-slate-100 text-slate-700'
                             }`}
                           >
                             {isSelected ? 'Selecionado' : 'Escolher'}
@@ -2435,11 +2440,22 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </div>
               </div>
 
+              {voiceDestCandidates.length > 1 && selectedVoiceCandidateIdx < 0 && (
+                <p className="text-xs font-black text-emerald-900">
+                  Toque em uma opção acima para escolher antes de confirmar.
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={handleConfirmVoiceDestination}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-black uppercase tracking-wide cursor-pointer shadow-xs inline-flex items-center gap-1.5 transition-all"
+                  disabled={selectedVoiceCandidateIdx < 0}
+                  className={`px-4 py-2 rounded-xl text-white text-xs sm:text-sm font-black uppercase tracking-wide shadow-xs inline-flex items-center gap-1.5 transition-all ${
+                    selectedVoiceCandidateIdx < 0
+                      ? 'bg-emerald-600/40 cursor-not-allowed'
+                      : 'bg-emerald-600 hover:bg-emerald-700 active:scale-95 cursor-pointer'
+                  }`}
                 >
                   <Check className="w-4 h-4 shrink-0" />
                   <span>CONFIRMAR</span>
