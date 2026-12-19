@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Driver, LocationPoint, Ride } from '../types';
+import { normalizeRideCategory } from '../supabase';
 import { 
   ArrowLeft, 
   Crosshair, 
@@ -86,7 +87,19 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   const routePolylineRef = useRef<L.Polyline | null>(null);
   const fullPolylineRef = useRef<L.Polyline | null>(null);
 
-  const rideStatus = activeRide?.status || 'procurando';
+  const rideStatus = activeRide?.status || 'pendente';
+  const targetCatNorm = normalizeRideCategory(activeRide?.category);
+  const searchingCategoryText =
+    targetCatNorm === 'moto_entrega'
+      ? 'Procurando motoboy entregas...'
+      : targetCatNorm === 'moto_passageiro'
+      ? 'Procurando motoboy passageiro...'
+      : targetCatNorm === 'confort'
+      ? 'Procurando motorista confort...'
+      : 'Procurando motorista econômico...';
+  const matchingOnlineCount = onlineDrivers.filter(
+    (d) => d.status === 'online' && normalizeRideCategory(d.category) === targetCatNorm
+  ).length;
   const isAccepted =
     rideStatus === 'accepted' ||
     (rideStatus as string) === 'aceita' ||
@@ -817,7 +830,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
             <div className="flex items-center gap-1.5 min-w-0 flex-1">
               <Loader2 className="w-4 h-4 text-[#ff6a00] animate-spin stroke-[2.75] shrink-0" />
               <span className="font-heading font-black text-[11px] sm:text-sm text-slate-950 leading-tight">
-                🔍 Procurando motorista... {onlineDrivers.filter((d) => d.status === 'online').length} motorista(s) online
+                🔍 {searchingCategoryText} {matchingOnlineCount} online
               </span>
             </div>
 

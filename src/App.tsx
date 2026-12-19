@@ -168,6 +168,7 @@ export default function App() {
   const isSearchingActiveRide =
     Boolean(activeRide) &&
     (activeRideStatusLower === '' ||
+      activeRideStatusLower === 'pendente' ||
       activeRideStatusLower === 'procurando' ||
       activeRideStatusLower === 'searching' ||
       activeRideStatusLower === 'procurando_motorista');
@@ -885,7 +886,10 @@ export default function App() {
     if (!activeRide || isTerminal) return;
 
     const isSearching =
-      curSt === 'searching' || curSt === 'procurando' || curSt === 'procurando_motorista';
+      curSt === 'pendente' ||
+      curSt === 'searching' ||
+      curSt === 'procurando' ||
+      curSt === 'procurando_motorista';
 
     let isMounted = true;
     let handledAccept = !isSearching;
@@ -1253,15 +1257,14 @@ export default function App() {
     };
   }, [currentUser?.id, currentUser?.email, currentUser?.role, currentUser?.tipo, currentDriver.approvalStatus]);
 
-  // Passenger confirma corrida -> só cria se for Dinheiro ou Asaas RECEIVED/CONFIRMED (e sem dívida bloqueada)
-  const handleStartRide = (ride: Ride) => {
+  // Passenger confirma corrida -> só cria e abre "Procurando..." DEPOIS que o INSERT no Supabase der sucesso
+  const handleStartRide = async (
+    ride: Ride
+  ): Promise<{ success: boolean; error?: string; ride?: Ride }> => {
     if (passengerDebt.isBlocked && passengerDebt.debtAmount > 0) {
-      triggerPush(
-        'Conta bloqueada por dívida em aberto',
-        `Quite o valor de R$ ${passengerDebt.debtAmount.toFixed(2).replace('.', ',')} via PIX Asaas antes de solicitar nova corrida.`,
-        'financial'
-      );
-      return;
+      const debtMsg = `Quite o valor de R$ ${passengerDebt.debtAmount.toFixed(2).replace('.', ',')} via PIX Asaas antes de solicitar nova corrida.`;
+      triggerPush('Conta bloqueada por dívida em aberto', debtMsg, 'financial');
+      return { success: false, error: debtMsg };
     }
     const isCash = ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro';
     const isCreditCovered =
@@ -1273,12 +1276,9 @@ export default function App() {
       ride.asaasStatus === 'RECEIVED' || ride.asaasStatus === 'CONFIRMED';
 
     if (!isCash && !isCreditCovered && (!isAsaasConfirmed || ride.paymentStatus !== 'paid')) {
-      triggerPush(
-        'Pague primeiro para chamar o motorista',
-        'Aguarde a confirmação real do pagamento no Asaas (PIX ou Cartão) ou escolha Dinheiro.',
-        'ride'
-      );
-      return;
+      const payMsg = 'Aguarde a confirmação real do pagamento no Asaas (PIX ou Cartão) ou escolha Dinheiro.';
+      triggerPush('Pague primeiro para chamar o motorista', payMsg, 'ride');
+      return { success: false, error: payMsg };
     }
 
     const confirmationCode = ride.confirmationCode || generateUniqueRideConfirmationCode();
@@ -1290,10 +1290,24 @@ export default function App() {
       passengerAvatar: resolvedPassengerAvatar,
       paymentMethod: isCreditCovered ? 'race_pay' : isCash ? 'dinheiro' : ride.paymentMethod,
       paymentStatus: isCash ? 'pending' : 'paid',
-      status: 'procurando',
+      status: 'pendente',
       confirmationCode,
     };
-    setActiveRide(startedRide);
+
+    const saveRes = await saveCorridaSupabase(startedRide, currentUser);
+    if (!saveRes.success) {
+      const errorMsg =
+        saveRes.error || 'Não foi possível gravar a corrida no Supabase. Tente novamente.';
+      triggerPush('Erro ao registrar corrida', errorMsg, 'ride');
+      return { success: false, error: errorMsg };
+    }
+
+    const syncedRide: Ride = {
+      ...startedRide,
+      id: saveRes.id || startedRide.id,
+    };
+
+    setActiveRide(syncedRide);
     if (!resolvedPassengerAvatar && (currentUser?.email || currentUser?.id)) {
       fetchUsuarioPhotoByIdentity({ id: currentUser?.id, email: currentUser?.email })
         .then((prof) => {
@@ -1308,26 +1322,9 @@ export default function App() {
         .catch(() => {});
     }
     setRidesHistory((prev) => [
-      startedRide,
-      ...prev.filter((r) => (startedRide.id ? r.id !== startedRide.id : r !== startedRide)),
+      syncedRide,
+      ...prev.filter((r) => (syncedRide.id ? r.id !== syncedRide.id : r !== syncedRide)),
     ]);
-    saveCorridaSupabase(startedRide, currentUser)
-      .then((res) => {
-        if (res.success && res.id) {
-          const syncedId = res.id;
-          setActiveRide((curr) =>
-            curr && (curr === startedRide || (startedRide.id && curr.id === startedRide.id))
-              ? { ...curr, id: syncedId }
-              : curr
-          );
-          setRidesHistory((prev) =>
-            prev.map((r) =>
-              r === startedRide || (startedRide.id && r.id === startedRide.id) ? { ...r, id: syncedId } : r
-            )
-          );
-        }
-      })
-      .catch(() => {});
 
     // Deduz crédito RACE utilizado pelo passageiro (parcial ou total)
     const creditUsedAmount = Number(ride.creditUsed || 0);
@@ -1361,12 +1358,12 @@ export default function App() {
     }
 
     // Dinheiro e 100% Crédito NÃO passam pelo Asaas — só grava pagamento Asaas quando há valor pago via PIX / Cartão
-    if (!isCash && !isCreditCovered && startedRide.price > 0) {
+    if (!isCash && !isCreditCovered && syncedRide.price > 0) {
       savePagamentoSupabase({
-        id_motorista: startedRide.driver?.id || '',
-        nome_motorista: startedRide.driver?.name || '',
-        email_motorista: startedRide.driver?.email || '',
-        valor: startedRide.price,
+        id_motorista: syncedRide.driver?.id || '',
+        nome_motorista: syncedRide.driver?.name || '',
+        email_motorista: syncedRide.driver?.email || '',
+        valor: syncedRide.price,
         tipo: 'corrida',
         status: 'pago',
         chave_pix: '',
@@ -1390,6 +1387,8 @@ export default function App() {
       };
       setNotifications((prev) => [driverAlert, ...prev]);
     }
+
+    return { success: true, ride: syncedRide };
   };
 
   // Complete active ride - fecha mapa e abre modal de Avaliação

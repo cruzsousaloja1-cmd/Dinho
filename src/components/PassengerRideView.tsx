@@ -103,7 +103,13 @@ import {
 } from '../services/asaasService';
 
 interface PassengerRideViewProps {
-  onStartRide: (ride: Ride) => void;
+  onStartRide: (
+    ride: Ride
+  ) =>
+    | Promise<{ success: boolean; error?: string } | boolean | void>
+    | { success: boolean; error?: string }
+    | boolean
+    | void;
   activeRide: Ride | null;
   onCancelRide: () => void;
   onCompleteRide: () => void;
@@ -202,6 +208,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   const [isPaidInApp, setIsPaidInApp] = useState(false);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [isSubmittingRide, setIsSubmittingRide] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
   const [rideCodeCopied, setRideCodeCopied] = useState(false);
   const [livePassengerAvatar, setLivePassengerAvatar] = useState('');
@@ -1167,11 +1174,12 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   }) =>
     `Você tem ${formatBRL(credit.availableCredit)} de crédito - essa corrida vai sair por ${formatBRL(credit.originalPrice)} - ${formatBRL(credit.creditUsed)} de crédito = ${formatBRL(credit.finalPayable)}`;
 
-  const handleRequestRideWithCategory = (
+  const handleRequestRideWithCategory = async (
     catId?: VehicleCategory,
     methodOverride?: 'pix' | 'credit_card' | 'money' | 'dinheiro' | 'race_pay',
     confirmedAsaasStatusOverride?: 'RECEIVED' | 'CONFIRMED'
-  ) => {
+  ): Promise<boolean> => {
+    if (isSubmittingRide) return false;
     if (hasOpenDebt) {
       setPaymentBlockedError(
         `Você possui uma corrida em aberto de ${formatBRL(passengerDebt?.debtAmount || 0)}. Pague via PIX Asaas abaixo para liberar novas corridas.`
@@ -1237,8 +1245,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       lng: -47.2050,
     };
 
-    // Dinheiro: cria imediatamente com status 'procurando' e forma_pagamento 'dinheiro' (SEM Asaas)
-    // Crédito 100%: cria imediatamente com forma_pagamento 'race_pay' (SEM Asaas)
+    // Dinheiro: cria com status 'pendente' e forma_pagamento 'dinheiro' (SEM Asaas)
+    // Crédito 100%: cria com forma_pagamento 'race_pay' (SEM Asaas)
     // PIX / Cartão: criado apenas após confirmação real no Asaas (RECEIVED ou CONFIRMED)
     const confirmationCodeVal = generateUniqueRideConfirmationCode();
     const newRide: Ride = {
@@ -1264,7 +1272,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       paymentStatus: isCash ? 'pending' : 'paid',
       asaasPaymentId: isCash || isCreditCovered ? undefined : asaasPayment?.id,
       asaasStatus: isCash || isCreditCovered ? undefined : (effectiveAsaasStatus as 'RECEIVED' | 'CONFIRMED'),
-      status: 'procurando',
+      status: 'pendente',
       confirmationCode: confirmationCodeVal,
       modalityDetails: modalityDetailsPayload,
       deliveryDetails:
@@ -1281,8 +1289,30 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
     clearMissingPlaceLogTimer();
     void linkTypedAddressToLastMissingPlace(finalDest.address);
-    onStartRide(newRide);
-    return true;
+
+    setIsSubmittingRide(true);
+    try {
+      const startResult = await onStartRide(newRide);
+      if (startResult === false) {
+        setPaymentBlockedError('Não foi possível gravar a corrida no Supabase. Tente novamente.');
+        return false;
+      }
+      if (startResult && typeof startResult === 'object' && startResult.success === false) {
+        setPaymentBlockedError(
+          startResult.error || 'Não foi possível gravar a corrida no Supabase. Tente novamente.'
+        );
+        return false;
+      }
+      setPaymentBlockedError(null);
+      return true;
+    } catch (err: any) {
+      setPaymentBlockedError(
+        err?.message || 'Erro ao gravar a corrida no Supabase. Tente novamente.'
+      );
+      return false;
+    } finally {
+      setIsSubmittingRide(false);
+    }
   };
 
   const getCategoryDisplayName = (cat: VehicleCategory) => {
@@ -1434,10 +1464,12 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
           } catch {}
           if (autoConfirmedPaymentIdRef.current !== asaasPayment.id) {
-            const created = handleRequestRideWithCategory(selectedCategory, paymentMethod, check.status);
+            autoConfirmedPaymentIdRef.current = asaasPayment.id;
+            const created = await handleRequestRideWithCategory(selectedCategory, paymentMethod, check.status);
             if (created) {
-              autoConfirmedPaymentIdRef.current = asaasPayment.id;
               setPassengerStep('search');
+            } else {
+              autoConfirmedPaymentIdRef.current = null;
             }
           }
         }
@@ -1535,8 +1567,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     initAsaasPayment(paymentMethod, selectedCategory);
   };
 
-  // Fluxo DINHEIRO: cria corrida NA HORA no Supabase sem passar pelo Asaas e abre FullMapView
-  const handleConfirmMoneyRide = () => {
+  // Fluxo DINHEIRO: grava primeiro no Supabase e só mostra "Procurando..." se INSERT der sucesso
+  const handleConfirmMoneyRide = async () => {
     const validation = getModalityValidation(selectedCategory);
     if (!validation.isValid) {
       setPaymentBlockedError(`Falta preencher: ${validation.missingLabel}`);
@@ -1547,14 +1579,14 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setIsProcessingPayment(false);
     setIsPaidInApp(false);
     setPaymentBlockedError(null);
-    const created = handleRequestRideWithCategory(selectedCategory, 'dinheiro');
+    const created = await handleRequestRideWithCategory(selectedCategory, 'dinheiro');
     if (created) {
       setPassengerStep('search');
     }
   };
 
-  // Fluxo CRÉDITO 100%: crédito cobre 100% do valor da corrida sem passar pelo Asaas
-  const handleConfirmCreditRide = () => {
+  // Fluxo CRÉDITO 100%: grava primeiro no Supabase e só mostra "Procurando..." se INSERT der sucesso
+  const handleConfirmCreditRide = async () => {
     const validation = getModalityValidation(selectedCategory);
     if (!validation.isValid) {
       setPaymentBlockedError(`Falta preencher: ${validation.missingLabel}`);
@@ -1564,7 +1596,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
     setIsProcessingPayment(false);
     setPaymentBlockedError(null);
-    const created = handleRequestRideWithCategory(selectedCategory, 'race_pay');
+    const created = await handleRequestRideWithCategory(selectedCategory, 'race_pay');
     if (created) {
       setPassengerStep('search');
     }
@@ -1630,10 +1662,12 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           confetti({ particleCount: 60, spread: 70, origin: { y: 0.6 } });
         } catch {}
         if (autoConfirmedPaymentIdRef.current !== asaasPayment.id) {
-          const created = handleRequestRideWithCategory(selectedCategory, 'credit_card', result.status);
+          autoConfirmedPaymentIdRef.current = asaasPayment.id;
+          const created = await handleRequestRideWithCategory(selectedCategory, 'credit_card', result.status);
           if (created) {
-            autoConfirmedPaymentIdRef.current = asaasPayment.id;
             setPassengerStep('search');
+          } else {
+            autoConfirmedPaymentIdRef.current = null;
           }
         }
       } else {
@@ -1647,7 +1681,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   };
 
   // Só executa após pagamento confirmado de verdade pelo Asaas (RECEIVED ou CONFIRMED)
-  const handleConfirmRideAfterPayment = () => {
+  const handleConfirmRideAfterPayment = async () => {
     const validation = getModalityValidation(selectedCategory);
     if (!validation.isValid) {
       setPaymentBlockedError(`Falta preencher: ${validation.missingLabel}`);
@@ -1660,7 +1694,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       return;
     }
     setPaymentBlockedError(null);
-    const created = handleRequestRideWithCategory(selectedCategory);
+    const created = await handleRequestRideWithCategory(selectedCategory);
     if (created) {
       setPassengerStep('search');
     }
@@ -1729,12 +1763,28 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           isRideDone;
 
         if (!isRideAccepted) {
+          const rideNormCat = normalizeRideCategory(activeRide.category);
+          const searchingText =
+            rideNormCat === 'moto_entrega'
+              ? 'Procurando motoboy entregas...'
+              : rideNormCat === 'moto_passageiro'
+              ? 'Procurando motoboy passageiro...'
+              : rideNormCat === 'confort'
+              ? 'Procurando motorista confort...'
+              : 'Procurando motorista econômico...';
+          const matchingOnlineCount = availableDrivers.filter(
+            (d) =>
+              d.status === 'online' &&
+              d.approvalStatus === 'aprovado' &&
+              d.categoryConfigured !== false &&
+              normalizeRideCategory(d.category) === rideNormCat
+          ).length;
           return (
             <div className="bg-zinc-950 border-2 border-[#ff6a00] text-white rounded-2xl px-3.5 py-2.5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Loader2 className="w-4 h-4 text-[#ff6a00] animate-spin shrink-0" />
                 <span className="font-heading font-black text-xs sm:text-sm text-white truncate">
-                  🔍 Procurando motorista... Aguardando aceite
+                  🔍 {searchingText} {matchingOnlineCount} online
                 </span>
               </div>
 
@@ -3578,13 +3628,28 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     {formatCreditSummaryText(creditInfo)}
                   </p>
                 </div>
+                {paymentBlockedError && (
+                  <div className="bg-rose-50 border-2 border-rose-500 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 text-rose-950 shadow-sm animate-fade-in min-w-0 text-left">
+                    <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                    <span className="text-xs sm:text-sm font-black break-words">{paymentBlockedError}</span>
+                  </div>
+                )}
                 <button
                   type="button"
+                  disabled={isSubmittingRide}
                   onClick={handleConfirmCreditRide}
-                  className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 border-emerald-400 cursor-pointer transition-all uppercase tracking-wider"
+                  className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 border-emerald-400 cursor-pointer transition-all uppercase tracking-wider disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
-                  <span>Confirmar e chamar motorista (Pago com Crédito)</span>
+                  {isSubmittingRide ? (
+                    <Loader2 className="w-6 h-6 text-white animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
+                  )}
+                  <span>
+                    {isSubmittingRide
+                      ? 'Registrando corrida no Supabase...'
+                      : 'Confirmar e chamar motorista (Pago com Crédito)'}
+                  </span>
                 </button>
               </div>
             ) : (
@@ -3664,8 +3729,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </button>
               </div>
 
-              {/* Alerta quando tentar pedir corrida sem pagar no Asaas */}
-              {paymentBlockedError && !isCashMethod(paymentMethod) && (
+              {/* Alerta de erro (pagamento pendente ou falha ao gravar corrida no Supabase) */}
+              {paymentBlockedError && (
                 <div className="bg-rose-50 border-2 border-rose-500 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 text-rose-950 shadow-sm animate-fade-in min-w-0">
                   <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
                   <span className="text-xs sm:text-sm font-black break-words">{paymentBlockedError}</span>
@@ -3802,11 +3867,16 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         {isPaidInApp && (asaasConfirmedStatus === 'RECEIVED' || asaasConfirmedStatus === 'CONFIRMED') ? (
                           <button
                             type="button"
+                            disabled={isSubmittingRide}
                             onClick={handleConfirmRideAfterPayment}
-                            className="w-full font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 transition-all uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border-emerald-400 cursor-pointer"
+                            className="w-full font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 transition-all uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border-emerald-400 cursor-pointer disabled:opacity-60"
                           >
-                            <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
-                            <span>Pagamento confirmado! Ver mapa</span>
+                            {isSubmittingRide ? (
+                              <Loader2 className="w-6 h-6 text-white animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
+                            )}
+                            <span>{isSubmittingRide ? 'Registrando corrida...' : 'Pagamento confirmado! Ver mapa'}</span>
                           </button>
                         ) : (
                           <button
@@ -3975,11 +4045,16 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     {isPaidInApp && (asaasConfirmedStatus === 'RECEIVED' || asaasConfirmedStatus === 'CONFIRMED') ? (
                       <button
                         type="button"
+                        disabled={isSubmittingRide}
                         onClick={handleConfirmRideAfterPayment}
-                        className="w-full font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 transition-all uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border-emerald-400 cursor-pointer"
+                        className="w-full font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 transition-all uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border-emerald-400 cursor-pointer disabled:opacity-60"
                       >
-                        <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
-                        <span>Pagamento confirmado! Ver mapa</span>
+                        {isSubmittingRide ? (
+                          <Loader2 className="w-6 h-6 text-white animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
+                        )}
+                        <span>{isSubmittingRide ? 'Registrando corrida...' : 'Pagamento confirmado! Ver mapa'}</span>
                       </button>
                     ) : (
                       <button
@@ -4023,12 +4098,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     {modalityValidation.isValid ? (
                       <button
                         type="button"
+                        disabled={isSubmittingRide}
                         onClick={handleConfirmMoneyRide}
-                        className="w-full bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.98] text-white font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 border-[#ff8533] cursor-pointer transition-all uppercase tracking-wider"
+                        className="w-full bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.98] text-white font-heading font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl flex items-center justify-center gap-3 border-2 border-[#ff8533] cursor-pointer transition-all uppercase tracking-wider disabled:opacity-60"
                       >
-                        <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
+                        {isSubmittingRide ? (
+                          <Loader2 className="w-6 h-6 text-white animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-6 h-6 text-white stroke-[2.5]" />
+                        )}
                         <span>
-                          {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                          {isSubmittingRide
+                            ? 'Registrando corrida...'
+                            : selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
                             ? 'Confirmar e chamar motoboy (Dinheiro)'
                             : 'Confirmar e chamar motorista (Dinheiro)'}
                         </span>

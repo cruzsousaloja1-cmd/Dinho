@@ -469,7 +469,7 @@ CREATE POLICY "corridas_select_seguro" ON public.corridas
         OR (coalesce(auth.uid()::text, '') <> '' AND (auth.uid()::text = coalesce(motorista_id::text, '') OR auth.uid()::text = coalesce(id_motorista::text, '')))
         OR (public.current_usuario_id() IS NOT NULL AND (motorista_id = public.current_usuario_id() OR id_motorista = public.current_usuario_id()))
         OR (
-          lower(coalesce(status, '')) IN ('procurando', 'searching', 'procurando_motorista')
+          lower(coalesce(status, '')) IN ('pendente', 'procurando', 'searching', 'procurando_motorista')
           AND (
             lower(coalesce(origem_texto, '')) LIKE '%indaiatuba%'
             OR lower(coalesce(destino_texto, '')) LIKE '%indaiatuba%'
@@ -507,7 +507,7 @@ CREATE POLICY "corridas_update_seguro" ON public.corridas
         OR (coalesce(auth.jwt() ->> 'email', '') <> '' AND lower(coalesce(email_motorista, '')) = lower(auth.jwt() ->> 'email'))
         OR (public.current_usuario_id() IS NOT NULL AND (motorista_id = public.current_usuario_id() OR id_motorista = public.current_usuario_id()))
         OR (
-          lower(coalesce(status, '')) IN ('procurando', 'searching', 'procurando_motorista')
+          lower(coalesce(status, '')) IN ('pendente', 'procurando', 'searching', 'procurando_motorista')
           AND (
             lower(coalesce(origem_texto, '')) LIKE '%indaiatuba%'
             OR lower(coalesce(destino_texto, '')) LIKE '%indaiatuba%'
@@ -1029,7 +1029,7 @@ BEGIN
   IF v_is_passenger AND lower(coalesce(v_ride.email_motorista, '')) <> '' THEN
     v_target_email := lower(trim(v_ride.email_motorista));
     v_target_id := coalesce(v_ride.motorista_id, v_ride.id_motorista);
-  ELSIF v_is_driver AND lower(coalesce(v_ride.status, '')) NOT IN ('procurando', 'searching', 'procurando_motorista') THEN
+  ELSIF v_is_driver AND lower(coalesce(v_ride.status, '')) NOT IN ('pendente', 'procurando', 'searching', 'procurando_motorista') THEN
     v_target_email := lower(trim(coalesce(v_ride.email_passageiro, '')));
     v_target_id := coalesce(v_ride.passageiro_id, v_ride.id_passageiro);
   ELSE
@@ -4988,6 +4988,16 @@ async function getCallerSessionIdentity(): Promise<{
         const parsed = JSON.parse(raw);
         const parsedEmail = String(parsed?.email || parsed?.login || '').trim().toLowerCase();
         const parsedTipo = String(parsed?.tipo || parsed?.role || '').trim().toLowerCase();
+        const parsedRole = String(parsed?.role || '').trim().toLowerCase();
+        const matchesDriverToken = (val: string) =>
+          val === 'driver' ||
+          val === 'motoboy' ||
+          val === 'motorista' ||
+          val === 'motorista_economico' ||
+          val === 'motorista_confort' ||
+          val.includes('motoboy') ||
+          val.includes('motorista') ||
+          val.includes('driver');
         if (!email && parsedEmail) email = parsedEmail;
         if (parsed?.id && /^\d+$/.test(String(parsed.id))) id = String(parsed.id);
         if (
@@ -4997,6 +5007,7 @@ async function getCallerSessionIdentity(): Promise<{
             parsedTipo === 'admin' ||
             parsedTipo === 'adm' ||
             parsedTipo === 'administrador' ||
+            parsedRole === 'admin' ||
             parsedEmail === 'admin@race.com.br')
         ) {
           isAdmin = true;
@@ -5005,11 +5016,7 @@ async function getCallerSessionIdentity(): Promise<{
           !isAdmin &&
           !isDriver &&
           (!isAuthenticated || !email || email === parsedEmail) &&
-          (parsedTipo === 'driver' ||
-            parsedTipo === 'motorista' ||
-            parsedTipo === 'motorista_economico' ||
-            parsedTipo === 'motorista_confort' ||
-            parsedTipo.includes('motoboy'))
+          (matchesDriverToken(parsedTipo) || matchesDriverToken(parsedRole))
         ) {
           isDriver = true;
         }
@@ -7173,10 +7180,31 @@ export function normalizeRideCategory(rawCat?: string): 'economica' | 'confort' 
 
 export function getCategoryDisplayLabel(rawCat?: string): string {
   const norm = normalizeRideCategory(rawCat);
-  if (norm === 'confort') return 'Confort';
+  if (norm === 'confort') return 'Motorista Confort';
   if (norm === 'moto_passageiro') return 'Motoboy Passageiro';
   if (norm === 'moto_entrega') return 'Motoboy Entregas';
-  return 'Econômico';
+  return 'Motorista Econômico';
+}
+
+export function getCategoryMatchValues(rawCat?: string): string[] {
+  const norm = normalizeRideCategory(rawCat);
+  if (norm === 'confort') {
+    return ['Motorista Confort', 'Confort', 'motorista_confort', 'confort'];
+  }
+  if (norm === 'moto_passageiro') {
+    return ['Motoboy Passageiro', 'motoboy_passageiro', 'moto_passageiro'];
+  }
+  if (norm === 'moto_entrega') {
+    return ['Motoboy Entregas', 'motoboy_entregas', 'moto_entrega', 'Motoboy Entrega'];
+  }
+  return [
+    'Motorista Econômico',
+    'Motorista Economico',
+    'Econômico',
+    'Economico',
+    'motorista_economico',
+    'economica',
+  ];
 }
 
 function parseLocationField(val: any, fallbackText: string | undefined, defaultLat: number, defaultLng: number) {
@@ -7296,7 +7324,7 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
       : (isPaidDigital ? 'paid' : 'pending'),
     asaasPaymentId: row.asaas_payment_id || undefined,
     asaasStatus: (hasExplicitAsaasStatus ? rawAsaasSt : undefined) as any,
-    status: (row.status as any) || 'procurando',
+    status: (row.status as any) || 'pendente',
     confirmationCode: row.codigo_confirmacao || undefined,
     createdAt: createdTime,
     ratingGivenToDriver: row.rating_dado,
@@ -7524,7 +7552,7 @@ export async function fetchUsuarioPhotoByIdentity(params: {
 
 function isSearchingStatusValue(status?: string): boolean {
   const s = String(status || '').toLowerCase().trim();
-  return s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
+  return s === 'pendente' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
 }
 
 export function maskUnacceptedRidePassengerData(ride: Ride): Ride {
@@ -7802,9 +7830,14 @@ export async function saveCorridaSupabase(
         ? 'race_pay'
         : 'pix';
 
-    const rawSt = String(ride.status || 'procurando').toLowerCase().trim();
+    const rawSt = String(ride.status || 'pendente').toLowerCase().trim();
     const normalizedStatus =
-      rawSt === 'searching' || rawSt === 'procurando_motorista' ? 'procurando' : rawSt;
+      rawSt === 'pendente' ||
+      rawSt === 'procurando' ||
+      rawSt === 'searching' ||
+      rawSt === 'procurando_motorista'
+        ? 'pendente'
+        : rawSt;
 
     const isCash = normalizedPaymentMethod === 'dinheiro';
     const isAsaasConfirmed =
@@ -7814,14 +7847,14 @@ export async function saveCorridaSupabase(
       Number(ride.creditUsed || 0) > 0 &&
       Number(ride.price || 0) === 0;
 
-    // Bloqueia gravação de corrida procurando sem pagamento real no Asaas (exceto dinheiro ou 100% crédito)
-    if (!isCash && !isCreditOnly && normalizedStatus === 'procurando' && !isAsaasConfirmed) {
+    // Bloqueia gravação de corrida pendente sem pagamento real no Asaas (exceto dinheiro ou 100% crédito)
+    if (!isCash && !isCreditOnly && normalizedStatus === 'pendente' && !isAsaasConfirmed) {
       return { success: false, error: 'Pague primeiro no Asaas para chamar o motorista.' };
     }
 
     // Bloqueia gravação de Motoboy Entregas incompleta antes do motoboy ver a entrega
     if (
-      normalizedStatus === 'procurando' &&
+      normalizedStatus === 'pendente' &&
       normalizeRideCategory(ride.category) === 'moto_entrega' &&
       !isDeliveryRideCompleteForDriver(ride)
     ) {
@@ -7883,7 +7916,6 @@ export async function saveCorridaSupabase(
       rating_dado: ride.ratingGivenToDriver ?? null,
       comentario: ride.ratingComment ?? null,
       detalhe_problema: (ride as any).issueComment ?? null,
-      detalhes_modalidade: ride.modalityDetails ? JSON.stringify(ride.modalityDetails) : '',
       codigo_confirmacao: ride.confirmationCode || '',
       asaas_payment_id: ride.asaasPaymentId || '',
       asaas_status: isCash ? 'DINHEIRO' : isCreditOnly ? 'CREDITO' : (ride.asaasStatus || 'PENDING'),
@@ -7912,6 +7944,7 @@ export async function saveCorridaSupabase(
     }
 
     // Novo registro: INSERT sem campo `id` (Supabase gera o bigint automático)
+    // Nunca remover colunas centrais existentes na tabela corridas: origem, destino, valor, categoria, status
     const optionalCols = [
       'created_at',
       'passageiro_id',
@@ -7921,7 +7954,6 @@ export async function saveCorridaSupabase(
       'valor_total',
       'valor_motorista',
       'valor_race',
-      'valor',
       'codigo_confirmacao',
       'asaas_payment_id',
       'asaas_status',
@@ -7929,7 +7961,6 @@ export async function saveCorridaSupabase(
       'id_passageiro',
       'id_motorista',
       'detalhe_problema',
-      'detalhes_modalidade',
       'comentario',
       'rating_dado',
       'forma_pagamento',
@@ -7939,7 +7970,6 @@ export async function saveCorridaSupabase(
       'nome_motorista',
       'email_passageiro',
       'email_motorista',
-      'categoria',
       'data',
     ];
 
@@ -7948,11 +7978,11 @@ export async function saveCorridaSupabase(
       if (!error) {
         const insertedRow = data?.[0];
         const insertedId = insertedRow?.id !== undefined ? String(insertedRow.id) : undefined;
-        if (normalizedStatus === 'procurando') {
+        if (normalizedStatus === 'pendente') {
           broadcastCorridaEvent('nova_corrida', maskUnacceptedRidePassengerData({
             ...ride,
             id: insertedId || ride.id,
-            status: 'procurando',
+            status: 'pendente',
             driverEarnings,
             platformFee: raceFee,
           }));
@@ -7961,6 +7991,7 @@ export async function saveCorridaSupabase(
       }
 
       const msg = error.message || '';
+      const lowerMsg = msg.toLowerCase();
       let changed = false;
       for (const col of optionalCols) {
         if (col in payload && msg.includes(col)) {
@@ -7970,7 +8001,7 @@ export async function saveCorridaSupabase(
       }
       if (!changed) {
         const matchCol = msg.match(/'([a-zA-Z0-9_]+)' column/) || msg.match(/column "([a-zA-Z0-9_]+)"/);
-        if (matchCol && matchCol[1] && matchCol[1] in payload) {
+        if (matchCol && matchCol[1] && optionalCols.includes(matchCol[1]) && matchCol[1] in payload) {
           delete payload[matchCol[1]];
           changed = true;
         }
@@ -7995,22 +8026,24 @@ export async function saveCorridaSupabase(
       }
       if (changed) continue;
 
-      console.warn('Aviso Supabase ao salvar corrida:', msg);
-      if (normalizedStatus === 'procurando') {
-        broadcastCorridaEvent('nova_corrida', maskUnacceptedRidePassengerData({
-          ...ride,
-          status: 'procurando',
-          driverEarnings,
-          platformFee: raceFee,
-        }));
-      }
-      return { success: false, error: msg };
+      console.warn('Erro Supabase ao gravar corrida:', msg);
+      const isRlsErr =
+        error.code === '42501' ||
+        lowerMsg.includes('row-level security') ||
+        lowerMsg.includes('permission denied');
+      const readableError = isRlsErr
+        ? `Permissão bloqueada (RLS) ao gravar corrida no Supabase: ${msg}`
+        : `Erro ao gravar corrida no Supabase: ${msg || 'falha desconhecida'}`;
+      return { success: false, error: readableError };
     }
 
-    return { success: false, error: 'Não foi possível salvar corrida no Supabase.' };
+    return { success: false, error: 'Não foi possível gravar a corrida no Supabase.' };
   } catch (err: any) {
     console.warn('Erro ao salvar corrida no Supabase:', err?.message || err);
-    return { success: false, error: err?.message };
+    return {
+      success: false,
+      error: err?.message || 'Erro ao gravar corrida no Supabase.',
+    };
   }
 }
 
@@ -8039,29 +8072,41 @@ export async function getAllCorridasForAdminSupabase(): Promise<Ride[]> {
   }
 }
 
-export async function getSearchingCorridasSupabase(): Promise<Ride[]> {
+export async function getSearchingCorridasSupabase(driverCategory?: string): Promise<Ride[]> {
   try {
     const caller = await getCallerSessionIdentity();
     if (!caller.isDriver && !caller.isAdmin) {
       return [];
     }
 
-    const { data, error } = await supabase
+    const statusList = ['pendente', 'procurando', 'searching', 'procurando_motorista'];
+    const categoryMatches = driverCategory ? getCategoryMatchValues(driverCategory) : null;
+
+    let query = supabase
       .from('corridas')
       .select('*')
-      .in('status', ['procurando', 'searching', 'procurando_motorista'])
+      .in('status', statusList);
+
+    if (categoryMatches && categoryMatches.length > 0) {
+      query = query.in('categoria', categoryMatches);
+    }
+
+    const { data, error } = await query
       .order('id', { ascending: false })
       .limit(20);
 
-    const rows = !error && Array.isArray(data)
-      ? data
-      : (
-          await supabase
-            .from('corridas')
-            .select('*')
-            .in('status', ['procurando', 'searching', 'procurando_motorista'])
-            .limit(20)
-        ).data;
+    let rows = !error && Array.isArray(data) ? data : null;
+    if (!rows) {
+      let fallbackQuery = supabase
+        .from('corridas')
+        .select('*')
+        .in('status', statusList);
+      if (categoryMatches && categoryMatches.length > 0) {
+        fallbackQuery = fallbackQuery.in('categoria', categoryMatches);
+      }
+      const fb = await fallbackQuery.limit(20);
+      rows = fb.data || null;
+    }
 
     if (!rows || !Array.isArray(rows)) return [];
     return (rows as SupabaseCorridaRow[])

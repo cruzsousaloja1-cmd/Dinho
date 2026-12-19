@@ -589,8 +589,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
   // Ouvindo em tempo real via Supabase Realtime ('corridas') + fallback polling 3s enquanto o condutor está ONLINE
   const isSearchingRideStatus = (st?: string) => {
-    const s = String(st || '').toLowerCase();
-    return s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
+    const s = String(st || '').toLowerCase().trim();
+    return s === 'pendente' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
   };
 
   const getRideUniqueKey = (r: Ride) =>
@@ -646,7 +646,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
     const fetchSearching = async () => {
       try {
-        const list = await getSearchingCorridasSupabase();
+        const list = await getSearchingCorridasSupabase(currentDriver.category);
         if (!mounted) return;
         const firstOpen =
           list.find(
@@ -666,7 +666,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     };
 
     fetchSearching();
-    const timer = setInterval(fetchSearching, 2500);
+    const timer = setInterval(fetchSearching, 3000);
     const handleWakeFetch = () => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchSearching();
@@ -2746,6 +2746,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 }
               }
               isMandatorySetup={!isCategoryConfigured}
+              hideCurrentModality={isEditingCategory}
               hideLockedOnlineButton={!isCategoryConfigured}
               onOpenPrivacyPage={onOpenPrivacyPage}
               onNotifyRaceMessage={onTriggerToast}

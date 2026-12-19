@@ -859,7 +859,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (s === 'cancelled' || s === 'cancelada') {
       return { label: 'Cancelada', cls: 'bg-rose-100 text-rose-800 border-rose-300' };
     }
-    if (s === 'searching' || s === 'procurando' || s === 'procurando_motorista') {
+    if (s === 'pendente' || s === 'searching' || s === 'procurando' || s === 'procurando_motorista') {
       return { label: 'Procurando motorista', cls: 'bg-purple-100 text-purple-800 border-purple-300' };
     }
     return { label: status || 'Registrada', cls: 'bg-slate-100 text-slate-800 border-slate-300' };
@@ -4599,6 +4599,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             r.status === 'aceita' ||
             r.status === 'driver_assigned' ||
             r.status === 'driver_arriving' ||
+            r.status === 'pendente' ||
             r.status === 'searching' ||
             r.status === 'procurando' ||
             r.status === 'procurando_motorista'

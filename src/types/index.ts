@@ -152,6 +152,7 @@ export interface LocationPoint {
 export type RideStatus = 
   | 'idle' 
   | 'searching' 
+  | 'pendente'
   | 'procurando'
   | 'procurando_motorista'
   | 'accepted'

@@ -239,6 +239,7 @@ interface DriverWorkSelectionViewProps {
   onLogout?: () => void;
   onOpenPrivacyPage?: () => void;
   isMandatorySetup?: boolean;
+  hideCurrentModality?: boolean;
   hideLockedOnlineButton?: boolean;
   initialWorkKey?: WorkCategoryKey;
   skipToDocuments?: boolean;
@@ -260,6 +261,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   onLogout,
   onOpenPrivacyPage,
   isMandatorySetup = false,
+  hideCurrentModality = false,
   hideLockedOnlineButton = false,
   initialWorkKey,
   skipToDocuments = false,
@@ -274,6 +276,14 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       currentUser.driverData?.categoryConfigured !== false
   );
 
+  const currentWorkKey = mapVehicleCategoryToWorkKey(currentUser.driverData?.category);
+  const isSwitchingModality = Boolean(
+    hideCurrentModality || (!isMandatorySetup && hasExistingVehicleSetup)
+  );
+  const selectableCategoryKeys: WorkCategoryKey[] = (Object.keys(WORK_CATEGORIES) as WorkCategoryKey[])
+    .filter((catKey) => catKey !== 'motoboy_passageiro')
+    .filter((catKey) => !(isSwitchingModality && catKey === currentWorkKey));
+
   const tipoAsWorkKey: WorkCategoryKey | null =
     currentUser.tipo === 'motorista_economico' ||
     currentUser.tipo === 'motorista_confort' ||
@@ -287,7 +297,7 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     initialWorkKey && initialWorkKey !== 'motoboy_passageiro'
       ? initialWorkKey
       : hasExistingVehicleSetup
-      ? mapVehicleCategoryToWorkKey(currentUser.driverData?.category)
+      ? currentWorkKey
       : tipoAsWorkKey
       ? tipoAsWorkKey
       : currentUser.role === 'motoboy'
@@ -1256,13 +1266,19 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           </h2>
 
           <p className="text-xs sm:text-sm text-zinc-300 font-medium max-w-lg mx-auto">
-            Olá, <strong className="text-white">{currentUser.name}</strong>! Selecione uma das 3 modalidades abaixo para ver os requisitos obrigatórios, informar os dados do veículo e confirmar suas exigências.
+            Olá, <strong className="text-white">{currentUser.name}</strong>! Selecione uma das {selectableCategoryKeys.length} modalidades abaixo para ver os requisitos obrigatórios, informar os dados do veículo e confirmar suas exigências.
           </p>
 
           <div className="pt-1 flex flex-col gap-2">
             <button
               type="button"
-              onClick={() => handleSelectCategory(initialKey)}
+              onClick={() =>
+                handleSelectCategory(
+                  selectableCategoryKeys.includes(initialKey)
+                    ? initialKey
+                    : selectableCategoryKeys[0] || initialKey
+                )
+              }
               className="w-full py-3.5 px-5 rounded-2xl bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.99] text-white font-heading font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#ff6a00]/25 transition-all"
             >
               <span>Completar cadastro para trabalhar</span>
@@ -1282,12 +1298,12 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
           </div>
         </div>
 
-        {/* 3 Cards Grandes Clicáveis com Prévia dos Requisitos */}
+        {/* Cards Grandes Clicáveis com Prévia dos Requisitos */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {(Object.keys(WORK_CATEGORIES) as WorkCategoryKey[])
-            .filter((catKey) => catKey !== 'motoboy_passageiro')
-            .map((catKey) => {
+          {selectableCategoryKeys.map((catKey, idx) => {
             const cat = WORK_CATEGORIES[catKey];
+            const shouldSpanFull =
+              selectableCategoryKeys.length % 2 === 1 && idx === selectableCategoryKeys.length - 1;
             return (
               <button
                 key={cat.key}
@@ -1297,9 +1313,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
                   catKey === 'motorista_confort'
                     ? 'border-[#ff6a00] bg-gradient-to-br from-[#fff6ef] to-white hover:bg-[#fff0e3]'
                     : catKey === 'motoboy_entregas'
-                    ? 'sm:col-span-2 border-amber-400 bg-gradient-to-br from-[#fffaf0] to-white hover:border-amber-600'
+                    ? 'border-amber-400 bg-gradient-to-br from-[#fffaf0] to-white hover:border-amber-600'
                     : 'border-slate-300 bg-white hover:border-slate-900'
-                }`}
+                } ${shouldSpanFull ? 'sm:col-span-2' : ''}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shrink-0 shadow-sm">

@@ -30,6 +30,7 @@ interface RideHistoryViewProps {
 const isRideInProgress = (status?: string) => {
   const st = String(status || '').toLowerCase().trim();
   return (
+    st === 'pendente' ||
     st === 'procurando' ||
     st === 'procurando_motorista' ||
     st === 'searching' ||
@@ -119,7 +120,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
 
   const renderStatusBadge = (status?: string, isMotoRide?: boolean) => {
     const st = String(status || '').toLowerCase().trim();
-    if (st === 'procurando' || st === 'procurando_motorista' || st === 'searching') {
+    if (st === 'pendente' || st === 'procurando' || st === 'procurando_motorista' || st === 'searching') {
       return (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
           <Clock className="w-3 h-3 shrink-0" />
