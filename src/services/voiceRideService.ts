@@ -235,10 +235,20 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
   },
   {
     id: 'ind-igreja-matriz',
-    placeName: 'Igreja Matriz Nossa Senhora da Candelária',
-    aliases: ['igreja matriz', 'matriz', 'candelaria', 'praca da matriz', 'centro'],
-    street: 'Rua Candelária',
-    number: '510',
+    placeName: 'Praça do Centro / Praça Prudente de Moraes / Igreja Matriz',
+    aliases: [
+      'praca do centro',
+      'praca prudente de moraes',
+      'prudente de moraes',
+      'praca da matriz',
+      'igreja matriz',
+      'matriz',
+      'candelaria',
+      'igreja matriz nossa senhora da candelaria',
+      'centro',
+    ],
+    street: 'Praça Prudente de Moraes',
+    number: 's/n',
     neighborhood: 'Centro',
     lat: -23.0880,
     lng: -47.2170,
@@ -527,14 +537,137 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.18099,
   },
   {
+    id: 'ind-bar-do-bode',
+    placeName: 'Bar do Bode',
+    aliases: ['bar do bode', 'bode', 'restaurante bar do bode'],
+    street: 'Av. Higienópolis',
+    number: '421',
+    neighborhood: 'Itaici',
+    lat: -23.0945,
+    lng: -47.1645,
+  },
+  {
+    id: 'ind-bar-do-pezao',
+    placeName: 'Bar do Pezão / Pezão Bar',
+    aliases: ['bar do pezao', 'pezao bar', 'pezao', 'restaurante pezao'],
+    street: 'Av. Presidente Kennedy',
+    number: '1569',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0815,
+    lng: -47.2015,
+  },
+  {
+    id: 'ind-ze-ferreira',
+    placeName: 'Restaurante Zé Ferreira / Bar do Zé Ferreira',
+    aliases: [
+      'ze ferreira',
+      'restaurante ze ferreira',
+      'bar do ze ferreira',
+      'bar ze ferreira',
+      'restaurante do ze ferreira',
+    ],
+    street: 'Rua Dr. Oswaldo Cruz',
+    number: '11',
+    neighborhood: 'Jardim Rossignatti',
+    lat: -23.0901,
+    lng: -47.2182,
+  },
+  {
     id: 'ind-clube9',
     placeName: 'Clube 9 de Julho',
-    aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho'],
+    aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho', 'nove de julho', '9 de julho'],
     street: 'Av. Presidente Vargas',
     number: '2000',
     neighborhood: 'Vila Homero',
     lat: -23.0802,
     lng: -47.2089,
+  },
+  {
+    id: 'ind-indaiatuba-clube',
+    placeName: 'Indaiatuba Clube',
+    aliases: ['indaiatuba clube', 'clube indaiatuba'],
+    street: 'Rua Dr. Oswaldo Cruz',
+    number: '40',
+    neighborhood: 'Jardim Rossignatti',
+    lat: -23.0903,
+    lng: -47.2185,
+  },
+  {
+    id: 'ind-bb-centro',
+    placeName: 'Banco do Brasil Centro',
+    aliases: [
+      'banco',
+      'banco do brasil',
+      'banco do brasil centro',
+      'bb',
+      'bb centro',
+      'agencia banco do brasil',
+    ],
+    street: 'Rua Bernardino de Campos',
+    number: '555',
+    neighborhood: 'Centro',
+    lat: -23.0911,
+    lng: -47.2144,
+  },
+  {
+    id: 'ind-bb-estilo',
+    placeName: 'Banco do Brasil Estilo',
+    aliases: [
+      'banco',
+      'banco do brasil',
+      'banco do brasil estilo',
+      'bb estilo',
+      'estilo',
+    ],
+    street: 'Rua Cerqueira César',
+    number: '733',
+    neighborhood: 'Centro',
+    lat: -23.0888,
+    lng: -47.2159,
+  },
+  {
+    id: 'ind-itau-centro',
+    placeName: 'Itaú Centro',
+    aliases: [
+      'banco',
+      'itau',
+      'banco itau',
+      'itau centro',
+      'banco itau centro',
+    ],
+    street: 'Rua Candelária',
+    number: '771',
+    neighborhood: 'Centro',
+    lat: -23.0869,
+    lng: -47.2162,
+  },
+  {
+    id: 'ind-caixa-centro',
+    placeName: 'Caixa Econômica Federal Centro',
+    aliases: [
+      'banco',
+      'caixa',
+      'caixa economica',
+      'caixa economica federal',
+      'caixa economica federal centro',
+      'caixa centro',
+      'cef',
+    ],
+    street: 'Rua Candelária',
+    number: '555',
+    neighborhood: 'Centro',
+    lat: -23.0875,
+    lng: -47.2158,
+  },
+  {
+    id: 'ind-adega-alemao',
+    placeName: 'Adega do Alemão',
+    aliases: ['adega', 'adega do alemao', 'adega alemao'],
+    street: 'Rua Darcy Possan',
+    number: '222',
+    neighborhood: 'Parque Barnabé',
+    lat: -23.0812,
+    lng: -47.2341,
   },
   {
     id: 'ind-ciaei',
@@ -584,7 +717,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente|mcdonald|m[ée]qui|burger\s+king|burguer\s+king|bk|casar[ãa]o|day\s+hospital|haoc|santa\s+ign?[êe]s)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente|mcdonald|m[ée]qui|burger\s+king|burguer\s+king|bk|casar[ãa]o|day\s+hospital|haoc|santa\s+ign?[êe]s|bar|restaurante|z[ée]\s+ferreira|pez[ãa]o|bode|indaiatuba\s+clube|banco|ita[úu]|caixa|adega)\b)/i,
   ];
 
   let changed = true;
@@ -721,32 +854,28 @@ function normalizeVoicePlaceKey(value: string): string {
   return normalizeTextKey(value).replace(/['’]/g, '');
 }
 
-function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
+function knownPlacesToCandidates(places: KnownIndaiatubaPlace[]): VoicePlaceCandidate[] {
+  return places
+    .slice(0, 5)
+    .map((place) =>
+      buildVoiceCandidate(
+        place.id,
+        place.placeName,
+        place.street,
+        place.number,
+        place.neighborhood,
+        place.lat,
+        place.lng
+      )
+    )
+    .filter((item): item is VoicePlaceCandidate => item !== null);
+}
+
+function matchExactKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
   const normQuery = normalizeVoicePlaceKey(query);
   if (!normQuery || normQuery.length < 2) return [];
-
   const isOnlyCentro = normQuery === 'centro';
-  const queryTokens = normQuery
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !['de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no'].includes(w));
 
-  const toCandidates = (places: KnownIndaiatubaPlace[]) =>
-    places
-      .slice(0, 5)
-      .map((place) =>
-        buildVoiceCandidate(
-          place.id,
-          place.placeName,
-          place.street,
-          place.number,
-          place.neighborhood,
-          place.lat,
-          place.lng
-        )
-      )
-      .filter((item): item is VoicePlaceCandidate => item !== null);
-
-  // 1. Procura primeiro o nome inteiro / apelido exato falado
   const exactMatches = INDAIATUBA_KNOWN_PLACES.filter((place) => {
     const normName = normalizeVoicePlaceKey(place.placeName);
     const normAliases = place.aliases.map((a) => normalizeVoicePlaceKey(a));
@@ -757,8 +886,24 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
     });
   });
 
-  if (exactMatches.length > 0) {
-    return toCandidates(exactMatches);
+  return knownPlacesToCandidates(exactMatches);
+}
+
+function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
+  const normQuery = normalizeVoicePlaceKey(query);
+  if (!normQuery || normQuery.length < 2) return [];
+
+  const isOnlyCentro = normQuery === 'centro';
+  const queryTokens = normQuery
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !['de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no'].includes(w));
+
+  const toCandidates = knownPlacesToCandidates;
+
+  // 1. Procura primeiro o nome inteiro / apelido exato falado
+  const exactCandidates = matchExactKnownIndaiatubaPlaces(query);
+  if (exactCandidates.length > 0) {
+    return exactCandidates;
   }
 
   // 2. Se não houve nome inteiro exato, exige que TODAS as palavras relevantes faladas
@@ -846,12 +991,14 @@ export async function searchVoiceDestinationPlaces(
     }
   };
 
-  // 1. Se não falou número específico de rua, prioriza lugares conhecidos de Indaiatuba
+  // 1. Verifica primeiro lugares conhecidos exatos (inclusive nomes com número, como "Clube 9" ou "9 de Julho")
   let matchedExactKnownPlace = false;
-  if (!spokenNumber) {
-    const knownMatches = matchKnownIndaiatubaPlaces(trimmed);
+  const knownMatches = spokenNumber
+    ? matchExactKnownIndaiatubaPlaces(trimmed)
+    : matchKnownIndaiatubaPlaces(trimmed);
+  if (knownMatches.length > 0) {
     knownMatches.forEach(addCandidate);
-    matchedExactKnownPlace = knownMatches.length > 0;
+    matchedExactKnownPlace = true;
   }
 
   // 2. Se não encontrou lugar conhecido (ou falou endereço/rua), consulta Nominatim filtrado em Indaiatuba
