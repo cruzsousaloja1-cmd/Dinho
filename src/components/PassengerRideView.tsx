@@ -906,7 +906,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           cancelVoiceFeedbackPtBr();
           setVoiceErrorMessage('');
           setVoiceOriginCandidate(originResults[0] || null);
-          setVoiceDestCandidates(destResults.slice(0, 5));
+          setVoiceDestCandidates(destResults.slice(0, 15));
           setSelectedVoiceCandidateIdx(destResults.length === 1 ? 0 : -1);
           setVoiceStatus('confirm');
         } catch {
@@ -2563,7 +2563,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </p>
 
                 <div className="space-y-2.5 max-h-[420px] overflow-y-auto overscroll-contain">
-                  {voiceDestCandidates.slice(0, 5).map((cand, idx) => {
+                  {voiceDestCandidates.slice(0, 15).map((cand, idx) => {
                     const isSelected = idx === selectedVoiceCandidateIdx;
                     return (
                       <button

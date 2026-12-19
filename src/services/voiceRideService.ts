@@ -646,6 +646,23 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.2162,
   },
   {
+    id: 'ind-itau-ario-barnabe',
+    placeName: 'Itaú Av. Ário Barnabé',
+    aliases: [
+      'banco',
+      'itau',
+      'banco itau',
+      'itau ario barnabe',
+      'itau av ario barnabe',
+      'banco itau ario barnabe',
+    ],
+    street: 'Av. Ário Barnabé',
+    number: '1499',
+    neighborhood: '',
+    lat: -23.1055,
+    lng: -47.2248,
+  },
+  {
     id: 'ind-caixa-centro',
     placeName: 'Caixa Econômica Federal Centro',
     aliases: [
@@ -662,6 +679,73 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     neighborhood: 'Centro',
     lat: -23.0875,
     lng: -47.2158,
+  },
+  {
+    id: 'ind-bradesco-centro',
+    placeName: 'Bradesco Centro',
+    aliases: [
+      'banco',
+      'bradesco',
+      'banco bradesco',
+      'bradesco centro',
+      'banco bradesco centro',
+    ],
+    street: 'Praça Prudente de Moraes',
+    number: '49',
+    neighborhood: 'Centro',
+    lat: -23.0882,
+    lng: -47.2169,
+  },
+  {
+    id: 'ind-bradesco-prime-centro',
+    placeName: 'Bradesco Prime Centro',
+    aliases: [
+      'banco',
+      'bradesco',
+      'banco bradesco',
+      'bradesco prime',
+      'bradesco prime centro',
+      'banco bradesco prime',
+    ],
+    street: 'Rua Candelária',
+    number: '715',
+    neighborhood: 'Centro',
+    lat: -23.0871,
+    lng: -47.2161,
+  },
+  {
+    id: 'ind-bradesco-francisco-paula-leite',
+    placeName: 'Bradesco Av. Francisco de Paula Leite',
+    aliases: [
+      'banco',
+      'bradesco',
+      'banco bradesco',
+      'bradesco francisco de paula leite',
+      'bradesco av francisco de paula leite',
+      'bradesco paula leite',
+    ],
+    street: 'Av. Francisco de Paula Leite',
+    number: '1719',
+    neighborhood: '',
+    lat: -23.0958,
+    lng: -47.2244,
+  },
+  {
+    id: 'ind-bradesco-ario-barnabe',
+    placeName: 'Bradesco Av. Ário Barnabé',
+    aliases: [
+      'banco',
+      'bradesco',
+      'banco bradesco',
+      'bradesco ario barnabe',
+      'bradesco av ario barnabe',
+      'banco bradesco ario barnabe',
+    ],
+    street: 'Av. Ário Barnabé',
+    number: '1448',
+    neighborhood: '',
+    lat: -23.1052,
+    lng: -47.2242,
   },
   {
     id: 'ind-adega-alemao',
@@ -721,7 +805,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente|mcdonald|m[ée]qui|burger\s+king|burguer\s+king|bk|casar[ãa]o|day\s+hospital|haoc|santa\s+ign?[êe]s|bar|restaurante|z[ée]\s+ferreira|pez[ãa]o|bode|indaiatuba\s+clube|banco|ita[úu]|caixa|adega)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente|mcdonald|m[ée]qui|burger\s+king|burguer\s+king|bk|casar[ãa]o|day\s+hospital|haoc|santa\s+ign?[êe]s|bar|restaurante|z[ée]\s+ferreira|pez[ãa]o|bode|indaiatuba\s+clube|banco|ita[úu]|caixa|bradesco|santander|adega)\b)/i,
   ];
 
   let changed = true;
@@ -867,7 +951,7 @@ function normalizeVoicePlaceKey(value: string): string {
 
 function knownPlacesToCandidates(places: KnownIndaiatubaPlace[]): VoicePlaceCandidate[] {
   return places
-    .slice(0, 5)
+    .slice(0, 15)
     .map((place) =>
       buildVoiceCandidate(
         place.id,
@@ -1201,7 +1285,7 @@ export async function searchVoiceDestinationPlaces(
     } catch {}
   }
 
-  return candidates.slice(0, 5);
+  return matchedExactKnownPlace ? candidates.slice(0, 15) : candidates.slice(0, 5);
 }
 
 /**
