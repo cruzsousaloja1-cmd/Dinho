@@ -107,6 +107,13 @@ import {
 import { validateAndCompressPhotoFile, validatePhotoMax2MB } from '../utils/imageCompression';
 import { isAppUserAdmin, isAdminTipoValue, saveSessionUser } from '../services/userService';
 import {
+  MISSING_PLACES_SETUP_SQL,
+  approveMissingPlaceAsAdmin,
+  fetchPendingMissingPlacesForAdmin,
+  ignoreMissingPlaceFor30Days,
+  type MissingPlaceRecord,
+} from '../services/missingPlacesLearningService';
+import {
   evaluateConductorMissingFields,
   buildPendingConductorWhatsAppMessage,
   buildPendingConductorWhatsAppUrl,
@@ -177,8 +184,102 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   overviewResetSeq = 0,
   onSelectFooterTab,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'pending_drivers' | 'withdrawals' | 'payments' | 'drivers' | 'rides' | 'referrals' | 'beneficiaries' | 'reports' | 'reviews' | 'supabase'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'pending_drivers' | 'withdrawals' | 'payments' | 'drivers' | 'rides' | 'referrals' | 'missing_places' | 'beneficiaries' | 'reports' | 'reviews' | 'supabase'>('overview');
   const [motoristasSubTab, setMotoristasSubTab] = useState<'pendente' | 'ativados'>('pendente');
+  const [missingPlaces, setMissingPlaces] = useState<MissingPlaceRecord[]>([]);
+  const [isLoadingMissingPlaces, setIsLoadingMissingPlaces] = useState(false);
+  const [missingPlacesTableMissing, setMissingPlacesTableMissing] = useState(false);
+  const [missingPlacesError, setMissingPlacesError] = useState<string | null>(null);
+  const [ignoringMissingPlaceId, setIgnoringMissingPlaceId] = useState<string | number | null>(null);
+  const [approvingMissingPlace, setApprovingMissingPlace] = useState<MissingPlaceRecord | null>(null);
+  const [approveFormName, setApproveFormName] = useState('');
+  const [approveFormStreet, setApproveFormStreet] = useState('');
+  const [approveFormNumber, setApproveFormNumber] = useState('');
+  const [approveFormNeighborhood, setApproveFormNeighborhood] = useState('');
+  const [approveFormError, setApproveFormError] = useState<string | null>(null);
+  const [isSavingApprovePlace, setIsSavingApprovePlace] = useState(false);
+
+  const loadMissingPlacesForAdmin = React.useCallback(async () => {
+    setIsLoadingMissingPlaces(true);
+    const res = await fetchPendingMissingPlacesForAdmin();
+    setMissingPlaces(res.items);
+    setMissingPlacesTableMissing(res.tableMissing);
+    setMissingPlacesError(res.errorMessage);
+    setIsLoadingMissingPlaces(false);
+  }, []);
+
+  useEffect(() => {
+    void loadMissingPlacesForAdmin();
+  }, [loadMissingPlacesForAdmin]);
+
+  useEffect(() => {
+    if (activeTab === 'missing_places') {
+      void loadMissingPlacesForAdmin();
+    }
+  }, [activeTab, loadMissingPlacesForAdmin]);
+
+  const openApproveMissingPlaceModal = (item: MissingPlaceRecord) => {
+    setApprovingMissingPlace(item);
+    setApproveFormName(item.nome_buscado || '');
+    setApproveFormError(null);
+    let parsedStreet = '';
+    let parsedNumber = '';
+    let parsedNeighborhood = '';
+    const typed = String(item.endereco_digitado_depois || '').trim();
+    if (typed) {
+      const withoutCity = typed.replace(/,?\s*Indaiatuba(?:\s*-?\s*SP)?(?:\s*\(.*\))?$/i, '').trim();
+      const dashIdx = withoutCity.lastIndexOf(' - ');
+      const left = dashIdx >= 0 ? withoutCity.slice(0, dashIdx).trim() : withoutCity;
+      parsedNeighborhood = dashIdx >= 0 ? withoutCity.slice(dashIdx + 3).trim() : '';
+      const numMatch = left.match(/,\s*([^,]+)$/);
+      if (numMatch) {
+        parsedStreet = left.slice(0, numMatch.index).trim();
+        parsedNumber = numMatch[1].trim();
+      } else {
+        parsedStreet = left;
+      }
+    }
+    setApproveFormStreet(parsedStreet);
+    setApproveFormNumber(parsedNumber);
+    setApproveFormNeighborhood(parsedNeighborhood);
+  };
+
+  const handleConfirmApproveMissingPlace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approvingMissingPlace) return;
+    setApproveFormError(null);
+    setIsSavingApprovePlace(true);
+    const res = await approveMissingPlaceAsAdmin({
+      id: approvingMissingPlace.id,
+      nomeAprovado: approveFormName,
+      rua: approveFormStreet,
+      numero: approveFormNumber,
+      bairro: approveFormNeighborhood,
+    });
+    setIsSavingApprovePlace(false);
+    if (!res.ok) {
+      setApproveFormError(res.error || 'Não foi possível aprovar o lugar.');
+      return;
+    }
+    setApprovingMissingPlace(null);
+    setMissingPlaces((prev) => prev.filter((p) => String(p.id) !== String(approvingMissingPlace.id)));
+    setActionToast('Lugar aprovado e liberado na busca por voz e ao digitar!');
+    setTimeout(() => setActionToast(null), 4000);
+  };
+
+  const handleIgnoreMissingPlace = async (item: MissingPlaceRecord) => {
+    setIgnoringMissingPlaceId(item.id);
+    const res = await ignoreMissingPlaceFor30Days(item.id);
+    setIgnoringMissingPlaceId(null);
+    if (!res.ok) {
+      setActionToast(`Erro ao ignorar lugar: ${res.error || 'tente novamente'}`);
+      setTimeout(() => setActionToast(null), 4000);
+      return;
+    }
+    setMissingPlaces((prev) => prev.filter((p) => String(p.id) !== String(item.id)));
+    setActionToast('Lugar ignorado por 30 dias.');
+    setTimeout(() => setActionToast(null), 3500);
+  };
 
   const adminRootRef = React.useRef<HTMLDivElement>(null);
 
@@ -2676,9 +2777,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </>
       )}
 
-      {/* Menu ADM simplificado: somente 4 botões (Visão Geral, Motoristas, Corridas, Indicação e Bônus) */}
+      {/* Menu ADM: Visão Geral, Condutores, Corridas, Indicação e Bônus, Lugares Pedidos */}
       {!isFocusedFooterView && (
-      <div className="bg-white border border-slate-200 p-2 rounded-2xl grid grid-cols-2 sm:grid-cols-4 gap-2 shadow-sm">
+      <div className="bg-white border border-slate-200 p-2 rounded-2xl grid grid-cols-2 sm:grid-cols-5 gap-2 shadow-sm">
         <button
           type="button"
           onClick={() => {
@@ -2737,6 +2838,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <Gift className="w-4 h-4 shrink-0" />
           <span>Indicação e Bônus ({admOwnMergedReferrals.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('missing_places')}
+          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-heading font-black transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 col-span-2 sm:col-span-1 ${
+            effectiveTab === 'missing_places'
+              ? 'bg-slate-950 text-amber-400 shadow'
+              : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100'
+          }`}
+        >
+          <MapPin className="w-4 h-4 shrink-0" />
+          <span>LUGARES PEDIDOS</span>
+          {missingPlaces.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-slate-950">
+              {missingPlaces.length}
+            </span>
+          )}
         </button>
       </div>
       )}
@@ -7175,6 +7293,250 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+      {/* TAB: LUGARES PEDIDOS (EXCLUSIVO DO ADM) */}
+      {effectiveTab === 'missing_places' && (
+        <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-md space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-heading font-black text-slate-950 flex items-center gap-2">
+                <MapPin className="w-5 h-5 text-amber-600" />
+                <span>Lugares Pedidos</span>
+              </h2>
+              <p className="text-xs font-medium text-slate-500">
+                Buscas por voz ou digitação não encontradas. Nenhum lugar é aprovado sem sua confirmação.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadMissingPlacesForAdmin()}
+              disabled={isLoadingMissingPlaces}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMissingPlaces ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
+            </button>
+          </div>
+
+          {missingPlacesTableMissing && (
+            <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-black text-amber-950">
+                    Crie a tabela lugares_nao_encontrados no SQL Editor do Supabase para ativar o salvamento.
+                  </p>
+                  <p className="text-xs text-amber-900 mt-0.5">
+                    Copie o SQL abaixo, execute no painel do Supabase e clique em Atualizar.
+                  </p>
+                </div>
+              </div>
+              <pre className="text-[11px] bg-slate-950 text-amber-200 p-3 rounded-xl overflow-x-auto max-h-48 whitespace-pre-wrap">
+                {MISSING_PLACES_SETUP_SQL}
+              </pre>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    void navigator.clipboard.writeText(MISSING_PLACES_SETUP_SQL);
+                    setActionToast('SQL copiado! Cole no SQL Editor do Supabase.');
+                    setTimeout(() => setActionToast(null), 3500);
+                  } catch {}
+                }}
+                className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-black uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar SQL</span>
+              </button>
+            </div>
+          )}
+
+          {missingPlacesError && !missingPlacesTableMissing && (
+            <div className="bg-rose-50 border border-rose-300 text-rose-900 rounded-2xl p-3 text-xs font-bold">
+              {missingPlacesError}
+            </div>
+          )}
+
+          {isLoadingMissingPlaces && missingPlaces.length === 0 ? (
+            <div className="py-10 flex items-center justify-center gap-2 text-slate-500 text-sm font-bold">
+              <Loader2 className="w-5 h-5 animate-spin text-amber-600" />
+              <span>Carregando lugares pedidos...</span>
+            </div>
+          ) : !missingPlacesTableMissing && missingPlaces.length === 0 ? (
+            <div className="py-10 text-center space-y-1">
+              <p className="text-sm font-black text-slate-700">
+                Nenhum lugar pedido pendente no momento.
+              </p>
+              <p className="text-xs text-slate-500">
+                Quando passageiros buscarem um lugar que não existe na lista, ele aparecerá aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {missingPlaces.map((item) => {
+                const isIgnoring = String(ignoringMissingPlaceId) === String(item.id);
+                return (
+                  <div
+                    key={String(item.id)}
+                    className="border-2 border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/70"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-base font-black text-slate-950 break-words">
+                          {item.nome_buscado}
+                        </p>
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-500 text-slate-950">
+                          {item.quantidade} {item.quantidade === 1 ? 'busca' : 'buscas'}
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-slate-700 break-words">
+                        Endereço digitado depois:{' '}
+                        <span className="font-black text-slate-950">
+                          {item.endereco_digitado_depois || 'Ainda não informado'}
+                        </span>
+                      </p>
+                      {item.ultima_data && (
+                        <p className="text-[11px] font-medium text-slate-500">
+                          Última busca: {new Date(item.ultima_data).toLocaleString('pt-BR')}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openApproveMissingPlaceModal(item)}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wide inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>APROVAR</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isIgnoring}
+                        onClick={() => void handleIgnoreMissingPlace(item)}
+                        className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border-2 border-slate-300 text-slate-800 text-xs font-black uppercase tracking-wide inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {isIgnoring ? (
+                          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        ) : (
+                          <X className="w-4 h-4 shrink-0" />
+                        )}
+                        <span>IGNORAR</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal de confirmação para APROVAR lugar pedido */}
+      {approvingMissingPlace && (
+        <div className="fixed inset-0 z-[1250] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border-2 border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-heading font-black text-slate-950">
+                  Confirmar e aprovar lugar
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Confirme o nome e o endereço completo com número e bairro antes de liberar para todos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovingMissingPlace(null)}
+                className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmApproveMissingPlace} className="space-y-3">
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Nome do lugar
+                </label>
+                <input
+                  type="text"
+                  value={approveFormName}
+                  onChange={(e) => setApproveFormName(e.target.value)}
+                  placeholder="Ex: Padaria Santa Clara"
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-emerald-600 focus:outline-none text-sm font-bold text-slate-950"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                  Rua / Avenida
+                </label>
+                <input
+                  type="text"
+                  value={approveFormStreet}
+                  onChange={(e) => setApproveFormStreet(e.target.value)}
+                  placeholder="Ex: Av. Presidente Kennedy"
+                  className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-emerald-600 focus:outline-none text-sm font-bold text-slate-950"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                    Número
+                  </label>
+                  <input
+                    type="text"
+                    value={approveFormNumber}
+                    onChange={(e) => setApproveFormNumber(e.target.value)}
+                    placeholder="Ex: 895"
+                    className="w-full px-3 py-2.5 rounded-xl border-2 border-slate-300 focus:border-emerald-600 focus:outline-none text-sm font-bold text-slate-950"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-black uppercase text-slate-700 mb-1">
+                    Bairro
+                  </label>
+                  <input
+                    type="text"
+                    value={approveFormNeighborhood}
+                    onChange={(e) => setApproveFormNeighborhood(e.target.value)}
+                    placeholder="Ex: Cidade Nova"
+                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-emerald-600 focus:outline-none text-sm font-bold text-slate-950"
+                  />
+                </div>
+              </div>
+
+              {approveFormError && (
+                <div className="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl p-2.5 text-xs font-bold">
+                  {approveFormError}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={isSavingApprovePlace}
+                  className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingApprovePlace ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4" />
+                  )}
+                  <span>Confirmar e Aprovar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApprovingMissingPlace(null)}
+                  className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black uppercase cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {actionToast && (
         <div
           role="alert"

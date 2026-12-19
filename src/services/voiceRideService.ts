@@ -15,6 +15,10 @@ import {
   normalizeTextKey,
   searchAddressAutocomplete,
 } from './addressSearchService';
+import {
+  getApprovedReferencePlacesSync,
+  loadApprovedReferencePlaces,
+} from './missingPlacesLearningService';
 
 export interface ParsedVoiceRideCommand {
   rawTranscript: string;
@@ -871,12 +875,28 @@ function knownPlacesToCandidates(places: KnownIndaiatubaPlace[]): VoicePlaceCand
     .filter((item): item is VoicePlaceCandidate => item !== null);
 }
 
+function getCombinedKnownIndaiatubaPlaces(): KnownIndaiatubaPlace[] {
+  const approved = getApprovedReferencePlacesSync();
+  if (!approved.length) return INDAIATUBA_KNOWN_PLACES;
+  const approvedMapped: KnownIndaiatubaPlace[] = approved.map((p) => ({
+    id: p.id,
+    placeName: p.placeName,
+    aliases: Array.from(new Set([p.placeName, p.searchTerm].filter(Boolean))),
+    street: p.street,
+    number: p.number,
+    neighborhood: p.neighborhood,
+    lat: p.lat,
+    lng: p.lng,
+  }));
+  return [...approvedMapped, ...INDAIATUBA_KNOWN_PLACES];
+}
+
 function matchExactKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
   const normQuery = normalizeVoicePlaceKey(query);
   if (!normQuery || normQuery.length < 2) return [];
   const isOnlyCentro = normQuery === 'centro';
 
-  const exactMatches = INDAIATUBA_KNOWN_PLACES.filter((place) => {
+  const exactMatches = getCombinedKnownIndaiatubaPlaces().filter((place) => {
     const normName = normalizeVoicePlaceKey(place.placeName);
     const normAliases = place.aliases.map((a) => normalizeVoicePlaceKey(a));
     if (normName === normQuery) return true;
@@ -915,7 +935,7 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
 
   const scored: Array<{ score: number; place: KnownIndaiatubaPlace }> = [];
 
-  for (const place of INDAIATUBA_KNOWN_PLACES) {
+  for (const place of getCombinedKnownIndaiatubaPlaces()) {
     if (!isOnlyCentro && isGenericCentroPlace(place.id)) {
       // Centro da cidade / Centro Gastronômico / Matriz só aparecem se falar só "centro"
       // (ou o nome específico da rua/igreja sem a palavra genérica "centro")
@@ -979,6 +999,8 @@ export async function searchVoiceDestinationPlaces(
 ): Promise<VoicePlaceCandidate[]> {
   const trimmed = cleanedQuery.trim();
   if (trimmed.length < 2) return [];
+
+  await loadApprovedReferencePlaces();
 
   const spokenNumber = extractAddressNumber(trimmed);
   const candidates: VoicePlaceCandidate[] = [];

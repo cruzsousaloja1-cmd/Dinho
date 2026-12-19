@@ -89,6 +89,11 @@ import {
   type VoicePlaceCandidate,
 } from '../services/voiceRideService';
 import {
+  linkTypedAddressToLastMissingPlace,
+  loadApprovedReferencePlaces,
+  recordMissingPlaceSearch,
+} from '../services/missingPlacesLearningService';
+import {
   createAsaasPixPayment,
   createAsaasCardPayment,
   payAsaasPaymentWithCreditCard,
@@ -353,7 +358,15 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const voiceFoundDestAttemptRef = useRef<number | null>(null);
   const voiceErrorSpokenAttemptRef = useRef<number | null>(null);
   const voiceErrorAutoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const missingPlaceLogTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceStatusRef = useRef<'idle' | 'listening' | 'searching' | 'confirm' | 'error'>('idle');
+
+  const clearMissingPlaceLogTimer = () => {
+    if (missingPlaceLogTimeoutRef.current) {
+      clearTimeout(missingPlaceLogTimeoutRef.current);
+      missingPlaceLogTimeoutRef.current = null;
+    }
+  };
 
   const clearVoiceErrorAutoCloseTimer = () => {
     if (voiceErrorAutoCloseTimerRef.current) {
@@ -368,9 +381,11 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   useEffect(() => {
     clearSavedPickupGpsStorage();
+    void loadApprovedReferencePlaces();
     return () => {
       voiceAttemptIdRef.current += 1;
       clearVoiceErrorAutoCloseTimer();
+      clearMissingPlaceLogTimer();
       cancelVoiceFeedbackPtBr();
       stopActiveVoiceRecognition();
       if (stopVoiceCaptureRef.current) {
@@ -670,13 +685,24 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setActiveDropdown('destination');
 
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    clearMissingPlaceLogTimer();
 
     if (value.trim().length >= 2) {
       setIsSearchingDest(true);
+      const querySnapshot = value.trim();
       searchTimeoutRef.current = setTimeout(async () => {
-        const results = await searchAddressAutocomplete(value);
+        const results = await searchAddressAutocomplete(querySnapshot);
         setDestSuggestions(results);
         setIsSearchingDest(false);
+        const hasRealMatch = results.some(
+          (r) => !r.id.startsWith('custom-ind-') && !r.id.startsWith('remote-ind-alt')
+        );
+        if (!hasRealMatch && querySnapshot.length >= 3 && !hasAddressNumber(querySnapshot)) {
+          clearMissingPlaceLogTimer();
+          missingPlaceLogTimeoutRef.current = setTimeout(() => {
+            void recordMissingPlaceSearch(querySnapshot);
+          }, 1200);
+        }
       }, 250);
     } else {
       setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 8));
@@ -686,6 +712,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Select a suggestion
   const handleSelectSuggestion = (type: 'pickup' | 'destination', suggestion: AddressSuggestion) => {
+    clearMissingPlaceLogTimer();
     if (addressValidationError) setAddressValidationError(null);
     if (type === 'pickup') {
       setPickup({
@@ -864,6 +891,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           if (attemptId !== voiceAttemptIdRef.current) return;
 
           if (!destResults || destResults.length === 0) {
+            void recordMissingPlaceSearch(parsed.destinationText);
             setVoiceStatus('error');
             setVoiceErrorMessage(VOICE_PLACE_NOT_FOUND_MESSAGE);
             speakVoiceErrorOnce(attemptId, VOICE_PLACE_NOT_FOUND_MESSAGE, false);
@@ -1249,6 +1277,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       createdAt: new Date().toISOString(),
     };
 
+    clearMissingPlaceLogTimer();
+    void linkTypedAddressToLastMissingPlace(finalDest.address);
     onStartRide(newRide);
     return true;
   };

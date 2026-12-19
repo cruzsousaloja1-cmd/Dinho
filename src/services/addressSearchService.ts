@@ -1,3 +1,8 @@
+import {
+  getApprovedReferencePlacesSync,
+  loadApprovedReferencePlaces,
+} from './missingPlacesLearningService';
+
 export interface AddressSuggestion {
   id: string;
   label: string; // "Rua + Número - Bairro, Indaiatuba-SP"
@@ -548,9 +553,23 @@ export async function searchAddressAutocomplete(query: string): Promise<AddressS
   const lowerQuery = trimmed.toLowerCase();
   const queryNumber = extractAddressNumber(trimmed);
 
-  // 1. Filtra primeiro no banco local enriquecido de Indaiatuba (sem diferenciar acentos/apóstrofos)
+  // 1. Filtra primeiro no banco local enriquecido de Indaiatuba + lugares aprovados pelo ADM (sem diferenciar acentos/apóstrofos)
+  await loadApprovedReferencePlaces();
+  const approvedSuggestions: AddressSuggestion[] = getApprovedReferencePlacesSync().map((p) => ({
+    id: p.id,
+    label: `${p.street}, ${p.number} - ${p.neighborhood}, Indaiatuba-SP (${p.placeName})`,
+    mainText: `${p.street}, ${p.number}`,
+    secondaryText: `${p.neighborhood}, Indaiatuba - SP • ${p.placeName} ${p.searchTerm !== p.placeName ? `• ${p.searchTerm}` : ''}`.trim(),
+    placeName: p.placeName,
+    streetName: p.street,
+    streetNumber: p.number,
+    neighborhood: p.neighborhood,
+    lat: p.lat,
+    lng: p.lng,
+  }));
+
   const normQuery = normalizeTextKey(lowerQuery).replace(/['’]/g, '');
-  const localMatches = POPULAR_DATABASE_LOCATIONS.filter((loc) => {
+  const localMatches = [...approvedSuggestions, ...POPULAR_DATABASE_LOCATIONS].filter((loc) => {
     const haystack = normalizeTextKey(
       `${loc.label} ${loc.mainText} ${loc.secondaryText} ${loc.placeName || ''} ${loc.streetName || ''}`
     ).replace(/['’]/g, '');
