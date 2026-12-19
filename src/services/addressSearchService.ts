@@ -3,11 +3,80 @@ export interface AddressSuggestion {
   label: string; // "Rua + Número - Bairro, Indaiatuba-SP"
   mainText: string; // "Rua, Número"
   secondaryText: string; // "Bairro, Indaiatuba - SP"
+  placeName?: string; // Nome do lugar quando houver (ex: Hospital Dia, Polo Shopping)
   lat: number;
   lng: number;
   streetName?: string;
   streetNumber?: string;
   neighborhood?: string;
+}
+
+/**
+ * Formata uma sugestão de endereço em até 2 linhas limpas, sem cortar:
+ * - Se tiver nome do lugar: Linha 1 = nome do lugar; Linha 2 = rua/avenida, número - bairro
+ * - Se não tiver: Linha 1 = rua/avenida, número; Linha 2 = bairro, Indaiatuba-SP
+ */
+export function getAddressSuggestionDisplay(suggestion: AddressSuggestion): {
+  placeName: string | null;
+  primaryLine: string;
+  secondaryLine: string;
+} {
+  let detectedPlace = (suggestion.placeName || '').trim();
+
+  if (!detectedPlace && suggestion.label) {
+    const parenMatch = suggestion.label.match(/\(([^()]{2,})\)\s*$/);
+    if (parenMatch && parenMatch[1]) {
+      detectedPlace = parenMatch[1].trim();
+    }
+  }
+
+  if (!detectedPlace && suggestion.secondaryText && suggestion.secondaryText.includes('•')) {
+    const afterBullet = suggestion.secondaryText.split('•').slice(1).join('•').trim();
+    if (afterBullet && afterBullet.length >= 2) {
+      detectedPlace = afterBullet;
+    }
+  }
+
+  const cleanStreet = (suggestion.streetName || '').trim();
+  const cleanNumber = (suggestion.streetNumber || '').trim();
+  const streetWithNumber =
+    cleanStreet && cleanNumber
+      ? `${cleanStreet}, ${cleanNumber}`
+      : (suggestion.mainText || '').trim() ||
+        (suggestion.label || '')
+          .replace(/\s*\([^()]*\)\s*$/, '')
+          .replace(/,\s*Indaiatuba\s*-?\s*SP\s*$/i, '')
+          .trim();
+
+  let cleanNeighborhood = (suggestion.neighborhood || '').trim();
+  if (!cleanNeighborhood && suggestion.secondaryText) {
+    cleanNeighborhood = suggestion.secondaryText
+      .split('•')[0]
+      .replace(/,?\s*Indaiatuba\s*-?\s*SP/i, '')
+      .trim();
+  }
+
+  if (detectedPlace && streetWithNumber.toLowerCase().includes(detectedPlace.toLowerCase())) {
+    detectedPlace = '';
+  }
+
+  if (detectedPlace) {
+    return {
+      placeName: detectedPlace,
+      primaryLine: detectedPlace,
+      secondaryLine: cleanNeighborhood
+        ? `${streetWithNumber} - ${cleanNeighborhood}`
+        : streetWithNumber,
+    };
+  }
+
+  return {
+    placeName: null,
+    primaryLine: streetWithNumber,
+    secondaryLine: cleanNeighborhood
+      ? `${cleanNeighborhood}, Indaiatuba-SP`
+      : (suggestion.secondaryText || 'Indaiatuba-SP').split('•')[0].trim(),
+  };
 }
 
 /**
@@ -96,6 +165,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Av. Eng. Fábio Roberto Barnabé, 2800 - Parque Ecológico, Indaiatuba-SP',
     mainText: 'Av. Eng. Fábio Roberto Barnabé, 2800',
     secondaryText: 'Parque Ecológico, Indaiatuba - SP • Portão Principal',
+    placeName: 'Parque Ecológico - Portão Principal',
     streetName: 'Av. Eng. Fábio Roberto Barnabé',
     streetNumber: '2800',
     neighborhood: 'Parque Ecológico',
@@ -118,6 +188,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Rua Ário Barnabé, 850 - Jardim Morada do Sol, Indaiatuba-SP',
     mainText: 'Rua Ário Barnabé, 850',
     secondaryText: 'Jardim Morada do Sol, Indaiatuba - SP • Centro Comercial',
+    placeName: 'Centro Comercial Morada do Sol',
     streetName: 'Rua Ário Barnabé',
     streetNumber: '850',
     neighborhood: 'Jardim Morada do Sol',
@@ -140,6 +211,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Alameda Filtros Mann, 670 - Jardim Tropical, Indaiatuba-SP (Polo Shopping)',
     mainText: 'Alameda Filtros Mann, 670',
     secondaryText: 'Jardim Tropical, Indaiatuba - SP • Polo Shopping Indaiatuba',
+    placeName: 'Polo Shopping Indaiatuba',
     streetName: 'Alameda Filtros Mann',
     streetNumber: '670',
     neighborhood: 'Jardim Tropical',
@@ -151,6 +223,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Av. Francisco de Paula Leite, 399 - Jardim Santa Cruz, Indaiatuba-SP (HAOC)',
     mainText: 'Av. Francisco de Paula Leite, 399',
     secondaryText: 'Jardim Santa Cruz, Indaiatuba - SP • Hospital HAOC',
+    placeName: 'Hospital HAOC',
     streetName: 'Av. Francisco de Paula Leite',
     streetNumber: '399',
     neighborhood: 'Jardim Santa Cruz',
@@ -162,6 +235,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Rua Alberto Santos Dumont, 400 - Jardim Belo Horizonte, Indaiatuba-SP (Rodoviária)',
     mainText: 'Rua Alberto Santos Dumont, 400',
     secondaryText: 'Jardim Belo Horizonte, Indaiatuba - SP • Terminal Rodoviário',
+    placeName: 'Terminal Rodoviário',
     streetName: 'Rua Alberto Santos Dumont',
     streetNumber: '400',
     neighborhood: 'Jardim Belo Horizonte',
@@ -173,6 +247,7 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
     label: 'Rua Candelária, 510 - Centro, Indaiatuba-SP',
     mainText: 'Rua Candelária, 510',
     secondaryText: 'Centro, Indaiatuba - SP • Igreja Matriz',
+    placeName: 'Igreja Matriz',
     streetName: 'Rua Candelária',
     streetNumber: '510',
     neighborhood: 'Centro',
@@ -265,15 +340,29 @@ export async function searchAddressAutocomplete(query: string): Promise<AddressS
           const houseNumber =
             addr.house_number || queryNumber || '100';
 
-          const fullLabel = `${road}, ${houseNumber} - ${neighborhood}, Indaiatuba-SP`;
+          const rawItemName = typeof item.name === 'string' ? item.name.trim() : '';
+          const placeName =
+            rawItemName &&
+            rawItemName.toLowerCase() !== road.toLowerCase() &&
+            rawItemName.toLowerCase() !== rawNeighborhood.toLowerCase() &&
+            rawItemName.toLowerCase() !== 'indaiatuba'
+              ? rawItemName
+              : undefined;
+
+          const fullLabel = placeName
+            ? `${road}, ${houseNumber} - ${neighborhood}, Indaiatuba-SP (${placeName})`
+            : `${road}, ${houseNumber} - ${neighborhood}, Indaiatuba-SP`;
           const mainText = `${road}, ${houseNumber}`;
-          const secondaryText = `${neighborhood}, Indaiatuba - SP`;
+          const secondaryText = placeName
+            ? `${neighborhood}, Indaiatuba - SP • ${placeName}`
+            : `${neighborhood}, Indaiatuba - SP`;
 
           remoteResults.push({
             id: `remote-ind-${item.osm_id || idx}-${Date.now()}`,
             label: fullLabel,
             mainText,
             secondaryText,
+            placeName,
             streetName: road,
             streetNumber: houseNumber,
             neighborhood,

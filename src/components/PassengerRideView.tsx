@@ -27,7 +27,8 @@ import {
   GPS_PERMISSION_DENIED_MESSAGE,
   AddressSuggestion,
   NearbyKnownGpsPlace,
-  POPULAR_DATABASE_LOCATIONS 
+  POPULAR_DATABASE_LOCATIONS,
+  getAddressSuggestionDisplay
 } from '../services/addressSearchService';
 import { 
   Car, 
@@ -628,7 +629,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         setIsSearchingPickup(false);
       }, 250);
     } else {
-      setPickupSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
+      setPickupSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 8));
       setIsSearchingPickup(false);
     }
   };
@@ -654,7 +655,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         setIsSearchingDest(false);
       }, 250);
     } else {
-      setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
+      setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 8));
       setIsSearchingDest(false);
     }
   };
@@ -1933,7 +1934,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               }}
               onFocus={() => {
                 setActiveDropdown('pickup');
-                if (!pickupSuggestions.length) setPickupSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
+                if (!pickupSuggestions.length) setPickupSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 8));
               }}
               placeholder="Toque em Meu GPS ou digite seu endereço de saída"
               style={{
@@ -1978,6 +1979,48 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               </button>
             )}
           </div>
+
+          {/* Lista de sugestões de endereço para Saída / Embarque (empurra a tela para baixo, nunca sobrepõe outro campo) */}
+          {activeDropdown === 'pickup' && (
+            <div className="w-full mt-2 bg-white border-2 border-emerald-500 rounded-2xl shadow-lg overflow-hidden animate-fade-in">
+              <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2.5 text-xs sm:text-sm font-black text-emerald-950 flex items-center justify-between gap-2">
+                <span>Sugestões de Endereço (Indaiatuba-SP)</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(null)}
+                  className="text-emerald-800 hover:text-emerald-950 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-lg text-xs font-black shrink-0 cursor-pointer transition-colors"
+                >
+                  Fechar ✕
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-200 max-h-[395px] overflow-y-auto overscroll-contain">
+                {pickupSuggestions.map((sug) => {
+                  const display = getAddressSuggestionDisplay(sug);
+                  return (
+                    <button
+                      key={sug.id}
+                      type="button"
+                      onClick={() => handleSelectSuggestion('pickup', sug)}
+                      className="w-full text-left px-4 py-3.5 sm:py-4 min-h-[72px] bg-white hover:bg-emerald-50/80 active:bg-emerald-100/80 cursor-pointer transition-colors flex items-center gap-3.5"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                        <MapPin className="w-5 h-5 text-emerald-600" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="font-black text-slate-950 text-[15px] sm:text-base block whitespace-normal break-words leading-snug">
+                          {display.primaryLine}
+                        </span>
+                        <span className="text-[13px] sm:text-sm font-semibold text-slate-600 block whitespace-normal break-words leading-snug mt-0.5">
+                          {display.secondaryLine}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Barra rápida: Usar minha localização + status de busca/erro */}
           <div className="mt-2 space-y-2">
@@ -2137,39 +2180,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </div>
           )}
 
-          {/* Lista vertical de sugestões de endereço para Saída / Embarque (sem mapa) */}
-          {activeDropdown === 'pickup' && (
-            <div className="absolute left-0 right-0 top-full z-50 bg-white border-2 border-emerald-400 rounded-2xl shadow-2xl mt-1 overflow-hidden divide-y divide-slate-100 max-h-72 overflow-y-auto overscroll-contain">
-              <div className="bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 flex items-center justify-between">
-                <span>Sugestões de Endereço (Indaiatuba-SP)</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveDropdown(null)}
-                  className="text-emerald-700 hover:text-emerald-950 text-xs font-bold shrink-0 cursor-pointer"
-                >
-                  Fechar ✕
-                </button>
-              </div>
-
-              {pickupSuggestions.map((sug) => (
-                <div
-                  key={sug.id}
-                  onClick={() => handleSelectSuggestion('pickup', sug)}
-                  className="p-3.5 hover:bg-emerald-50/60 cursor-pointer transition-all flex items-start gap-3"
-                >
-                  <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="flex-1 min-w-0">
-                    <span className="font-bold text-slate-900 text-sm sm:text-base block whitespace-normal break-words leading-snug">
-                      {sug.label}
-                    </span>
-                    <span className="text-xs sm:text-sm text-slate-500 block whitespace-normal break-words">
-                      {sug.secondaryText}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Destination Input com Busca Automática */}
@@ -2228,7 +2238,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 }}
                 onFocus={() => {
                   setActiveDropdown('destination');
-                  if (!destSuggestions.length) setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 4));
+                  if (!destSuggestions.length) setDestSuggestions(POPULAR_DATABASE_LOCATIONS.slice(0, 8));
                 }}
                 placeholder="Para onde você vai? Ex: Av. Presidente Vargas, 1550 - Cidade Nova, Indaiatuba-SP"
                 style={{
@@ -2265,6 +2275,48 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Lista de sugestões de endereço para Destino (empurra a tela para baixo, nunca sobrepõe outro campo) */}
+          {activeDropdown === 'destination' && (
+            <div className="w-full mt-2 bg-white border-2 border-amber-500 rounded-2xl shadow-lg overflow-hidden animate-fade-in">
+              <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs sm:text-sm font-black text-amber-950 flex items-center justify-between gap-2">
+                <span>Sugestões de Endereço (Indaiatuba-SP)</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveDropdown(null)}
+                  className="text-amber-800 hover:text-amber-950 bg-amber-100 hover:bg-amber-200 px-2.5 py-1 rounded-lg text-xs font-black shrink-0 cursor-pointer transition-colors"
+                >
+                  Fechar ✕
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-200 max-h-[395px] overflow-y-auto overscroll-contain">
+                {destSuggestions.map((sug) => {
+                  const display = getAddressSuggestionDisplay(sug);
+                  return (
+                    <button
+                      key={sug.id}
+                      type="button"
+                      onClick={() => handleSelectSuggestion('destination', sug)}
+                      className="w-full text-left px-4 py-3.5 sm:py-4 min-h-[72px] bg-white hover:bg-amber-50/80 active:bg-amber-100/80 cursor-pointer transition-colors flex items-center gap-3.5"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                        <Navigation className="w-5 h-5 text-amber-600" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <span className="font-black text-slate-950 text-[15px] sm:text-base block whitespace-normal break-words leading-snug">
+                          {display.primaryLine}
+                        </span>
+                        <span className="text-[13px] sm:text-sm font-semibold text-slate-600 block whitespace-normal break-words leading-snug mt-0.5">
+                          {display.secondaryLine}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Feedback de escuta ativa por voz */}
           {voiceStatus === 'listening' && (
@@ -2344,7 +2396,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     : 'Destino encontrado:'}
                 </p>
 
-                <div className="space-y-2">
+                <div className="space-y-2 max-h-[395px] overflow-y-auto overscroll-contain">
                   {voiceDestCandidates.slice(0, 3).map((cand, idx) => {
                     const isSelected = idx === selectedVoiceCandidateIdx;
                     return (
@@ -2352,23 +2404,23 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         key={cand.id}
                         type="button"
                         onClick={() => setSelectedVoiceCandidateIdx(idx)}
-                        className={`w-full text-left p-3 rounded-xl border-2 transition-all cursor-pointer flex items-start justify-between gap-2.5 ${
+                        className={`w-full text-left px-4 py-3.5 sm:py-4 min-h-[72px] rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-3 ${
                           isSelected
                             ? 'bg-white border-emerald-600 shadow-xs'
-                            : 'bg-white/80 hover:bg-white border-emerald-200'
+                            : 'bg-white/90 hover:bg-white border-emerald-200'
                         }`}
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
-                          <p className="text-sm sm:text-base font-black text-slate-950 leading-snug break-words">
+                          <p className="text-[15px] sm:text-base font-black text-slate-950 leading-snug whitespace-normal break-words">
                             {cand.placeName}
                           </p>
-                          <p className="text-xs sm:text-sm font-bold text-slate-700 leading-snug break-words">
+                          <p className="text-[13px] sm:text-sm font-semibold text-slate-700 leading-snug whitespace-normal break-words">
                             {cand.fullAddress}
                           </p>
                         </div>
                         {voiceDestCandidates.length > 1 && (
                           <span
-                            className={`shrink-0 mt-0.5 px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
+                            className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase ${
                               isSelected
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-slate-100 text-slate-600'
@@ -2481,39 +2533,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </div>
           )}
 
-          {/* Dropdown de Busca Automática para Destino */}
-          {activeDropdown === 'destination' && (
-            <div className="absolute left-0 right-0 top-full z-50 bg-white border-2 border-amber-400 rounded-2xl shadow-2xl mt-1 overflow-hidden divide-y divide-slate-100 max-h-64 overflow-y-auto overscroll-contain">
-              <div className="bg-amber-50 px-3.5 py-1.5 text-xs font-bold text-amber-900 flex items-center justify-between">
-                <span>Sugestões Automáticas com Número (Indaiatuba-SP)</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveDropdown(null)}
-                  className="text-amber-700 hover:text-amber-950 text-xs font-bold"
-                >
-                  Fechar ✕
-                </button>
-              </div>
-
-              {destSuggestions.map((sug) => (
-                <div
-                  key={sug.id}
-                  onClick={() => handleSelectSuggestion('destination', sug)}
-                  className="p-3 hover:bg-amber-50/60 cursor-pointer transition-all flex items-start gap-3"
-                >
-                  <Navigation className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="flex-1">
-                    <span className="font-bold text-slate-900 text-xs sm:text-sm block">
-                      {sug.label}
-                    </span>
-                    <span className="text-xs text-slate-500 block truncate">
-                      {sug.secondaryText}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* Quick Popular Addresses */}
@@ -4007,28 +4026,46 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               </div>
             )}
 
-            <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden max-h-64 overflow-y-auto overscroll-contain bg-white">
-              {(fullscreenAddressField === 'pickup' ? pickupSuggestions : destSuggestions).map((sug) => (
-                <button
-                  key={sug.id}
-                  type="button"
-                  onClick={() => {
-                    handleSelectSuggestion(fullscreenAddressField, sug);
-                    setFullscreenAddressField(null);
-                  }}
-                  className="w-full text-left p-3.5 hover:bg-emerald-50/70 cursor-pointer flex items-start gap-2.5"
-                >
-                  <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <span className="font-bold text-slate-900 text-sm block whitespace-normal break-words">
-                      {sug.label}
+            <div className="w-full divide-y divide-slate-200 border-2 border-slate-200 rounded-2xl overflow-hidden max-h-[395px] overflow-y-auto overscroll-contain bg-white">
+              {(fullscreenAddressField === 'pickup' ? pickupSuggestions : destSuggestions).map((sug) => {
+                const display = getAddressSuggestionDisplay(sug);
+                const isPickupModal = fullscreenAddressField === 'pickup';
+                return (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    onClick={() => {
+                      handleSelectSuggestion(fullscreenAddressField, sug);
+                      setFullscreenAddressField(null);
+                    }}
+                    className={`w-full text-left px-4 py-3.5 sm:py-4 min-h-[72px] ${
+                      isPickupModal ? 'hover:bg-emerald-50/80 active:bg-emerald-100/80' : 'hover:bg-amber-50/80 active:bg-amber-100/80'
+                    } cursor-pointer flex items-center gap-3.5 transition-colors`}
+                  >
+                    <span
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                        isPickupModal
+                          ? 'bg-emerald-50 border-emerald-200'
+                          : 'bg-amber-50 border-amber-200'
+                      }`}
+                    >
+                      {isPickupModal ? (
+                        <MapPin className="w-5 h-5 text-emerald-600" />
+                      ) : (
+                        <Navigation className="w-5 h-5 text-amber-600" />
+                      )}
                     </span>
-                    <span className="text-xs text-slate-500 block whitespace-normal break-words">
-                      {sug.secondaryText}
-                    </span>
-                  </div>
-                </button>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <span className="font-black text-slate-950 text-[15px] sm:text-base block whitespace-normal break-words leading-snug">
+                        {display.primaryLine}
+                      </span>
+                      <span className="text-[13px] sm:text-sm font-semibold text-slate-600 block whitespace-normal break-words leading-snug mt-0.5">
+                        {display.secondaryLine}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             <button
