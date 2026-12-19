@@ -188,6 +188,22 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.2116,
   },
   {
+    id: 'ind-cet',
+    placeName: 'Centro Esportivo do Trabalhador',
+    aliases: [
+      'centro esportivo do trabalhador',
+      'centro esportivo',
+      'cet',
+      'cet indaiatuba',
+      'esportivo do trabalhador',
+    ],
+    street: 'Av. Conceição',
+    number: '1885',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0655,
+    lng: -47.199,
+  },
+  {
     id: 'ind-centro-15',
     placeName: 'Centro de Indaiatuba (Rua 15 de Novembro)',
     aliases: ['centro', 'centro de indaiatuba', 'praca dom pedro', 'rua 15', 'rua quinze'],
@@ -389,7 +405,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet)\b)/i,
   ];
 
   let changed = true;
@@ -526,80 +542,103 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
   const normQuery = normalizeTextKey(query);
   if (!normQuery || normQuery.length < 2) return [];
 
+  const isOnlyCentro = normQuery === 'centro';
   const queryTokens = normQuery
     .split(/\s+/)
     .filter((w) => w.length >= 2 && !['de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no'].includes(w));
 
+  const toCandidates = (places: KnownIndaiatubaPlace[]) =>
+    places
+      .slice(0, 3)
+      .map((place) =>
+        buildVoiceCandidate(
+          place.id,
+          place.placeName,
+          place.street,
+          place.number,
+          place.neighborhood,
+          place.lat,
+          place.lng
+        )
+      )
+      .filter((item): item is VoicePlaceCandidate => item !== null);
+
+  // 1. Procura primeiro o nome inteiro / apelido exato falado
+  const exactMatches = INDAIATUBA_KNOWN_PLACES.filter((place) => {
+    const normName = normalizeTextKey(place.placeName);
+    const normAliases = place.aliases.map((a) => normalizeTextKey(a));
+    if (normName === normQuery) return true;
+    return normAliases.some((a) => {
+      if (a === 'centro' && !isOnlyCentro) return false;
+      return a === normQuery;
+    });
+  });
+
+  if (exactMatches.length > 0) {
+    return toCandidates(exactMatches);
+  }
+
+  // 2. Se não houve nome inteiro exato, exige que TODAS as palavras relevantes faladas
+  //    tenham relação real com o lugar. Nunca usa apenas a palavra "centro" para preencher lista.
+  if (queryTokens.length === 0) return [];
+
+  const isGenericCentroPlace = (id: string) =>
+    id === 'ind-centro-15' || id === 'ind-centro-vargas' || id === 'ind-igreja-matriz';
+
   const scored: Array<{ score: number; place: KnownIndaiatubaPlace }> = [];
 
   for (const place of INDAIATUBA_KNOWN_PLACES) {
+    if (!isOnlyCentro && isGenericCentroPlace(place.id)) {
+      // Centro da cidade / Centro Gastronômico / Matriz só aparecem se falar só "centro"
+      // (ou o nome específico da rua/igreja sem a palavra genérica "centro")
+      const nonCentroQuery = queryTokens.filter((t) => t !== 'centro');
+      if (queryTokens.includes('centro') || nonCentroQuery.length === 0) {
+        continue;
+      }
+    }
+
     const normName = normalizeTextKey(place.placeName);
     const normStreet = normalizeTextKey(place.street);
     const normNeighborhood = normalizeTextKey(place.neighborhood);
-    const normAliases = place.aliases.map((a) => normalizeTextKey(a));
+    const normAliases = place.aliases
+      .map((a) => normalizeTextKey(a))
+      .filter((a) => isOnlyCentro || a !== 'centro');
 
-    let score = 0;
+    let matchedTokens = 0;
+    for (const token of queryTokens) {
+      const hit =
+        normName.includes(token) ||
+        normStreet.includes(token) ||
+        normNeighborhood.includes(token) ||
+        normAliases.some((a) => a.includes(token));
+      if (hit) matchedTokens += 1;
+    }
 
-    if (normName === normQuery || normAliases.includes(normQuery)) {
-      score += 100;
-    } else if (normName.startsWith(normQuery) || normAliases.some((a) => a.startsWith(normQuery))) {
-      score += 75;
+    if (matchedTokens !== queryTokens.length) continue;
+
+    let score = 40;
+    if (normName.startsWith(normQuery) || normAliases.some((a) => a.startsWith(normQuery))) {
+      score += 40;
     } else if (
       normName.includes(normQuery) ||
       normAliases.some((a) => a.includes(normQuery)) ||
       normStreet.includes(normQuery)
     ) {
-      score += 55;
-    } else if (normAliases.some((a) => normQuery.includes(a) && a.length >= 4)) {
-      score += 45;
+      score += 25;
     }
 
-    if (queryTokens.length > 0) {
-      let matchedTokens = 0;
-      for (const token of queryTokens) {
-        const hit =
-          normName.includes(token) ||
-          normStreet.includes(token) ||
-          normNeighborhood.includes(token) ||
-          normAliases.some((a) => a.includes(token));
-        if (hit) matchedTokens += 1;
-      }
-      if (matchedTokens === queryTokens.length) {
-        score += 40;
-      } else if (matchedTokens > 0) {
-        score += matchedTokens * 12;
-      }
-    }
-
-    if (score >= 40) {
-      scored.push({ score, place });
-    }
+    scored.push({ score, place });
   }
 
   scored.sort((a, b) => b.score - a.score);
 
-  // Quando uma unidade/lugar específico casa muito acima de matches genéricos da mesma marca,
-  // mostra apenas o(s) lugar(es) específico(s) correspondente(s).
   const topScore = scored[0]?.score ?? 0;
   const filtered =
-    scored.length > 1 && topScore >= 80
-      ? scored.filter((item) => item.score >= topScore - 20)
+    scored.length > 1 && topScore >= 65
+      ? scored.filter((item) => item.score >= topScore - 15)
       : scored;
 
-  return filtered
-    .slice(0, 3)
-    .map(({ place }) =>
-      buildVoiceCandidate(
-        place.id,
-        place.placeName,
-        place.street,
-        place.number,
-        place.neighborhood,
-        place.lat,
-        place.lng
-      )
-    )
-    .filter((item): item is VoicePlaceCandidate => item !== null);
+  return toCandidates(filtered.map((item) => item.place));
 }
 
 /**
