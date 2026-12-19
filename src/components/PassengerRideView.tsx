@@ -3246,28 +3246,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </div>
               )}
 
-              {/* Resumo dos Endereços (Coleta / Saída e Entrega / Chegada) */}
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2 text-xs sm:text-sm">
-                <div className="flex items-start gap-2 min-w-0">
-                  <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[10px] font-mono font-black text-emerald-700 uppercase block">
-                      {selectedCategory === 'moto_entrega' ? 'Endereço de Coleta (com número)' : 'Endereço de Saída / Meu GPS'}
-                    </span>
-                    <span className="font-bold text-slate-900 break-words">{pickupInput}</span>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2 pt-2 border-t border-slate-200 min-w-0">
-                  <Navigation className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[10px] font-mono font-black text-amber-700 uppercase block">
-                      {selectedCategory === 'moto_entrega' ? 'Endereço de Entrega (com número)' : 'Endereço de Chegada (com número)'}
-                    </span>
-                    <span className="font-bold text-slate-900 break-words">{destInput}</span>
-                  </div>
-                </div>
-              </div>
-
               {/* 1. MOTORISTA ECONÔMICO ou 2. MOTORISTA CONFORT */}
               {(selectedCategory === 'economica' || selectedCategory === 'confort') && (
                 <div className="space-y-4">
@@ -3506,6 +3484,32 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Resumo Ampliado dos Endereços — sempre visível antes e depois de escolher passageiros, acima de CONFIRMAR E PAGAR */}
+              <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-5 sm:p-6 space-y-5 min-w-0 w-full box-border shadow-2xs">
+                <div className="flex items-start gap-3 min-w-0">
+                  <MapPin className="w-5 h-5 text-emerald-600 shrink-0 mt-1" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-mono font-black text-emerald-700 uppercase tracking-wide block mb-1">
+                      {selectedCategory === 'moto_entrega' ? 'Endereço de Coleta (com número)' : 'Endereço de Saída / Meu GPS'}
+                    </span>
+                    <p className="text-lg sm:text-xl font-heading font-black text-slate-950 leading-snug whitespace-normal break-words">
+                      {pickupInput}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 pt-5 border-t-2 border-slate-200 min-w-0">
+                  <Navigation className="w-5 h-5 text-amber-600 shrink-0 mt-1" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-mono font-black text-amber-700 uppercase tracking-wide block mb-1">
+                      {selectedCategory === 'moto_entrega' ? 'Endereço de Entrega (com número)' : 'Endereço de Chegada (com número)'}
+                    </span>
+                    <p className="text-lg sm:text-xl font-heading font-black text-slate-950 leading-snug whitespace-normal break-words">
+                      {destInput}
+                    </p>
+                  </div>
+                </div>
+              </div>
 
               {/* Alerta de bloqueio claro quando faltar qualquer item obrigatório */}
               {!isValid && (
