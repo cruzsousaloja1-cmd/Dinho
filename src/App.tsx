@@ -186,6 +186,12 @@ export default function App() {
       } else if (activeTab === 'admin_drivers') {
         isActive = tab === 'driver_portal';
       }
+    } else if (currentUser && isAppUserDriver(currentUser)) {
+      if (tab === 'driver_portal') {
+        isActive = activeTab === 'driver_portal' || activeTab === 'passenger_options';
+      } else if (tab === 'passenger_options') {
+        isActive = false;
+      }
     }
     const bottomPad = isRideActivePhase && tab !== 'driver_portal' ? 'pb-40' : 'pb-28';
     return {
@@ -2747,6 +2753,7 @@ export default function App() {
               onOpenPrivacyPage={openPrivacyPage}
               onRenewWeeklyPlan={handleRenewWeeklyPlan}
               onTriggerToast={(title, msg, type) => triggerPush(title, msg, type || 'financial')}
+              portalMode={activeTab === 'passenger_options' ? 'options' : 'calls'}
             />
           ) : activeTab === 'driver_portal' ? (
             <DriverWorkSelectionView

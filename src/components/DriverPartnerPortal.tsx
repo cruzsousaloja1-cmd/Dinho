@@ -312,6 +312,7 @@ interface DriverPartnerPortalProps {
   onShowSubscriptionExpiredModal?: () => void;
   onRenewWeeklyPlan?: (driver?: Driver) => void;
   onTriggerToast?: (title: string, message: string, type?: 'ride' | 'financial' | 'safety' | 'system') => void;
+  portalMode?: 'full' | 'calls' | 'options';
 }
 
 export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
@@ -332,10 +333,17 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   onShowSubscriptionExpiredModal,
   onRenewWeeklyPlan,
   onTriggerToast,
+  portalMode = 'full',
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'login' | 'register' | 'subscription'>('dashboard');
   const [dashboardSection, setDashboardSection] = useState<'corridas' | 'ganhos' | 'indicar' | 'assinatura' | 'perfil'>('corridas');
   const [isOnline, setIsOnline] = useState(currentDriver.status === 'online');
+
+  useEffect(() => {
+    if (portalMode === 'calls') {
+      setDashboardSection('corridas');
+    }
+  }, [portalMode]);
   const [acceptedRideNotice, setAcceptedRideNotice] = useState<string | null>(null);
   const [comfortWarning, setComfortWarning] = useState<string | null>(null);
   const [isDriverGpsOpen, setIsDriverGpsOpen] = useState(false);
@@ -2312,7 +2320,38 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       {/* SUBTAB 1: DRIVER DASHBOARD */}
       {activeSubTab === 'dashboard' && (
         <div className="space-y-4">
+          {/* Em modo CORRIDA: faixa compacta de status (Online/Offline se ajusta em OPÇÃO) */}
+          {portalMode === 'calls' && isCategoryConfigured && !isEditingCategory && (
+            <div
+              className={`rounded-2xl px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-heading font-black ${
+                isOnline
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-900 text-white border border-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isOnline ? 'bg-white radar-pulse' : 'bg-rose-500'
+                  }`}
+                />
+                <span>
+                  {isOnline
+                    ? `ONLINE • ${conductorLabel} pronto para chamadas`
+                    : `OFFLINE • Vá em OPÇÃO para ficar online`}
+                </span>
+              </div>
+              {isOnline && (
+                <span className="text-[11px] font-mono bg-black/20 px-2.5 py-0.5 rounded-full">
+                  GPS e SOM ativos
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Aviso obrigatório no topo do Painel Motorista e Painel Motoboy (acima do FICAR ONLINE) */}
+          {portalMode !== 'calls' && (
+          <>
           {isOnline ? (
             <div className="space-y-2">
               <div className="bg-emerald-600 text-white rounded-2xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-heading font-black">
@@ -2684,6 +2723,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {/* TELA OBRIGATÓRIA DE ESCOLHA DE CATEGORIA ANTES DE FICAR ONLINE (NUNCA PARA ADM) */}
           {!isAppUserAdmin(currentUser) && (!isCategoryConfigured || isEditingCategory) && (
@@ -2727,9 +2768,62 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
             />
           )}
 
-          {/* Navegação entre as 5 Seções do Dashboard do Condutor */}
+          {/* Navegação entre as 5 Seções do Dashboard do Condutor (apenas no modo completo) */}
           {isCategoryConfigured && !isEditingCategory && (
             <>
+          {portalMode === 'options' && (
+            <div className="bg-white border-2 border-slate-200 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-mono font-black uppercase tracking-wider text-[#ff6a00] block">
+                    Modalidade Atual
+                  </span>
+                  <h4 className="font-heading font-black text-slate-950 text-lg mt-0.5">
+                    {currentDriver.category === 'confort'
+                      ? 'Motorista Confort'
+                      : currentDriver.category === 'moto_passageiro'
+                      ? 'Motoboy Passageiro'
+                      : currentDriver.category === 'moto_entrega'
+                      ? 'Motoboy Entregas'
+                      : 'Motorista Econômico'}
+                  </h4>
+                  <p className="text-xs sm:text-sm font-mono font-bold text-slate-600 mt-1">
+                    {currentDriver.vehicleModel} {currentDriver.vehicleYear ? `(${currentDriver.vehicleYear})` : ''} • {currentDriver.vehiclePlate}
+                  </p>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-heading font-black border shrink-0 ${
+                    isOnline
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {isOnline ? 'ONLINE' : 'OFFLINE'}
+                </span>
+              </div>
+              {!isOnline ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isAppUserAdmin(currentUser)) {
+                      onOpenAdminPanel?.();
+                      return;
+                    }
+                    setIsEditingCategory(true);
+                  }}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white font-heading font-black text-sm uppercase tracking-wider cursor-pointer active:scale-[0.99] transition-all"
+                >
+                  Trocar modalidade / veículo
+                </button>
+              ) : (
+                <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                  Para trocar de modalidade, fique OFFLINE primeiro clicando no botão acima.
+                </p>
+              )}
+            </div>
+          )}
+
+          {portalMode === 'full' && (
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
             <button
               type="button"
@@ -2792,9 +2886,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <span>Meu perfil</span>
             </button>
           </div>
+          )}
 
           {/* SEÇÃO 1: MINHAS CORRIDAS */}
-          {dashboardSection === 'corridas' && (
+          {(portalMode === 'calls' || (portalMode === 'full' && dashboardSection === 'corridas')) && (
             <div className="space-y-4">
               {/* Active Radar & Simulated Incoming Ride */}
               <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 space-y-4 shadow-md">
@@ -3173,7 +3268,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           )}
 
           {/* SEÇÃO 2: MEU SALDO (CARTEIRA DO MOTORISTA) */}
-          {dashboardSection === 'ganhos' && (() => {
+          {portalMode === 'full' && dashboardSection === 'ganhos' && (() => {
             const summary = calculateWalletSummary(currentDriver);
             const totalReferralBonusesValue = referralBonuses.reduce(
               (acc, b) => acc + Number(b.valor || REFERRAL_BONUS_AMOUNT),
@@ -3380,7 +3475,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           })()}
 
           {/* SEÇÃO NOVA: INDICAR E GANHAR (R$50 POR INDICAÇÃO) */}
-          {dashboardSection === 'indicar' && (() => {
+          {portalMode === 'full' && dashboardSection === 'indicar' && (() => {
             const myWhatsappRaw = currentDriver.phone || currentUser?.whatsapp || currentUser?.phone || '';
             const myWhatsappCode = normalizeReferralDigits(myWhatsappRaw) || currentUser?.email || currentDriver.email || '';
             const myPersonalCode = (
@@ -3507,7 +3602,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           })()}
 
           {/* SEÇÃO 3: COMISSÕES & PROMOÇÃO LANÇAMENTO */}
-          {dashboardSection === 'assinatura' && (
+          {portalMode === 'full' && dashboardSection === 'assinatura' && (
             <div className="space-y-4">
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-md space-y-5">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-4 flex-wrap gap-2">
@@ -3556,7 +3651,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           )}
 
           {/* SEÇÃO 4: MEU PERFIL */}
-          {dashboardSection === 'perfil' && (
+          {portalMode === 'full' && dashboardSection === 'perfil' && (
             <div className="space-y-4">
               <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-md space-y-5">
                 <input

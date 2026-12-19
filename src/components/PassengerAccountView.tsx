@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { AppUser, Driver, LocationPoint } from '../types';
+import { AppUser, Driver, LocationPoint, Ride } from '../types';
 import { 
   User, 
   Mail, 
@@ -62,22 +62,23 @@ import {
   ensureUserReferralCodeSupabase,
   getDriverReferralsAndBonusesSupabase,
   getPagamentosSupabase,
+  getCorridasSupabase,
   ReferralCandidateItem,
   SupabasePagamentoRow,
 } from '../supabase';
 import { validateAndCompressPhotoFile, validatePhotoMax2MB } from '../utils/imageCompression';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
-import { MyReferralsControlSection } from './MyReferralsControlSection';
-import { PersonalReferralShareBox } from './PersonalReferralShareBox';
 import { LegalDocumentModal, FullLegalDocType } from './LegalDocumentModal';
 import {
-  buildReferralWhatsappShareText,
-  getRaceLogoPublicUrl,
-  preloadRaceLogoBlob,
-  downloadRaceLogoPng,
   shareReferralWithLogo,
-  RACE_BENEFITS_TITLE,
-  RACE_BENEFITS_LINES,
+  isPassengerReferralRole,
+  getReferralRoleDisplayLabel,
+  parseReferralBonusMeta,
+  PASSENGER_REFERRAL_BONUS_AMOUNT,
+  PASSENGER_REFERRAL_REQUIRED_RIDES,
+  REFERRAL_BONUS_AMOUNT,
+  REFERRAL_REQUIRED_RIDES,
+  preloadRaceLogoBlob,
 } from '../services/promoService';
 
 interface PassengerAccountViewProps {
@@ -142,7 +143,10 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   const [logoDownloadedNotice, setLogoDownloadedNotice] = useState(false);
   const [myReferrals, setMyReferrals] = useState<ReferralCandidateItem[]>([]);
   const [myBonusPayments, setMyBonusPayments] = useState<SupabasePagamentoRow[]>([]);
+  const [myDriverRides, setMyDriverRides] = useState<Ride[]>([]);
+  const [myWithdrawalPayments, setMyWithdrawalPayments] = useState<SupabasePagamentoRow[]>([]);
   const [isLoadingMyReferrals, setIsLoadingMyReferrals] = useState(false);
+  const [isLoadingDriverEarnings, setIsLoadingDriverEarnings] = useState(false);
   const [isCallAudioOn, setIsCallAudioOn] = useState<boolean>(() => isAudioEnabled());
   const [isTestingCallSound, setIsTestingCallSound] = useState<boolean>(() => isIncomingRingtonePlaying());
   const [callSoundTestNotice, setCallSoundTestNotice] = useState<string | null>(null);
@@ -177,6 +181,10 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   const loadMyPassengerReferrals = async () => {
     if (!currentUser?.email && !currentUser?.id) return;
     setIsLoadingMyReferrals(true);
+    const driverAccount = isAppUserDriver(currentUser) && !isAppUserAdmin(currentUser);
+    if (driverAccount) {
+      setIsLoadingDriverEarnings(true);
+    }
     try {
       const effectiveCode = String(
         referralCode || currentUser?.codigoIndicacao || currentUser?.driverData?.codigoIndicacao || ''
@@ -186,14 +194,24 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
       const userWithCode: AppUser = effectiveCode
         ? { ...currentUser, codigoIndicacao: effectiveCode }
         : currentUser;
-      const [refs, payments] = await Promise.all([
+      const [refs, payments, driverRides] = await Promise.all([
         getDriverReferralsAndBonusesSupabase(userWithCode).catch(() => [] as ReferralCandidateItem[]),
         getPagamentosSupabase(userWithCode).catch(() => [] as SupabasePagamentoRow[]),
+        driverAccount
+          ? getCorridasSupabase(userWithCode).catch(() => [] as Ride[])
+          : Promise.resolve([] as Ride[]),
       ]);
       setMyReferrals(refs);
       setMyBonusPayments(payments.filter((p) => p.tipo === 'bonus_indicacao'));
+      if (driverAccount) {
+        setMyWithdrawalPayments(payments.filter((p) => p.tipo === 'saque'));
+        setMyDriverRides(driverRides);
+      }
     } finally {
       setIsLoadingMyReferrals(false);
+      if (driverAccount) {
+        setIsLoadingDriverEarnings(false);
+      }
     }
   };
 
@@ -971,6 +989,391 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
         </div>
       )}
 
+      {/* 2B. MINHAS INDICAÇÕES + MEUS GANHOS (Motorista/Motoboy) ou MEUS CRÉDITOS (Passageiro) */}
+      {!isAppUserAdmin(currentUser) && (() => {
+        const isDriverOrMoto = isUserDriver || isUserMotoboy;
+
+        const findBonusPayment = (item: ReferralCandidateItem) =>
+          myBonusPayments.find((p) => {
+            const meta = parseReferralBonusMeta(p.comprovante_url, p.chave_pix, p.valor);
+            const idMatch = meta.indicatedId && String(item.id || '') && meta.indicatedId === String(item.id);
+            const emailMatch =
+              meta.indicatedEmail &&
+              item.email &&
+              meta.indicatedEmail.toLowerCase() === item.email.toLowerCase();
+            return Boolean(idMatch || emailMatch);
+          });
+
+        const referralItems = myReferrals.map((item) => {
+          const isPass = isPassengerReferralRole(item.tipo);
+          const matchedPayment = findBonusPayment(item);
+          const meta = matchedPayment
+            ? parseReferralBonusMeta(matchedPayment.comprovante_url, matchedPayment.chave_pix, matchedPayment.valor)
+            : null;
+          const requiredRides = isPass ? PASSENGER_REFERRAL_REQUIRED_RIDES : REFERRAL_REQUIRED_RIDES;
+          const bonusAmount = isPass ? PASSENGER_REFERRAL_BONUS_AMOUNT : REFERRAL_BONUS_AMOUNT;
+          const ridesCount = Math.max(
+            Number(item.ridesCount || 0),
+            item.bonusPaid || matchedPayment ? requiredRides : 0
+          );
+          const isPaidFriday = Boolean(
+            meta?.paidFriday || String(matchedPayment?.status || '').toLowerCase() === 'pago_sexta'
+          );
+          const isEarned = Boolean(isPaidFriday || item.bonusPaid || ridesCount >= requiredRides || matchedPayment);
+          const typeLabel = isPass
+            ? 'Passageiro'
+            : String(item.categoria || item.tipo || '').toLowerCase().includes('moto')
+            ? 'Motoboy'
+            : getReferralRoleDisplayLabel(item.tipo, item.categoria || meta?.indicatedCategory);
+          const statusLabel = isPaidFriday
+            ? 'Pago'
+            : isEarned
+            ? isPass
+              ? 'Liberado'
+              : 'Ganho (aguardando sexta)'
+            : `Pendente (${Math.min(ridesCount, requiredRides)}/${requiredRides})`;
+          return {
+            id: String(item.id || item.email),
+            name: item.nome || 'Indicado',
+            typeLabel,
+            isPass,
+            statusLabel,
+            isEarned,
+            isPaidFriday,
+            bonusAmount,
+          };
+        });
+
+        const totalBonusEarned = Number(
+          referralItems.filter((r) => r.isEarned).reduce((acc, r) => acc + r.bonusAmount, 0).toFixed(2)
+        );
+        const totalBonusPending = Number(
+          referralItems
+            .filter((r) => (r.isPass ? !r.isEarned : !r.isPaidFriday))
+            .reduce((acc, r) => acc + r.bonusAmount, 0)
+            .toFixed(2)
+        );
+        const passengerPendingCredit = Number(
+          referralItems
+            .filter((r) => r.isPass && !r.isEarned)
+            .reduce((acc, r) => acc + r.bonusAmount, 0)
+            .toFixed(2)
+        );
+
+        // Cálculos reais de MEUS GANHOS (85% líquido já com 15% descontado — sem mostrar valor do passageiro)
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()).getTime();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+        const completedDriverRides = myDriverRides.filter((r) => {
+          const st = String(r.status || '').toLowerCase();
+          return ['completed', 'finalizada', 'finalizado', 'concluida', 'concluída'].includes(st);
+        });
+
+        const getNetEarning = (r: Ride): number =>
+          Number((Math.max(0, Number(r.originalPrice ?? r.price ?? 0)) * 0.85).toFixed(2));
+
+        let earnedToday = 0;
+        let earnedWeek = 0;
+        let earnedMonth = 0;
+        let earnedAllRidesNet = 0;
+
+        for (const r of completedDriverRides) {
+          const net = getNetEarning(r);
+          earnedAllRidesNet += net;
+          const rawDate = r.createdAt || '';
+          const ts = rawDate ? new Date(rawDate).getTime() : NaN;
+          if (!Number.isNaN(ts)) {
+            if (ts >= startOfToday) earnedToday += net;
+            if (ts >= startOfWeek) earnedWeek += net;
+            if (ts >= startOfMonth) earnedMonth += net;
+          }
+        }
+
+        const totalAlreadyReceived = Number(
+          myWithdrawalPayments
+            .filter((p) => {
+              const st = String(p.status || '').toLowerCase();
+              return ['pago', 'paid', 'concluido', 'concluído', 'aprovado'].includes(st);
+            })
+            .reduce((acc, p) => acc + Math.max(0, Number(p.valor || 0)), 0)
+            .toFixed(2)
+        );
+        const pendingToReceive = Number(Math.max(0, earnedAllRidesNet - totalAlreadyReceived).toFixed(2));
+        const recentDriverRides = completedDriverRides.slice(0, 8);
+
+        const handleCopyReferralCodeOnly = () => {
+          if (!referralCode) return;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(referralCode);
+            }
+          } catch {}
+          setCopiedCodeCard(true);
+          setTimeout(() => setCopiedCodeCard(false), 2500);
+        };
+
+        const handleShareReferral = () => {
+          if (!referralCode) return;
+          const audience = isUserMotoboy ? 'motoboy' : isUserDriver ? 'driver' : 'passenger';
+          shareReferralWithLogo(referralCode, audience).catch(() => {});
+        };
+
+        return (
+          <div className="space-y-5">
+            {/* MINHAS INDICAÇÕES */}
+            <div className="bg-white border-2 border-[#ff6a00]/40 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#ff6a00] border border-orange-200 flex items-center justify-center shrink-0">
+                    <Gift className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg uppercase">
+                      Minhas Indicações
+                    </h3>
+                    <p className="text-xs text-slate-600 font-medium">
+                      {isDriverOrMoto
+                        ? 'R$ 10 na 1ª corrida do passageiro • R$ 50 nas 10 corridas do motorista/motoboy'
+                        : 'R$ 10 de crédito quando quem você indicou fizer a 1ª corrida'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Código de indicação grande + COPIAR + COMPARTILHAR */}
+              <div className="bg-slate-950 text-white rounded-2xl p-4 sm:p-5 space-y-3 text-center">
+                <span className="text-[11px] font-mono font-bold uppercase tracking-widest text-amber-300 block">
+                  Seu código de indicação
+                </span>
+                <p className="font-mono font-black text-3xl sm:text-4xl tracking-widest text-white select-all">
+                  {referralCode || '—'}
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCopyReferralCodeOnly}
+                    disabled={!referralCode}
+                    className="py-3 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-heading font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {copiedCodeCard ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedCodeCard ? 'COPIADO!' : 'COPIAR'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareReferral}
+                    disabled={!referralCode}
+                    className="py-3 px-4 rounded-xl bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>COMPARTILHAR</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Resumo de quantidade, pendente e já ganho */}
+              <div className={`grid gap-2.5 ${isDriverOrMoto ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-center">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase block">Indicados</span>
+                  <p className="font-heading font-black text-xl text-slate-950 mt-0.5">{referralItems.length}</p>
+                </div>
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-center">
+                  <span className="text-[11px] font-bold text-amber-800 uppercase block">Bônus pendente</span>
+                  <p className="font-heading font-black text-base sm:text-lg text-[#ff6a00] mt-0.5">
+                    {formatBRL(totalBonusPending)}
+                  </p>
+                </div>
+                {isDriverOrMoto && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-center">
+                    <span className="text-[11px] font-bold text-emerald-800 uppercase block">Já ganho</span>
+                    <p className="font-heading font-black text-base sm:text-lg text-emerald-700 mt-0.5">
+                      {formatBRL(totalBonusEarned)}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Lista de indicados */}
+              {isLoadingMyReferrals ? (
+                <div className="py-5 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#ff6a00]" />
+                  <span>Carregando indicações...</span>
+                </div>
+              ) : referralItems.length === 0 ? (
+                <div className="py-5 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+                  <p className="text-sm font-heading font-black text-slate-700">
+                    Nenhuma indicação ainda
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {referralItems.map((ref) => (
+                    <div
+                      key={ref.id}
+                      className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-heading font-black text-slate-950 text-sm truncate">{ref.name}</p>
+                        <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700">
+                            {ref.typeLabel}
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                              ref.isEarned
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                : 'bg-amber-50 text-amber-800 border-amber-300'
+                            }`}
+                          >
+                            {ref.statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="font-mono font-black text-sm text-slate-950 shrink-0">
+                        {formatBRL(ref.bonusAmount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* MEUS GANHOS (Exclusivo Motorista e Motoboy) */}
+            {isDriverOrMoto ? (
+              <div className="bg-white border-2 border-emerald-500/40 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+                <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg uppercase">
+                      Meus Ganhos
+                    </h3>
+                    <p className="text-xs text-slate-600 font-medium">
+                      Valores já com 15% descontado (85% seu)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase block">Hoje</span>
+                    <p className="font-heading font-black text-base sm:text-lg text-slate-950 mt-0.5">
+                      {formatBRL(earnedToday)}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase block">Semana</span>
+                    <p className="font-heading font-black text-base sm:text-lg text-slate-950 mt-0.5">
+                      {formatBRL(earnedWeek)}
+                    </p>
+                  </div>
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase block">Mês</span>
+                    <p className="font-heading font-black text-base sm:text-lg text-slate-950 mt-0.5">
+                      {formatBRL(earnedMonth)}
+                    </p>
+                  </div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
+                    <span className="text-[11px] font-bold text-emerald-800 uppercase block">Total recebido</span>
+                    <p className="font-heading font-black text-base sm:text-lg text-emerald-700 mt-0.5">
+                      {formatBRL(totalAlreadyReceived)}
+                    </p>
+                  </div>
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 col-span-2 sm:col-span-2">
+                    <span className="text-[11px] font-bold text-amber-800 uppercase block">Pendente para receber</span>
+                    <p className="font-heading font-black text-lg text-[#ff6a00] mt-0.5">
+                      {formatBRL(pendingToReceive)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <h4 className="text-xs font-heading font-black uppercase text-slate-700">
+                    Últimas corridas (seu ganho líquido)
+                  </h4>
+                  {isLoadingDriverEarnings ? (
+                    <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                      <span>Carregando ganhos...</span>
+                    </div>
+                  ) : recentDriverRides.length === 0 ? (
+                    <div className="py-4 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+                      <p className="text-xs sm:text-sm font-bold text-slate-600">
+                        Nenhuma corrida finalizada ainda
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {recentDriverRides.map((r) => {
+                        const dateStr = r.createdAt
+                          ? new Date(r.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+                          : '';
+                        return (
+                          <div
+                            key={r.id}
+                            className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {r.destination?.address || r.pickup?.address || 'Corrida finalizada'}
+                              </p>
+                              {dateStr && (
+                                <span className="text-[11px] font-mono text-slate-500">{dateStr}</span>
+                              )}
+                            </div>
+                            <span className="font-mono font-black text-sm text-emerald-700 shrink-0">
+                              {formatBRL(getNetEarning(r))}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* MEUS CRÉDITOS (Exclusivo Passageiro) */
+              <div className="bg-white border-2 border-blue-500/40 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
+                <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg uppercase">
+                      Meus Créditos
+                    </h3>
+                    <p className="text-xs text-slate-600 font-medium">
+                      R$ 10 quando quem você indicou fizer a 1ª corrida
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
+                    <span className="text-xs font-bold text-emerald-800 uppercase block">
+                      Crédito disponível para corrida
+                    </span>
+                    <p className="font-heading font-black text-2xl sm:text-3xl text-emerald-700 mt-1">
+                      {formatBRL(creditBalance)}
+                    </p>
+                  </div>
+                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                    <span className="text-xs font-bold text-amber-800 uppercase block">
+                      Crédito pendente
+                    </span>
+                    <p className="font-heading font-black text-2xl sm:text-3xl text-[#ff6a00] mt-1">
+                      {formatBRL(passengerPendingCredit)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* 3. ENDEREÇO COM MEU GPS */}
       <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-md space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1052,68 +1455,6 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
           </p>
         </div>
       </div>
-
-      {/* 3B. INDICAR E GANHAR (CÓDIGO DE INDICAÇÃO) */}
-      {referralCode && (() => {
-        const isDriverOrMoto = isAppUserDriver(currentUser);
-        const unifiedShareText = buildReferralWhatsappShareText(referralCode);
-        const raceLogoUrl = getRaceLogoPublicUrl();
-        return (
-        <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 text-white rounded-3xl p-5 sm:p-6 shadow-xl space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-black uppercase tracking-widest bg-black/25 px-3 py-1 rounded-full inline-block">
-                Indicação Premiada RACE
-              </span>
-              <h3 className="text-xl sm:text-2xl font-heading font-black leading-tight">
-                {isDriverOrMoto ? 'Indicar e Ganhar R$ 50,00' : 'Indicar e Ganhar Crédito!'}
-              </h3>
-              <p className="text-xs sm:text-sm font-black text-yellow-200">
-                {RACE_BENEFITS_TITLE}
-              </p>
-              <div className="space-y-1 text-xs sm:text-sm font-semibold text-amber-50 leading-snug">
-                {RACE_BENEFITS_LINES.map((line, i) => (
-                  <p key={i}>{line}</p>
-                ))}
-              </div>
-              {!isDriverOrMoto && (
-                <div className="pt-0.5 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 bg-emerald-950/70 border border-emerald-300/70 text-emerald-100 text-xs font-black px-3 py-1 rounded-full">
-                    <Wallet className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                    <span>Seu crédito: {formatBRL(creditBalance)} - Use na próxima corrida</span>
-                  </span>
-                </div>
-              )}
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-black/20 border border-white/30 flex items-center justify-center shrink-0">
-              <Gift className="w-6 h-6 text-white" />
-            </div>
-          </div>
-
-          <PersonalReferralShareBox
-            code={referralCode}
-            role={isDriverOrMoto ? 'driver' : 'passenger'}
-          />
-
-          <div className="bg-black/40 border border-yellow-400/60 rounded-xl p-3 text-center">
-            <p className="text-xs sm:text-sm font-black text-yellow-300 tracking-wide">
-              SEM LIMITE DE INDICAÇÃO - Quanto mais você indicar, mais você ganha!
-            </p>
-          </div>
-
-          <MyReferralsControlSection
-            referrals={myReferrals}
-            bonusPayments={myBonusPayments}
-            creditBalance={creditBalance}
-            isLoading={isLoadingMyReferrals}
-            onRefresh={loadMyPassengerReferrals}
-            titleSubtitle={
-              'TODO MUNDO GANHA: Passageiro R$10 (ele ganha R$10) • Motorista, Motoboy Entregas e Motoboy Passageiro R$50 nas 10 corridas (ele ganha R$20).'
-            }
-          />
-        </div>
-        );
-      })()}
 
       {/* 4. ATALHOS RÁPIDOS */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

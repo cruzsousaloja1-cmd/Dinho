@@ -1,22 +1,19 @@
 import React from 'react';
-import { 
-  Car, 
-  MoreHorizontal, 
-  Clock, 
-  User, 
-  ShieldCheck, 
-  History, 
-  UserCheck 
+import {
+  Car,
+  MoreHorizontal,
+  Clock,
+  User,
 } from 'lucide-react';
 
 import { AppUser, Driver } from '../types';
-import { isAppUserAdmin, isAppUserDriver, isAppUserMotoboy } from '../services/userService';
+import { isAppUserAdmin, isAppUserDriver } from '../services/userService';
 
-export type TabType = 
-  | 'rides' 
-  | 'delivery' 
-  | 'driver_portal' 
-  | 'history' 
+export type TabType =
+  | 'rides'
+  | 'delivery'
+  | 'driver_portal'
+  | 'history'
   | 'admin'
   | 'admin_rides'
   | 'admin_drivers'
@@ -34,22 +31,19 @@ interface BottomNavProps {
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
-  isDriverOnline,
   currentUser,
-  currentDriver,
 }) => {
   // Identifica se é Motorista/Motoboy ou Administrador
   const isDriverOrMotoboy = isAppUserDriver(currentUser);
-  const isMotoboy = isAppUserMotoboy(currentUser, currentDriver);
   const isAdmin = isAppUserAdmin(currentUser);
   const isPassenger = !isDriverOrMotoboy && !isAdmin;
 
-  // 1. BARRA EXCLUSIVA DO PASSAGEIRO: SÓ 4 BOTÕES (CORRIDA, OPÇÃO, ATIVIDADE, CONTA)
-  // Sem botão Motorista, sem ADM, sem Entregas, sem valor por km ou ganhos
-  if (isPassenger) {
-    const passengerTabs = [
+  // 1. BARRA UNIFICADA PARA PASSAGEIRO, MOTORISTA E MOTOBOY:
+  // CORRIDA | OPÇÃO | ATIVIDADE | CONTA (mesmos ícones, tamanho, maiúsculas e cor laranja)
+  if (isPassenger || (isDriverOrMotoboy && !isAdmin)) {
+    const unifiedTabs = [
       {
-        id: 'rides' as TabType,
+        id: (isDriverOrMotoboy ? 'driver_portal' : 'rides') as TabType,
         label: 'CORRIDA',
         icon: Car,
       },
@@ -73,13 +67,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     return (
       <nav className="fixed bottom-0 left-0 right-0 z-[100] h-[70px] flex items-center pointer-events-auto bg-white border-t border-slate-200 px-1 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-8px_20px_rgba(0,0,0,0.08)] w-full max-w-[100vw] box-border">
         <div className="w-full max-w-md mx-auto flex flex-row items-stretch">
-          {passengerTabs.map((tab) => {
+          {unifiedTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
 
             return (
               <button
-                key={tab.id}
+                key={tab.label}
                 type="button"
                 onClick={() => onChangeTab(tab.id)}
                 className={`relative pointer-events-auto touch-manipulation flex flex-col items-center justify-center w-1/4 shrink-0 box-border py-2 px-0.5 rounded-2xl transition-colors duration-200 cursor-pointer ${
@@ -107,98 +101,34 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     );
   }
 
-  // 1B. BARRA EXCLUSIVA DO ADM: 4 BOTÕES (Corridas, Motoristas, ADM, CONTA)
-  // Mesma lógica direta de navegação do Passageiro (TabType + onChangeTab)
-  if (isAdmin) {
-    const adminTabs = [
-      {
-        id: 'admin_rides' as TabType,
-        emoji: '🏁',
-        label: 'Corridas',
-      },
-      {
-        id: 'admin_drivers' as TabType,
-        emoji: '🚗',
-        label: 'Condutores',
-      },
-      {
-        id: 'admin' as TabType,
-        emoji: '🛡️',
-        label: 'ADM',
-      },
-      {
-        id: 'passenger_account' as TabType,
-        emoji: '👤',
-        label: 'CONTA',
-      },
-    ];
-
-    return (
-      <nav className="fixed bottom-0 left-0 right-0 z-[100] h-[70px] flex items-center pointer-events-auto bg-white border-t border-slate-200 px-1 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-8px_20px_rgba(0,0,0,0.08)] w-full max-w-[100vw] box-border">
-        <div className="w-full max-w-md mx-auto flex flex-row items-stretch">
-          {adminTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onChangeTab(tab.id)}
-                className={`relative pointer-events-auto touch-manipulation flex flex-col items-center justify-center w-1/4 shrink-0 box-border py-2 px-0.5 rounded-2xl transition-colors duration-200 cursor-pointer ${
-                  isActive
-                    ? 'text-[#ff6a00] bg-orange-50 font-black border border-[#ff6a00]/30 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
-                }`}
-              >
-                <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
-                  {tab.emoji}
-                </span>
-                <span className="text-[12px] font-heading font-black mt-1 whitespace-nowrap shrink-0 leading-tight tracking-normal">
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-    );
-  }
-
-  // 2. BARRA DO MOTORISTA / MOTOBOY (Sem acesso ao painel ADM)
-  const driverTabs = [
+  // 1B. BARRA EXCLUSIVA DO ADM: 4 BOTÕES (Corridas, Condutores, ADM, CONTA)
+  const adminTabs = [
     {
-      id: 'rides' as TabType,
+      id: 'admin_rides' as TabType,
+      emoji: '🏁',
       label: 'Corridas',
-      sublabel: 'Atendimento',
-      icon: Car,
     },
     {
-      id: 'driver_portal' as TabType,
-      label: isMotoboy ? 'Motoboy' : 'Motorista',
-      sublabel: '85% seu • 15% Race',
-      icon: UserCheck,
-      isHighlight: true,
-      onlineDot: isDriverOnline,
+      id: 'admin_drivers' as TabType,
+      emoji: '🚗',
+      label: 'Condutores',
     },
     {
-      id: 'history' as TabType,
-      label: 'Histórico',
-      sublabel: 'Ganhos & Corridas',
-      icon: History,
+      id: 'admin' as TabType,
+      emoji: '🛡️',
+      label: 'ADM',
     },
     {
       id: 'passenger_account' as TabType,
+      emoji: '👤',
       label: 'CONTA',
-      sublabel: 'Perfil & Sair',
-      icon: User,
     },
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-[100] h-[70px] flex items-center pointer-events-auto bg-white border-t border-slate-200 px-2 sm:px-3 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-8px_20px_rgba(0,0,0,0.08)] w-full max-w-[100vw] box-border">
-      <div className={`max-w-2xl mx-auto grid ${driverTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 items-stretch`}>
-        {driverTabs.map((tab) => {
-          const Icon = tab.icon;
+    <nav className="fixed bottom-0 left-0 right-0 z-[100] h-[70px] flex items-center pointer-events-auto bg-white border-t border-slate-200 px-1 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-8px_20px_rgba(0,0,0,0.08)] w-full max-w-[100vw] box-border">
+      <div className="w-full max-w-md mx-auto flex flex-row items-stretch">
+        {adminTabs.map((tab) => {
           const isActive = activeTab === tab.id;
 
           return (
@@ -206,38 +136,17 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               key={tab.id}
               type="button"
               onClick={() => onChangeTab(tab.id)}
-              className={`relative flex flex-col items-center justify-center w-full min-w-0 py-2 px-1 rounded-xl transition-colors duration-200 cursor-pointer ${
+              className={`relative pointer-events-auto touch-manipulation flex flex-col items-center justify-center w-1/4 shrink-0 box-border py-2 px-0.5 rounded-2xl transition-colors duration-200 cursor-pointer ${
                 isActive
-                  ? 'text-amber-700 bg-amber-50 font-black border border-amber-300 shadow-sm'
+                  ? 'text-[#ff6a00] bg-orange-50 font-black border border-[#ff6a00]/30 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-transparent'
               }`}
             >
-              {/* Online Indicator if driver is active */}
-              {tab.onlineDot !== undefined && (
-                <span
-                  className={`absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full ${
-                    tab.onlineDot ? 'bg-emerald-500 radar-pulse' : 'bg-slate-400'
-                  }`}
-                />
-              )}
-
-              <div
-                className={`relative p-1 rounded-lg ${
-                  tab.isHighlight && isActive
-                    ? 'bg-amber-500 text-slate-950 shadow-md'
-                    : isActive
-                    ? 'text-amber-600'
-                    : 'text-slate-600'
-                }`}
-              >
-                <Icon className="w-5 h-5 sm:w-6 sm:h-6 transition-transform" />
-              </div>
-
-              <span className="text-[11px] sm:text-sm font-heading font-bold mt-0.5 whitespace-nowrap shrink-0 leading-tight">
-                {tab.label}
+              <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
+                {tab.emoji}
               </span>
-              <span className="text-[10px] sm:text-xs text-slate-500 font-medium leading-none hidden sm:inline">
-                {tab.sublabel}
+              <span className="text-[12px] font-heading font-black mt-1 whitespace-nowrap shrink-0 leading-tight tracking-normal">
+                {tab.label}
               </span>
             </button>
           );
