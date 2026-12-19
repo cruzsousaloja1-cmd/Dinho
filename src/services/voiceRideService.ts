@@ -348,6 +348,59 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.225605,
   },
   {
+    id: 'ind-sao-vicente-parque-nacoes',
+    placeName: 'São Vicente Parque das Nações',
+    aliases: [
+      'sao vicente',
+      'supermercado sao vicente',
+      'mercado sao vicente',
+      'sao vicente parque das nacoes',
+      'supermercado sao vicente parque das nacoes',
+      'sao vicente francisco de paula leite',
+      'sao vicente paula leite',
+    ],
+    street: 'Av. Francisco de Paula Leite',
+    number: '2223',
+    neighborhood: 'Parque das Nações',
+    lat: -23.0954,
+    lng: -47.2153,
+  },
+  {
+    id: 'ind-sao-vicente-morada-sol',
+    placeName: 'São Vicente Morada do Sol',
+    aliases: [
+      'sao vicente',
+      'supermercado sao vicente',
+      'mercado sao vicente',
+      'sao vicente morada do sol',
+      'supermercado sao vicente morada do sol',
+      'sao vicente morada',
+      'sao vicente joao martini',
+    ],
+    street: 'Rua João Martini',
+    number: '1791',
+    neighborhood: 'Jardim Morada do Sol',
+    lat: -23.1153,
+    lng: -47.2408,
+  },
+  {
+    id: 'ind-sao-vicente-aqui-se-vive',
+    placeName: 'São Vicente Aqui se Vive',
+    aliases: [
+      'sao vicente',
+      'supermercado sao vicente',
+      'mercado sao vicente',
+      'sao vicente aqui se vive',
+      'supermercado sao vicente aqui se vive',
+      'sao vicente tupinambas',
+    ],
+    street: 'Rua Tupinambas',
+    number: '617',
+    neighborhood: 'Aqui se Vive',
+    lat: -23.077025,
+    lng: -47.198001,
+  },
+  {
     id: 'ind-clube9',
     placeName: 'Clube 9 de Julho',
     aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho'],
@@ -405,7 +458,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente)\b)/i,
   ];
 
   let changed = true;
@@ -675,7 +728,7 @@ export async function searchVoiceDestinationPlaces(
   if (!matchedExactKnownPlace && candidates.length < 3) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2600);
+      const timeoutId = setTimeout(() => controller.abort(), 3200);
       const queryWithoutNumber = spokenNumber
         ? trimmed
             .replace(new RegExp(`[,\\s]*\\b${spokenNumber}\\b`, 'i'), '')
@@ -696,6 +749,15 @@ export async function searchVoiceDestinationPlaces(
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
+          const genericWords = new Set([
+            'de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no', 'e', 'o', 'a',
+            'rua', 'av', 'avenida', 'alameda', 'praca', 'centro', 'supermercado',
+            'mercado', 'loja', 'indaiatuba', 'sp',
+          ]);
+          const requiredTokens = normalizeTextKey(queryWithoutNumber || trimmed)
+            .split(/\s+/)
+            .filter((t) => t.length >= 2 && !genericWords.has(t));
+
           for (let i = 0; i < data.length && candidates.length < 3; i++) {
             const item = data[i];
             const lat = parseFloat(item.lat);
@@ -708,7 +770,18 @@ export async function searchVoiceDestinationPlaces(
             ).trim();
             if (!road) continue;
 
-            const numberToUse = String(spokenNumber || addr.house_number || '').trim();
+            const itemHaystack = normalizeTextKey(
+              `${item.name || ''} ${road} ${item.display_name || ''}`
+            );
+            // Evita resultados sem relação com o nome falado
+            if (
+              requiredTokens.length > 0 &&
+              !requiredTokens.some((tok) => itemHaystack.includes(tok))
+            ) {
+              continue;
+            }
+
+            const rawNumber = String(spokenNumber || addr.house_number || '').trim();
             const isAdeliaPhilomena =
               normalizeTextKey(road).includes('adelia philomena mattioni') ||
               normalizeTextKey(road).includes('philomena mattioni');
@@ -721,13 +794,16 @@ export async function searchVoiceDestinationPlaces(
                   ''
               ).trim() || (isAdeliaPhilomena ? 'Jardim do Sol' : '');
 
-            // Nunca inventa número ou bairro quando não houver dado real
-            if (!numberToUse || !rawNeighborhood) continue;
+            // Nunca inventa bairro ou número fictício (ex: 100 / Centro)
+            if (!rawNeighborhood) continue;
+            const numberToUse = rawNumber || 'S/N';
 
             const poiName =
               item.name && normalizeTextKey(item.name) !== normalizeTextKey(road)
                 ? item.name
-                : `${road}, ${numberToUse}`;
+                : rawNumber
+                ? `${road}, ${rawNumber}`
+                : road;
 
             addCandidate(
               buildVoiceCandidate(
@@ -744,29 +820,61 @@ export async function searchVoiceDestinationPlaces(
         }
       }
     } catch {
-      // Fallback apenas para base local verificada abaixo
+      // Fallback para a mesma busca usada ao digitar logo abaixo
     }
   }
 
-  // 3. Complemento apenas com locais reais da base local (ignora resultados inventados custom-ind-* e remote-ind-*)
+  // 3. Fallback usando a mesma busca de endereços ao digitar (nome falado + Indaiatuba),
+  //    ignorando apenas resultados fabricados (custom-ind-* e variações artificiais alt1/alt2).
   if (!matchedExactKnownPlace && candidates.length < 3) {
     try {
-      const localSugs = await searchAddressAutocomplete(trimmed);
+      const searchWithCity = normalizeTextKey(trimmed).includes('indaiatuba')
+        ? trimmed
+        : `${trimmed}, Indaiatuba`;
+      const localSugs = await searchAddressAutocomplete(searchWithCity);
+      const queryTokens = normalizeTextKey(trimmed)
+        .split(/\s+/)
+        .filter(
+          (w) =>
+            w.length >= 2 &&
+            !['de', 'da', 'do', 'dos', 'das', 'em', 'na', 'no', 'supermercado', 'mercado', 'indaiatuba'].includes(w)
+        );
+
       for (const sug of localSugs) {
         if (candidates.length >= 3) break;
         if (
           sug.id.startsWith('custom-ind-') ||
-          sug.id.startsWith('remote-ind-')
+          sug.id.startsWith('remote-ind-alt')
         ) {
           continue;
         }
-        const road = (sug.streetName || '').trim();
-        const numberToUse = String(
-          spokenNumber || sug.streetNumber || ''
-        ).trim();
-        const neighborhood = (sug.neighborhood || '').trim();
-        if (!road || !numberToUse || !neighborhood) continue;
+        if (!isCoordsWithinIndaiatuba(sug.lat, sug.lng)) continue;
 
+        const road = (sug.streetName || '').trim();
+        const rawNumber = String(spokenNumber || sug.streetNumber || '').trim();
+        const neighborhood = (sug.neighborhood || '').trim();
+        if (!road || !neighborhood) continue;
+
+        // Ignora número '100' possivelmente fabricado pela busca remota se o usuário não falou 100
+        if (
+          sug.id.startsWith('remote-ind-') &&
+          rawNumber === '100' &&
+          spokenNumber !== '100'
+        ) {
+          continue;
+        }
+
+        const haystack = normalizeTextKey(
+          `${sug.placeName || ''} ${sug.mainText || ''} ${sug.label || ''} ${road} ${neighborhood}`
+        );
+        if (
+          queryTokens.length > 0 &&
+          !queryTokens.every((t) => haystack.includes(t))
+        ) {
+          continue;
+        }
+
+        const numberToUse = rawNumber || 'S/N';
         const title = spokenNumber
           ? `${road}, ${numberToUse}`
           : (sug.placeName || sug.mainText || `${road}, ${numberToUse}`).trim();
