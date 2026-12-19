@@ -60,7 +60,7 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
   {
     id: 'ind-hosp-dia',
     placeName: 'Hospital Dia',
-    aliases: ['hospital dia', 'hospital dia indaiatuba', 'hospital dia renato riggio', 'visconde de indaiatuba'],
+    aliases: ['hospital dia', 'hospital dia indaiatuba', 'hospital dia renato riggio', 'visconde de indaiatuba', 'hospital'],
     street: 'Av. Visconde de Indaiatuba',
     number: '199',
     neighborhood: 'Vila Vitória',
@@ -69,8 +69,8 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
   },
   {
     id: 'ind-haoc',
-    placeName: 'Hospital HAOC (Augusto de Oliveira Camargo)',
-    aliases: ['hospital haoc', 'haoc', 'hospital augusto de oliveira camargo', 'hospital indaiatuba', 'pronto socorro'],
+    placeName: 'Hospital Augusto de Oliveira Camargo / HAOC',
+    aliases: ['hospital haoc', 'haoc', 'hospital augusto de oliveira camargo', 'augusto de oliveira camargo', 'hospital indaiatuba', 'pronto socorro', 'hospital'],
     street: 'Av. Francisco de Paula Leite',
     number: '399',
     neighborhood: 'Jardim Santa Cruz',
@@ -81,18 +81,28 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     id: 'ind-santa-ignes',
     placeName: 'Hospital Santa Ignês',
     aliases: ['hospital santa ignes', 'santa ignes', 'hospital santa ines', 'santa ines', 'hospital'],
-    street: 'Av. Eng. Fábio Roberto Barnabé',
-    number: '1300',
+    street: 'Av. Presidente Vargas',
+    number: '1591',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0845,
+    lng: -47.2001,
+  },
+  {
+    id: 'ind-day-hospital',
+    placeName: 'Indaiatuba Day Hospital',
+    aliases: ['indaiatuba day hospital', 'day hospital', 'day hospital indaiatuba', 'hospital'],
+    street: 'Av. Fábio Ferraz Bicudo',
+    number: '293',
     neighborhood: 'Jardim Esplanada',
-    lat: -23.0915,
-    lng: -47.2198,
+    lat: -23.08633,
+    lng: -47.23662,
   },
   {
     id: 'ind-upa',
-    placeName: 'UPA Indaiatuba (Morada do Sol)',
-    aliases: ['upa', 'upa indaiatuba', 'upa morada do sol', 'unidade de pronto atendimento'],
+    placeName: 'UPA Indaiatuba',
+    aliases: ['upa', 'upa indaiatuba', 'upa morada do sol', 'unidade de pronto atendimento', 'hospital'],
     street: 'Av. Eng. Fábio Roberto Barnabé',
-    number: '5777',
+    number: '6020',
     neighborhood: 'Jardim Morada do Sol',
     lat: -23.1165,
     lng: -47.2395,
@@ -401,6 +411,122 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     lng: -47.198001,
   },
   {
+    id: 'ind-mcdonalds-jaragua',
+    placeName: "McDonald's Shopping Jaraguá",
+    aliases: [
+      'mcdonalds',
+      "mcdonald's",
+      'mc donalds',
+      "mc donald's",
+      'mequi',
+      'mcdonalds shopping jaragua',
+      "mcdonald's shopping jaragua",
+      'mcdonalds jaragua',
+      'mequi shopping jaragua',
+      'mequi jaragua',
+      'mcdonalds centro',
+    ],
+    street: 'Rua Quinze de Novembro',
+    number: '1200',
+    neighborhood: 'Centro',
+    lat: -23.0872,
+    lng: -47.2143,
+  },
+  {
+    id: 'ind-mcdonalds-polo',
+    placeName: "McDonald's Polo Shopping",
+    aliases: [
+      'mcdonalds',
+      "mcdonald's",
+      'mc donalds',
+      "mc donald's",
+      'mequi',
+      'mcdonalds polo shopping',
+      "mcdonald's polo shopping",
+      'mcdonalds polo',
+      'mequi polo shopping',
+      'mequi polo',
+    ],
+    street: 'Alameda Filtros Mann',
+    number: '670',
+    neighborhood: 'Jardim Tropical',
+    lat: -23.0682,
+    lng: -47.2024,
+  },
+  {
+    id: 'ind-burger-king-polo',
+    placeName: 'Burger King Polo Shopping',
+    aliases: [
+      'burger king',
+      'burguer king',
+      'bk',
+      'burger king polo shopping',
+      'burger king polo',
+      'burguer king polo',
+      'bk polo shopping',
+      'bk polo',
+    ],
+    street: 'Alameda Filtros Mann',
+    number: '670',
+    neighborhood: 'Jardim Tropical',
+    lat: -23.0682,
+    lng: -47.2024,
+  },
+  {
+    id: 'ind-burger-king-jaragua',
+    placeName: 'Burger King Shopping Jaraguá',
+    aliases: [
+      'burger king',
+      'burguer king',
+      'bk',
+      'burger king shopping jaragua',
+      'burger king jaragua',
+      'burguer king jaragua',
+      'bk shopping jaragua',
+      'bk jaragua',
+      'burger king centro',
+    ],
+    street: 'Rua Quinze de Novembro',
+    number: '1200',
+    neighborhood: 'Centro',
+    lat: -23.0872,
+    lng: -47.2143,
+  },
+  {
+    id: 'ind-burger-king-parque',
+    placeName: 'Burger King Parque Ecológico',
+    aliases: [
+      'burger king',
+      'burguer king',
+      'bk',
+      'burger king parque ecologico',
+      'burger king parque',
+      'burguer king parque ecologico',
+      'bk parque ecologico',
+      'bk parque',
+    ],
+    street: 'Av. Eng. Fábio Roberto Barnabé',
+    number: '1517',
+    neighborhood: 'Jardim Tancredo Neves',
+    lat: -23.0975,
+    lng: -47.2185,
+  },
+  {
+    id: 'ind-casarao-cafe',
+    placeName: 'Casarão Café Colonial',
+    aliases: [
+      'casarao',
+      'casarao cafe colonial',
+      'cafe colonial casarao',
+      'cafe colonial',
+    ],
+    street: 'Av. Coronel Antônio Estanislau do Amaral',
+    number: '1771',
+    neighborhood: 'Jardim Juliana',
+    lat: -23.08009,
+    lng: -47.18099,
+  },
+  {
     id: 'ind-clube9',
     placeName: 'Clube 9 de Julho',
     aliases: ['clube 9', 'clube 9 de julho', 'clube nove de julho'],
@@ -458,7 +584,7 @@ function cleanSpokenPlaceFragment(fragment: string): string {
     /^(?:pode\s+)?(?:me\s+leva|me\s+levar|me\s+leve|levar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:ir|ir\s+lá|chegar)\s+(?:para(?:\s+o|\s+a)?|pra|pro|no|na|em|até(?:\s+o|\s+a)?|ao|à)\s+/i,
     /^(?:(?:o\s+)?destino(?:\s+é)?|(?:para|até)(?:\s+o|\s+a)?|pra|pro|no|na)\s+/i,
-    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente)\b)/i,
+    /^(?:o|a|os|as)\s+(?=(?:centro|hospital|supermercado|mercado|shopping|rodoviária|aeroporto|parque|prefeitura|praça|upa|fatec|unimax|poupatempo|clube|ciaei|velódromo|tenda|sonda|covabra|pague|goodbom|sumerbol|cet|s[ãa]o\s+vicente|mcdonald|m[ée]qui|burger\s+king|burguer\s+king|bk|casar[ãa]o|day\s+hospital|haoc|santa\s+ign?[êe]s)\b)/i,
   ];
 
   let changed = true;
@@ -591,8 +717,12 @@ function buildVoiceCandidate(
   };
 }
 
+function normalizeVoicePlaceKey(value: string): string {
+  return normalizeTextKey(value).replace(/['’]/g, '');
+}
+
 function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
-  const normQuery = normalizeTextKey(query);
+  const normQuery = normalizeVoicePlaceKey(query);
   if (!normQuery || normQuery.length < 2) return [];
 
   const isOnlyCentro = normQuery === 'centro';
@@ -602,7 +732,7 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
 
   const toCandidates = (places: KnownIndaiatubaPlace[]) =>
     places
-      .slice(0, 3)
+      .slice(0, 5)
       .map((place) =>
         buildVoiceCandidate(
           place.id,
@@ -618,8 +748,8 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
 
   // 1. Procura primeiro o nome inteiro / apelido exato falado
   const exactMatches = INDAIATUBA_KNOWN_PLACES.filter((place) => {
-    const normName = normalizeTextKey(place.placeName);
-    const normAliases = place.aliases.map((a) => normalizeTextKey(a));
+    const normName = normalizeVoicePlaceKey(place.placeName);
+    const normAliases = place.aliases.map((a) => normalizeVoicePlaceKey(a));
     if (normName === normQuery) return true;
     return normAliases.some((a) => {
       if (a === 'centro' && !isOnlyCentro) return false;
@@ -650,11 +780,11 @@ function matchKnownIndaiatubaPlaces(query: string): VoicePlaceCandidate[] {
       }
     }
 
-    const normName = normalizeTextKey(place.placeName);
-    const normStreet = normalizeTextKey(place.street);
-    const normNeighborhood = normalizeTextKey(place.neighborhood);
+    const normName = normalizeVoicePlaceKey(place.placeName);
+    const normStreet = normalizeVoicePlaceKey(place.street);
+    const normNeighborhood = normalizeVoicePlaceKey(place.neighborhood);
     const normAliases = place.aliases
-      .map((a) => normalizeTextKey(a))
+      .map((a) => normalizeVoicePlaceKey(a))
       .filter((a) => isOnlyCentro || a !== 'centro');
 
     let matchedTokens = 0;
@@ -894,7 +1024,7 @@ export async function searchVoiceDestinationPlaces(
     } catch {}
   }
 
-  return candidates.slice(0, 3);
+  return candidates.slice(0, 5);
 }
 
 /**

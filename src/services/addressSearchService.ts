@@ -220,15 +220,135 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
   },
   {
     id: 'ind-haoc-1',
-    label: 'Av. Francisco de Paula Leite, 399 - Jardim Santa Cruz, Indaiatuba-SP (HAOC)',
+    label: 'Av. Francisco de Paula Leite, 399 - Jardim Santa Cruz, Indaiatuba-SP (Hospital Augusto de Oliveira Camargo / HAOC)',
     mainText: 'Av. Francisco de Paula Leite, 399',
-    secondaryText: 'Jardim Santa Cruz, Indaiatuba - SP • Hospital HAOC',
-    placeName: 'Hospital HAOC',
+    secondaryText: 'Jardim Santa Cruz, Indaiatuba - SP • Hospital Augusto de Oliveira Camargo / HAOC',
+    placeName: 'Hospital Augusto de Oliveira Camargo / HAOC',
     streetName: 'Av. Francisco de Paula Leite',
     streetNumber: '399',
     neighborhood: 'Jardim Santa Cruz',
     lat: -23.0890,
     lng: -47.2135,
+  },
+  {
+    id: 'ind-upa-1',
+    label: 'Av. Eng. Fábio Roberto Barnabé, 6020 - Jardim Morada do Sol, Indaiatuba-SP (UPA Indaiatuba)',
+    mainText: 'Av. Eng. Fábio Roberto Barnabé, 6020',
+    secondaryText: 'Jardim Morada do Sol, Indaiatuba - SP • UPA Indaiatuba • Hospital',
+    placeName: 'UPA Indaiatuba',
+    streetName: 'Av. Eng. Fábio Roberto Barnabé',
+    streetNumber: '6020',
+    neighborhood: 'Jardim Morada do Sol',
+    lat: -23.1165,
+    lng: -47.2395,
+  },
+  {
+    id: 'ind-santa-ignes-1',
+    label: 'Av. Presidente Vargas, 1591 - Cidade Nova, Indaiatuba-SP (Hospital Santa Ignês)',
+    mainText: 'Av. Presidente Vargas, 1591',
+    secondaryText: 'Cidade Nova, Indaiatuba - SP • Hospital Santa Ignês • Santa Inês',
+    placeName: 'Hospital Santa Ignês',
+    streetName: 'Av. Presidente Vargas',
+    streetNumber: '1591',
+    neighborhood: 'Cidade Nova',
+    lat: -23.0845,
+    lng: -47.2001,
+  },
+  {
+    id: 'ind-day-hospital-1',
+    label: 'Av. Fábio Ferraz Bicudo, 293 - Jardim Esplanada, Indaiatuba-SP (Indaiatuba Day Hospital)',
+    mainText: 'Av. Fábio Ferraz Bicudo, 293',
+    secondaryText: 'Jardim Esplanada, Indaiatuba - SP • Indaiatuba Day Hospital',
+    placeName: 'Indaiatuba Day Hospital',
+    streetName: 'Av. Fábio Ferraz Bicudo',
+    streetNumber: '293',
+    neighborhood: 'Jardim Esplanada',
+    lat: -23.08633,
+    lng: -47.23662,
+  },
+  {
+    id: 'ind-hospital-dia-1',
+    label: 'Av. Visconde de Indaiatuba, 199 - Vila Vitória, Indaiatuba-SP (Hospital Dia)',
+    mainText: 'Av. Visconde de Indaiatuba, 199',
+    secondaryText: 'Vila Vitória, Indaiatuba - SP • Hospital Dia',
+    placeName: 'Hospital Dia',
+    streetName: 'Av. Visconde de Indaiatuba',
+    streetNumber: '199',
+    neighborhood: 'Vila Vitória',
+    lat: -23.0912,
+    lng: -47.2065,
+  },
+  {
+    id: 'ind-mcdonalds-jaragua-1',
+    label: "Rua Quinze de Novembro, 1200 - Centro, Indaiatuba-SP (McDonald's Shopping Jaraguá)",
+    mainText: 'Rua Quinze de Novembro, 1200',
+    secondaryText: "Centro, Indaiatuba - SP • McDonald's Shopping Jaraguá • Méqui",
+    placeName: "McDonald's Shopping Jaraguá",
+    streetName: 'Rua Quinze de Novembro',
+    streetNumber: '1200',
+    neighborhood: 'Centro',
+    lat: -23.0872,
+    lng: -47.2143,
+  },
+  {
+    id: 'ind-mcdonalds-polo-1',
+    label: "Alameda Filtros Mann, 670 - Jardim Tropical, Indaiatuba-SP (McDonald's Polo Shopping)",
+    mainText: 'Alameda Filtros Mann, 670',
+    secondaryText: "Jardim Tropical, Indaiatuba - SP • McDonald's Polo Shopping • Méqui",
+    placeName: "McDonald's Polo Shopping",
+    streetName: 'Alameda Filtros Mann',
+    streetNumber: '670',
+    neighborhood: 'Jardim Tropical',
+    lat: -23.0682,
+    lng: -47.2024,
+  },
+  {
+    id: 'ind-burger-king-polo-1',
+    label: 'Alameda Filtros Mann, 670 - Jardim Tropical, Indaiatuba-SP (Burger King Polo Shopping)',
+    mainText: 'Alameda Filtros Mann, 670',
+    secondaryText: 'Jardim Tropical, Indaiatuba - SP • Burger King Polo Shopping',
+    placeName: 'Burger King Polo Shopping',
+    streetName: 'Alameda Filtros Mann',
+    streetNumber: '670',
+    neighborhood: 'Jardim Tropical',
+    lat: -23.0682,
+    lng: -47.2024,
+  },
+  {
+    id: 'ind-burger-king-jaragua-1',
+    label: 'Rua Quinze de Novembro, 1200 - Centro, Indaiatuba-SP (Burger King Shopping Jaraguá)',
+    mainText: 'Rua Quinze de Novembro, 1200',
+    secondaryText: 'Centro, Indaiatuba - SP • Burger King Shopping Jaraguá',
+    placeName: 'Burger King Shopping Jaraguá',
+    streetName: 'Rua Quinze de Novembro',
+    streetNumber: '1200',
+    neighborhood: 'Centro',
+    lat: -23.0872,
+    lng: -47.2143,
+  },
+  {
+    id: 'ind-burger-king-parque-1',
+    label: 'Av. Eng. Fábio Roberto Barnabé, 1517 - Jardim Tancredo Neves, Indaiatuba-SP (Burger King Parque Ecológico)',
+    mainText: 'Av. Eng. Fábio Roberto Barnabé, 1517',
+    secondaryText: 'Jardim Tancredo Neves, Indaiatuba - SP • Burger King Parque Ecológico',
+    placeName: 'Burger King Parque Ecológico',
+    streetName: 'Av. Eng. Fábio Roberto Barnabé',
+    streetNumber: '1517',
+    neighborhood: 'Jardim Tancredo Neves',
+    lat: -23.0975,
+    lng: -47.2185,
+  },
+  {
+    id: 'ind-casarao-cafe-1',
+    label: 'Av. Coronel Antônio Estanislau do Amaral, 1771 - Jardim Juliana, Indaiatuba-SP (Casarão Café Colonial)',
+    mainText: 'Av. Coronel Antônio Estanislau do Amaral, 1771',
+    secondaryText: 'Jardim Juliana, Indaiatuba - SP • Casarão Café Colonial',
+    placeName: 'Casarão Café Colonial',
+    streetName: 'Av. Coronel Antônio Estanislau do Amaral',
+    streetNumber: '1771',
+    neighborhood: 'Jardim Juliana',
+    lat: -23.08009,
+    lng: -47.18099,
   },
   {
     id: 'ind-rodov-1',
@@ -296,14 +416,13 @@ export async function searchAddressAutocomplete(query: string): Promise<AddressS
   const lowerQuery = trimmed.toLowerCase();
   const queryNumber = extractAddressNumber(trimmed);
 
-  // 1. Filtra primeiro no banco local enriquecido de Indaiatuba
+  // 1. Filtra primeiro no banco local enriquecido de Indaiatuba (sem diferenciar acentos/apóstrofos)
+  const normQuery = normalizeTextKey(lowerQuery).replace(/['’]/g, '');
   const localMatches = POPULAR_DATABASE_LOCATIONS.filter((loc) => {
-    return (
-      loc.label.toLowerCase().includes(lowerQuery) ||
-      loc.mainText.toLowerCase().includes(lowerQuery) ||
-      loc.secondaryText.toLowerCase().includes(lowerQuery) ||
-      (loc.streetName && loc.streetName.toLowerCase().includes(lowerQuery))
-    );
+    const haystack = normalizeTextKey(
+      `${loc.label} ${loc.mainText} ${loc.secondaryText} ${loc.placeName || ''} ${loc.streetName || ''}`
+    ).replace(/['’]/g, '');
+    return haystack.includes(normQuery);
   });
 
   // 2. Consulta Nominatim Search com filtro estrito de Indaiatuba:
