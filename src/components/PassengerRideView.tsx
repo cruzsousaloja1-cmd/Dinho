@@ -79,6 +79,7 @@ import {
 import {
   VOICE_NOT_UNDERSTOOD_MESSAGE,
   VOICE_PLACE_NOT_FOUND_MESSAGE,
+  cancelVoiceFeedbackPtBr,
   ensureMicrophonePermission,
   searchVoiceDestinationPlaces,
   speakVoiceFeedbackPtBr,
@@ -346,10 +347,21 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [voiceOriginCandidate, setVoiceOriginCandidate] = useState<VoicePlaceCandidate | null>(null);
   const [voiceErrorMessage, setVoiceErrorMessage] = useState('');
   const stopVoiceCaptureRef = useRef<(() => void) | null>(null);
+  const voiceAttemptIdRef = useRef(0);
+  const voiceHasTranscriptAttemptRef = useRef<number | null>(null);
+  const voiceFoundDestAttemptRef = useRef<number | null>(null);
+  const voiceErrorSpokenAttemptRef = useRef<number | null>(null);
+  const voiceStatusRef = useRef<'idle' | 'listening' | 'searching' | 'confirm' | 'error'>('idle');
+
+  useEffect(() => {
+    voiceStatusRef.current = voiceStatus;
+  }, [voiceStatus]);
 
   useEffect(() => {
     clearSavedPickupGpsStorage();
     return () => {
+      voiceAttemptIdRef.current += 1;
+      cancelVoiceFeedbackPtBr();
       if (stopVoiceCaptureRef.current) {
         stopVoiceCaptureRef.current();
         stopVoiceCaptureRef.current = null;
@@ -688,6 +700,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Cancelar captura / cartão de voz e ir digitar manualmente
   const handleSwitchVoiceToTyping = () => {
+    voiceAttemptIdRef.current += 1;
+    cancelVoiceFeedbackPtBr();
     if (stopVoiceCaptureRef.current) {
       stopVoiceCaptureRef.current();
       stopVoiceCaptureRef.current = null;
@@ -705,15 +719,28 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Cancelar captura de voz ativa
   const handleCancelVoiceListening = () => {
+    voiceAttemptIdRef.current += 1;
+    cancelVoiceFeedbackPtBr();
     if (stopVoiceCaptureRef.current) {
       stopVoiceCaptureRef.current();
       stopVoiceCaptureRef.current = null;
     }
+    setVoiceErrorMessage('');
     setVoiceInterimText('');
     setVoiceDestCandidates([]);
     setSelectedVoiceCandidateIdx(0);
     setVoiceOriginCandidate(null);
     setVoiceStatus('idle');
+  };
+
+  // Fala aviso de erro no máximo 1 vez por tentativa, nunca se já houve resultado certo
+  const speakVoiceErrorOnce = (attemptId: number, text: string, isNotUnderstood = false) => {
+    if (attemptId !== voiceAttemptIdRef.current) return;
+    if (voiceFoundDestAttemptRef.current === attemptId) return;
+    if (isNotUnderstood && voiceHasTranscriptAttemptRef.current === attemptId) return;
+    if (voiceErrorSpokenAttemptRef.current === attemptId) return;
+    voiceErrorSpokenAttemptRef.current = attemptId;
+    speakVoiceFeedbackPtBr(text);
   };
 
   // Iniciar pedido de corrida por voz (pt-BR)
@@ -723,16 +750,17 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       return;
     }
 
+    const attemptId = ++voiceAttemptIdRef.current;
+    voiceHasTranscriptAttemptRef.current = null;
+    voiceFoundDestAttemptRef.current = null;
+    voiceErrorSpokenAttemptRef.current = null;
+
     if (stopVoiceCaptureRef.current) {
       stopVoiceCaptureRef.current();
       stopVoiceCaptureRef.current = null;
     }
 
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {}
+    cancelVoiceFeedbackPtBr();
 
     setVoiceErrorMessage('');
     setVoiceInterimText('');
@@ -743,24 +771,37 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setVoiceStatus('listening');
 
     const perm = await ensureMicrophonePermission();
+    if (attemptId !== voiceAttemptIdRef.current) return;
+
     if (perm === 'denied') {
       setVoiceStatus('error');
       setVoiceErrorMessage(
         `${VOICE_NOT_UNDERSTOOD_MESSAGE} Permita o acesso ao microfone no navegador.`
       );
-      speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+      speakVoiceErrorOnce(attemptId, VOICE_NOT_UNDERSTOOD_MESSAGE, true);
       return;
     }
 
     stopVoiceCaptureRef.current = startPortugueseVoiceCapture({
       onListeningStart: () => {
+        if (attemptId !== voiceAttemptIdRef.current) return;
+        setVoiceErrorMessage('');
         setVoiceStatus('listening');
       },
       onInterimText: (interim) => {
+        if (attemptId !== voiceAttemptIdRef.current) return;
+        if (interim.trim()) {
+          cancelVoiceFeedbackPtBr();
+          setVoiceErrorMessage('');
+        }
         setVoiceInterimText(interim);
       },
       onResult: async (parsed: ParsedVoiceRideCommand) => {
+        if (attemptId !== voiceAttemptIdRef.current) return;
+        voiceHasTranscriptAttemptRef.current = attemptId;
         stopVoiceCaptureRef.current = null;
+        cancelVoiceFeedbackPtBr();
+        setVoiceErrorMessage('');
         setVoiceInterimText('');
         setVoiceSpokenText(parsed.rawTranscript);
         setVoiceStatus('searching');
@@ -773,25 +814,41 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             searchVoiceDestinationPlaces(parsed.destinationText),
           ]);
 
+          if (attemptId !== voiceAttemptIdRef.current) return;
+
           if (!destResults || destResults.length === 0) {
             setVoiceStatus('error');
             setVoiceErrorMessage(VOICE_PLACE_NOT_FOUND_MESSAGE);
-            speakVoiceFeedbackPtBr(VOICE_PLACE_NOT_FOUND_MESSAGE);
+            speakVoiceErrorOnce(attemptId, VOICE_PLACE_NOT_FOUND_MESSAGE, false);
             return;
           }
 
+          voiceFoundDestAttemptRef.current = attemptId;
+          cancelVoiceFeedbackPtBr();
+          setVoiceErrorMessage('');
           setVoiceOriginCandidate(originResults[0] || null);
           setVoiceDestCandidates(destResults.slice(0, 3));
           setSelectedVoiceCandidateIdx(destResults.length === 1 ? 0 : -1);
           setVoiceStatus('confirm');
         } catch {
+          if (attemptId !== voiceAttemptIdRef.current) return;
           setVoiceStatus('error');
           setVoiceErrorMessage(VOICE_PLACE_NOT_FOUND_MESSAGE);
-          speakVoiceFeedbackPtBr(VOICE_PLACE_NOT_FOUND_MESSAGE);
+          speakVoiceErrorOnce(attemptId, VOICE_PLACE_NOT_FOUND_MESSAGE, false);
         }
       },
       onError: (reason) => {
         stopVoiceCaptureRef.current = null;
+        // Ignora qualquer erro que chegar após nova tentativa, fala reconhecida ou destino encontrado
+        if (
+          attemptId !== voiceAttemptIdRef.current ||
+          voiceHasTranscriptAttemptRef.current === attemptId ||
+          voiceFoundDestAttemptRef.current === attemptId ||
+          voiceStatusRef.current === 'searching' ||
+          voiceStatusRef.current === 'confirm'
+        ) {
+          return;
+        }
         setVoiceInterimText('');
         setVoiceStatus('error');
         const msg =
@@ -799,7 +856,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             ? `${VOICE_NOT_UNDERSTOOD_MESSAGE} Permita o acesso ao microfone no navegador.`
             : VOICE_NOT_UNDERSTOOD_MESSAGE;
         setVoiceErrorMessage(msg);
-        speakVoiceFeedbackPtBr(VOICE_NOT_UNDERSTOOD_MESSAGE);
+        speakVoiceErrorOnce(attemptId, VOICE_NOT_UNDERSTOOD_MESSAGE, true);
       },
     });
   };
@@ -812,6 +869,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       handleSwitchVoiceToTyping();
       return;
     }
+    voiceAttemptIdRef.current += 1;
+    cancelVoiceFeedbackPtBr();
+    setVoiceErrorMessage('');
 
     if (voiceOriginCandidate) {
       setPickup({
@@ -2480,7 +2540,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           )}
 
           {/* Erro / Não entendi */}
-          {voiceStatus === 'error' && (
+          {voiceStatus === 'error' && voiceDestCandidates.length === 0 && (
             <div className="mt-2.5 p-3.5 bg-amber-50 border-2 border-amber-500 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in shadow-sm">
               <div className="flex items-start gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />

@@ -751,6 +751,18 @@ export async function searchVoiceDestinationPlaces(
 }
 
 /**
+ * Interrompe imediatamente qualquer fala de feedback em andamento (ex: aviso de erro).
+ */
+export function cancelVoiceFeedbackPtBr(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {}
+}
+
+/**
  * Fala uma mensagem curta em Português do Brasil (para feedback direto de voz ao passageiro)
  */
 export function speakVoiceFeedbackPtBr(text: string): void {
@@ -836,6 +848,8 @@ export function startPortugueseVoiceCapture(
 
   let settled = false;
   let manuallyCancelled = false;
+  let hasFinalResult = false;
+  let errorDispatched = false;
   let latestTranscript = '';
   let recognition: any = null;
   let safetyTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -856,6 +870,35 @@ export function startPortugueseVoiceCapture(
     }
   };
 
+  const emitErrorOnce = (reason: 'not-understood' | 'permission-denied' | 'unsupported') => {
+    if (manuallyCancelled || hasFinalResult || errorDispatched) return;
+    errorDispatched = true;
+    settled = true;
+    cleanup();
+    callbacks.onError(reason);
+  };
+
+  const tryResolveTranscript = (rawText?: string): boolean => {
+    if (settled || manuallyCancelled || hasFinalResult) return false;
+    const candidate = (rawText ?? latestTranscript).trim();
+    if (!candidate) return false;
+
+    const parsed = parseBrazilianVoiceRideCommand(candidate);
+    if (!parsed.destinationText) return false;
+
+    hasFinalResult = true;
+    settled = true;
+    cleanup();
+    cancelVoiceFeedbackPtBr();
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch {}
+    }
+    callbacks.onResult(parsed);
+    return true;
+  };
+
   try {
     recognition = new SpeechRecognitionCtor();
     recognition.lang = 'pt-BR';
@@ -864,11 +907,12 @@ export function startPortugueseVoiceCapture(
     recognition.maxAlternatives = 3;
 
     recognition.onstart = () => {
+      if (settled || manuallyCancelled) return;
       callbacks.onListeningStart?.();
     };
 
     recognition.onresult = (event: any) => {
-      if (settled || manuallyCancelled) return;
+      if (settled || manuallyCancelled || hasFinalResult) return;
       let finalChunk = '';
       let interimChunk = '';
 
@@ -889,76 +933,73 @@ export function startPortugueseVoiceCapture(
       }
 
       if (finalChunk.trim()) {
-        settled = true;
-        cleanup();
-        try {
-          recognition.stop();
-        } catch {}
-        const parsed = parseBrazilianVoiceRideCommand(finalChunk.trim());
-        if (!parsed.destinationText) {
-          callbacks.onError('not-understood');
-        } else {
-          callbacks.onResult(parsed);
+        if (!tryResolveTranscript(finalChunk.trim())) {
+          // Se o trecho final só tinha palavras de intenção (sem destino), tenta o acumulado ou reporta erro uma vez
+          if (!tryResolveTranscript()) {
+            emitErrorOnce('not-understood');
+          }
         }
       }
     };
 
     recognition.onnomatch = () => {
-      if (settled || manuallyCancelled) return;
-      settled = true;
-      cleanup();
-      callbacks.onError('not-understood');
+      if (settled || manuallyCancelled || hasFinalResult) return;
+      if (tryResolveTranscript()) return;
+      emitErrorOnce('not-understood');
     };
 
     recognition.onerror = (event: any) => {
-      if (settled || manuallyCancelled) return;
-      settled = true;
-      cleanup();
+      if (settled || manuallyCancelled || hasFinalResult) return;
       const errCode = String(event?.error || '').toLowerCase();
-      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-        callbacks.onError('permission-denied');
-      } else {
-        callbacks.onError('not-understood');
+
+      // Se já houver fala transcrita, ignora erros tardios de microfone (no-speech, aborted, audio-capture, etc.)
+      if (latestTranscript.trim()) {
+        if (tryResolveTranscript()) return;
       }
+
+      if (
+        errCode === 'aborted' ||
+        errCode === 'no-speech' ||
+        errCode === 'audio-capture'
+      ) {
+        if (latestTranscript.trim()) {
+          return;
+        }
+        emitErrorOnce('not-understood');
+        return;
+      }
+
+      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+        emitErrorOnce('permission-denied');
+        return;
+      }
+
+      emitErrorOnce('not-understood');
     };
 
     recognition.onend = () => {
-      if (settled || manuallyCancelled) return;
-      settled = true;
-      cleanup();
-      if (latestTranscript.trim()) {
-        const parsed = parseBrazilianVoiceRideCommand(latestTranscript.trim());
-        if (parsed.destinationText) {
-          callbacks.onResult(parsed);
-          return;
-        }
-      }
-      callbacks.onError('not-understood');
+      if (settled || manuallyCancelled || hasFinalResult) return;
+      if (tryResolveTranscript()) return;
+      emitErrorOnce('not-understood');
     };
 
     safetyTimeout = setTimeout(() => {
-      if (settled || manuallyCancelled) return;
-      settled = true;
-      try {
-        recognition.stop();
-      } catch {}
-      cleanup();
-      if (latestTranscript.trim()) {
-        const parsed = parseBrazilianVoiceRideCommand(latestTranscript.trim());
-        if (parsed.destinationText) {
-          callbacks.onResult(parsed);
-          return;
-        }
+      if (settled || manuallyCancelled || hasFinalResult) return;
+      if (tryResolveTranscript()) return;
+      if (recognition) {
+        try {
+          recognition.stop();
+        } catch {}
       }
-      callbacks.onError('not-understood');
+      emitErrorOnce('not-understood');
     }, 10000);
 
     recognition.start();
   } catch {
-    if (!settled && !manuallyCancelled) {
-      settled = true;
-      cleanup();
-      callbacks.onError('not-understood');
+    if (!settled && !manuallyCancelled && !hasFinalResult) {
+      if (!tryResolveTranscript()) {
+        emitErrorOnce('not-understood');
+      }
     }
   }
 
