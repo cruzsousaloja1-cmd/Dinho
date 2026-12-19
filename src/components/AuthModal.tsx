@@ -674,7 +674,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   >
                     <option value="confort">RACE Confort (R$ 3,50/km)</option>
                     <option value="economica">RACE Econômica (R$ 2,50/km)</option>
-                    <option value="moto_passageiro">RACE Moto Passageiro</option>
                     <option value="moto_entrega">RACE Flash Entrega</option>
                   </select>
                 </div>

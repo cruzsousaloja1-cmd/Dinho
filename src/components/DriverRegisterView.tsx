@@ -478,7 +478,6 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
             >
               <option value="economica">RACE Econômica (Carro Hatch/Sedã)</option>
               <option value="confort">RACE Confort (Sedã Médio/SUV)</option>
-              <option value="moto_passageiro">RACE Moto Passageiro</option>
               <option value="moto_entrega">RACE Flash (Entregas)</option>
             </select>
           </div>

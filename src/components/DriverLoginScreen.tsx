@@ -830,7 +830,7 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
                       Cadastro de Motoboy
                     </h3>
                     <p className="text-xs text-zinc-400 font-medium">
-                      Moto táxi ou entregas &bull; Aprovação ADM
+                      Entregas &bull; Aprovação ADM
                     </p>
                   </div>
                 </div>

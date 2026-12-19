@@ -102,7 +102,7 @@ export const MotoboyRegisterView: React.FC<MotoboyRegisterViewProps> = ({
         return;
       }
 
-      // Cria conta de Motoboy Parceiro (RACE Flash Entregas & Moto Passageiro)
+      // Cria conta de Motoboy Parceiro (RACE Flash Entregas)
       const newMotoboy: Driver = {
         id: '',
         name: cleanName,
