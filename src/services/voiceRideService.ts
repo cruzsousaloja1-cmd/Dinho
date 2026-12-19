@@ -546,7 +546,7 @@ const INDAIATUBA_KNOWN_PLACES: KnownIndaiatubaPlace[] = [
     aliases: ['bar do bode', 'bode', 'restaurante bar do bode'],
     street: 'Av. Higienópolis',
     number: '421',
-    neighborhood: 'Itaici',
+    neighborhood: 'Jardim Paulista II',
     lat: -23.0945,
     lng: -47.1645,
   },
@@ -818,7 +818,8 @@ function buildVoiceCandidate(
   houseNumber: string,
   neighborhood: string,
   lat: number,
-  lng: number
+  lng: number,
+  allowMissingNeighborhood = false
 ): VoicePlaceCandidate | null {
   const cleanRoad =
     street
@@ -828,20 +829,26 @@ function buildVoiceCandidate(
   const safeNumber = (houseNumber || '').trim();
   const rawNeighborhood = (neighborhood || '').trim();
 
-  if (!cleanRoad || !safeNumber || !rawNeighborhood) {
+  if (!cleanRoad || !safeNumber) {
     return null;
   }
 
-  const correctedNeighborhood = correctNeighborhoodForIndaiatubaStreet(
-    cleanRoad,
-    rawNeighborhood
-  );
-  if (!correctedNeighborhood) {
+  if (!rawNeighborhood && !allowMissingNeighborhood) {
+    return null;
+  }
+
+  const correctedNeighborhood = rawNeighborhood
+    ? correctNeighborhoodForIndaiatubaStreet(cleanRoad, rawNeighborhood)
+    : '';
+
+  if (!correctedNeighborhood && !allowMissingNeighborhood) {
     return null;
   }
 
   const streetWithNumber = `${cleanRoad}, ${safeNumber}`;
-  const fullAddress = `${streetWithNumber} - ${correctedNeighborhood}, Indaiatuba`;
+  const fullAddress = correctedNeighborhood
+    ? `${streetWithNumber} - ${correctedNeighborhood}, Indaiatuba`
+    : `${streetWithNumber}, Indaiatuba`;
 
   return {
     id,
@@ -869,7 +876,8 @@ function knownPlacesToCandidates(places: KnownIndaiatubaPlace[]): VoicePlaceCand
         place.number,
         place.neighborhood,
         place.lat,
-        place.lng
+        place.lng,
+        true
       )
     )
     .filter((item): item is VoicePlaceCandidate => item !== null);

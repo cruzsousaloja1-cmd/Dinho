@@ -2583,9 +2583,11 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                           <p className="text-sm font-bold text-slate-800 leading-snug whitespace-normal break-words">
                             {cand.streetWithNumber}
                           </p>
-                          <p className="text-[13px] sm:text-sm font-black text-emerald-900 leading-snug whitespace-normal break-words">
-                            Bairro: {cand.neighborhood}
-                          </p>
+                          {cand.neighborhood && (
+                            <p className="text-[13px] sm:text-sm font-black text-emerald-900 leading-snug whitespace-normal break-words">
+                              Bairro: {cand.neighborhood}
+                            </p>
+                          )}
                         </div>
                         {voiceDestCandidates.length > 1 && (
                           <span

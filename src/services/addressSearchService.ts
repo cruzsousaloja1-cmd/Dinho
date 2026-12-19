@@ -357,13 +357,13 @@ export const POPULAR_DATABASE_LOCATIONS: AddressSuggestion[] = [
   },
   {
     id: 'ind-bar-do-bode-1',
-    label: 'Av. Higienópolis, 421 - Itaici, Indaiatuba-SP (Bar do Bode)',
+    label: 'Av. Higienópolis, 421 - Jardim Paulista II, Indaiatuba-SP (Bar do Bode)',
     mainText: 'Av. Higienópolis, 421',
-    secondaryText: 'Itaici, Indaiatuba - SP • Bar do Bode',
+    secondaryText: 'Jardim Paulista II, Indaiatuba - SP • Bar do Bode',
     placeName: 'Bar do Bode',
     streetName: 'Av. Higienópolis',
     streetNumber: '421',
-    neighborhood: 'Itaici',
+    neighborhood: 'Jardim Paulista II',
     lat: -23.0945,
     lng: -47.1645,
   },
@@ -555,18 +555,27 @@ export async function searchAddressAutocomplete(query: string): Promise<AddressS
 
   // 1. Filtra primeiro no banco local enriquecido de Indaiatuba + lugares aprovados pelo ADM (sem diferenciar acentos/apóstrofos)
   await loadApprovedReferencePlaces();
-  const approvedSuggestions: AddressSuggestion[] = getApprovedReferencePlacesSync().map((p) => ({
-    id: p.id,
-    label: `${p.street}, ${p.number} - ${p.neighborhood}, Indaiatuba-SP (${p.placeName})`,
-    mainText: `${p.street}, ${p.number}`,
-    secondaryText: `${p.neighborhood}, Indaiatuba - SP • ${p.placeName} ${p.searchTerm !== p.placeName ? `• ${p.searchTerm}` : ''}`.trim(),
-    placeName: p.placeName,
-    streetName: p.street,
-    streetNumber: p.number,
-    neighborhood: p.neighborhood,
-    lat: p.lat,
-    lng: p.lng,
-  }));
+  const approvedSuggestions: AddressSuggestion[] = getApprovedReferencePlacesSync().map((p) => {
+    const cleanNeighborhood = (p.neighborhood || '').trim();
+    const label = cleanNeighborhood
+      ? `${p.street}, ${p.number} - ${cleanNeighborhood}, Indaiatuba-SP (${p.placeName})`
+      : `${p.street}, ${p.number}, Indaiatuba-SP (${p.placeName})`;
+    const secondaryPrefix = cleanNeighborhood
+      ? `${cleanNeighborhood}, Indaiatuba - SP`
+      : 'Indaiatuba - SP';
+    return {
+      id: p.id,
+      label,
+      mainText: `${p.street}, ${p.number}`,
+      secondaryText: `${secondaryPrefix} • ${p.placeName} ${p.searchTerm !== p.placeName ? `• ${p.searchTerm}` : ''}`.trim(),
+      placeName: p.placeName,
+      streetName: p.street,
+      streetNumber: p.number,
+      neighborhood: cleanNeighborhood,
+      lat: p.lat,
+      lng: p.lng,
+    };
+  });
 
   const normQuery = normalizeTextKey(lowerQuery).replace(/['’]/g, '');
   const localMatches = [...approvedSuggestions, ...POPULAR_DATABASE_LOCATIONS].filter((loc) => {
