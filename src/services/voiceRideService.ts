@@ -831,11 +831,54 @@ export function speakVoiceFeedbackPtBr(text: string): void {
   } catch {}
 }
 
+let micPermissionGrantedCache = false;
+let activeRecognitionStopFn: (() => void) | null = null;
+let lastRecognitionStoppedAt = 0;
+
 /**
- * Verifica/solicita permissão de microfone do navegador
+ * Encerra imediatamente qualquer sessão ativa de reconhecimento de voz.
+ */
+export function stopActiveVoiceRecognition(): void {
+  if (activeRecognitionStopFn) {
+    const stop = activeRecognitionStopFn;
+    activeRecognitionStopFn = null;
+    try {
+      stop();
+    } catch {}
+  }
+}
+
+/**
+ * Verifica/solicita permissão de microfone do navegador.
+ * Após a primeira liberação, evita reabrir getUserMedia a cada nova tentativa
+ * para não travar o microfone no Chrome/Android ao trocar o destino.
  */
 export async function ensureMicrophonePermission(): Promise<'granted' | 'denied' | 'unavailable'> {
-  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+  if (typeof navigator === 'undefined') {
+    return 'unavailable';
+  }
+
+  try {
+    if (navigator.permissions?.query) {
+      const status = await navigator.permissions.query({
+        name: 'microphone' as PermissionName,
+      });
+      if (status.state === 'granted') {
+        micPermissionGrantedCache = true;
+        return 'granted';
+      }
+      if (status.state === 'denied') {
+        micPermissionGrantedCache = false;
+        return 'denied';
+      }
+    }
+  } catch {}
+
+  if (micPermissionGrantedCache) {
+    return 'granted';
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
     return 'unavailable';
   }
 
@@ -846,6 +889,9 @@ export async function ensureMicrophonePermission(): Promise<'granted' | 'denied'
         track.stop();
       } catch {}
     });
+    micPermissionGrantedCache = true;
+    // Pequena pausa para o Android/Chrome liberar o microfone antes de iniciar o SpeechRecognition
+    await new Promise((resolve) => setTimeout(resolve, 150));
     return 'granted';
   } catch (err: any) {
     const errName = String(err?.name || '').toLowerCase();
@@ -854,6 +900,7 @@ export async function ensureMicrophonePermission(): Promise<'granted' | 'denied'
       errName.includes('permissiondenied') ||
       errName.includes('security')
     ) {
+      micPermissionGrantedCache = false;
       return 'denied';
     }
     return 'unavailable';
@@ -866,12 +913,15 @@ export function isSpeechRecognitionSupported(): boolean {
 }
 
 /**
- * Inicia sessão única de reconhecimento de voz em pt-BR
+ * Inicia sessão única de reconhecimento de voz em pt-BR.
+ * Encerra automaticamente qualquer sessão anterior antes de iniciar.
  * Retorna função de cancelamento seguro.
  */
 export function startPortugueseVoiceCapture(
   callbacks: VoiceRecognitionCallbacks
 ): () => void {
+  stopActiveVoiceRecognition();
+
   if (typeof window === 'undefined') {
     callbacks.onError('unsupported');
     return () => {};
@@ -889,11 +939,17 @@ export function startPortugueseVoiceCapture(
   let manuallyCancelled = false;
   let hasFinalResult = false;
   let errorDispatched = false;
+  let retriedStart = false;
   let latestTranscript = '';
   let recognition: any = null;
   let safetyTimeout: ReturnType<typeof setTimeout> | null = null;
+  let startDelayTimer: ReturnType<typeof setTimeout> | null = null;
 
   const cleanup = () => {
+    if (startDelayTimer) {
+      clearTimeout(startDelayTimer);
+      startDelayTimer = null;
+    }
     if (safetyTimeout) {
       clearTimeout(safetyTimeout);
       safetyTimeout = null;
@@ -907,12 +963,16 @@ export function startPortugueseVoiceCapture(
         recognition.onend = null;
       } catch {}
     }
+    if (activeRecognitionStopFn === cancelSession) {
+      activeRecognitionStopFn = null;
+    }
   };
 
   const emitErrorOnce = (reason: 'not-understood' | 'permission-denied' | 'unsupported') => {
     if (manuallyCancelled || hasFinalResult || errorDispatched) return;
     errorDispatched = true;
     settled = true;
+    lastRecognitionStoppedAt = Date.now();
     cleanup();
     callbacks.onError(reason);
   };
@@ -927,6 +987,7 @@ export function startPortugueseVoiceCapture(
 
     hasFinalResult = true;
     settled = true;
+    lastRecognitionStoppedAt = Date.now();
     cleanup();
     cancelVoiceFeedbackPtBr();
     if (recognition) {
@@ -938,113 +999,128 @@ export function startPortugueseVoiceCapture(
     return true;
   };
 
-  try {
-    recognition = new SpeechRecognitionCtor();
-    recognition.lang = 'pt-BR';
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 3;
+  const startRecognitionInstance = () => {
+    if (settled || manuallyCancelled || hasFinalResult) return;
+    try {
+      recognition = new SpeechRecognitionCtor();
+      recognition.lang = 'pt-BR';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
 
-    recognition.onstart = () => {
-      if (settled || manuallyCancelled) return;
-      callbacks.onListeningStart?.();
-    };
+      recognition.onstart = () => {
+        if (settled || manuallyCancelled) return;
+        callbacks.onListeningStart?.();
+      };
 
-    recognition.onresult = (event: any) => {
-      if (settled || manuallyCancelled || hasFinalResult) return;
-      let finalChunk = '';
-      let interimChunk = '';
+      recognition.onresult = (event: any) => {
+        if (settled || manuallyCancelled || hasFinalResult) return;
+        let finalChunk = '';
+        let interimChunk = '';
 
-      for (let i = 0; i < event.results.length; i++) {
-        const result = event.results[i];
-        const text = result?.[0]?.transcript || '';
-        if (result.isFinal) {
-          finalChunk += `${text} `;
-        } else {
-          interimChunk += `${text} `;
-        }
-      }
-
-      const combined = (finalChunk || interimChunk).trim();
-      if (combined) {
-        latestTranscript = combined;
-        callbacks.onInterimText?.(combined);
-      }
-
-      if (finalChunk.trim()) {
-        if (!tryResolveTranscript(finalChunk.trim())) {
-          // Se o trecho final só tinha palavras de intenção (sem destino), tenta o acumulado ou reporta erro uma vez
-          if (!tryResolveTranscript()) {
-            emitErrorOnce('not-understood');
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result?.[0]?.transcript || '';
+          if (result.isFinal) {
+            finalChunk += `${text} `;
+          } else {
+            interimChunk += `${text} `;
           }
         }
-      }
-    };
 
-    recognition.onnomatch = () => {
-      if (settled || manuallyCancelled || hasFinalResult) return;
-      if (tryResolveTranscript()) return;
-      emitErrorOnce('not-understood');
-    };
+        const combined = (finalChunk || interimChunk).trim();
+        if (combined) {
+          latestTranscript = combined;
+          callbacks.onInterimText?.(combined);
+        }
 
-    recognition.onerror = (event: any) => {
-      if (settled || manuallyCancelled || hasFinalResult) return;
-      const errCode = String(event?.error || '').toLowerCase();
+        if (finalChunk.trim()) {
+          if (!tryResolveTranscript(finalChunk.trim())) {
+            // Se o trecho final só tinha palavras de intenção (sem destino), tenta o acumulado ou reporta erro uma vez
+            if (!tryResolveTranscript()) {
+              emitErrorOnce('not-understood');
+            }
+          }
+        }
+      };
 
-      // Se já houver fala transcrita, ignora erros tardios de microfone (no-speech, aborted, audio-capture, etc.)
-      if (latestTranscript.trim()) {
+      recognition.onnomatch = () => {
+        if (settled || manuallyCancelled || hasFinalResult) return;
         if (tryResolveTranscript()) return;
-      }
+        emitErrorOnce('not-understood');
+      };
 
-      if (
-        errCode === 'aborted' ||
-        errCode === 'no-speech' ||
-        errCode === 'audio-capture'
-      ) {
+      recognition.onerror = (event: any) => {
+        if (settled || manuallyCancelled || hasFinalResult) return;
+        const errCode = String(event?.error || '').toLowerCase();
+
+        // Se já houver fala transcrita, ignora erros tardios de microfone (no-speech, aborted, audio-capture, etc.)
         if (latestTranscript.trim()) {
+          if (tryResolveTranscript()) return;
+        }
+
+        if (
+          errCode === 'aborted' ||
+          errCode === 'no-speech' ||
+          errCode === 'audio-capture'
+        ) {
+          if (latestTranscript.trim()) {
+            return;
+          }
+          emitErrorOnce('not-understood');
+          return;
+        }
+
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          micPermissionGrantedCache = false;
+          emitErrorOnce('permission-denied');
+          return;
+        }
+
+        emitErrorOnce('not-understood');
+      };
+
+      recognition.onend = () => {
+        if (settled || manuallyCancelled || hasFinalResult) return;
+        if (tryResolveTranscript()) return;
+        emitErrorOnce('not-understood');
+      };
+
+      safetyTimeout = setTimeout(() => {
+        if (settled || manuallyCancelled || hasFinalResult) return;
+        if (tryResolveTranscript()) return;
+        if (recognition) {
+          try {
+            recognition.stop();
+          } catch {}
+        }
+        emitErrorOnce('not-understood');
+      }, 10000);
+
+      recognition.start();
+    } catch {
+      if (!settled && !manuallyCancelled && !hasFinalResult) {
+        if (tryResolveTranscript()) return;
+        if (!retriedStart) {
+          retriedStart = true;
+          cleanup();
+          activeRecognitionStopFn = cancelSession;
+          startDelayTimer = setTimeout(() => {
+            startDelayTimer = null;
+            startRecognitionInstance();
+          }, 200);
           return;
         }
         emitErrorOnce('not-understood');
-        return;
-      }
-
-      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-        emitErrorOnce('permission-denied');
-        return;
-      }
-
-      emitErrorOnce('not-understood');
-    };
-
-    recognition.onend = () => {
-      if (settled || manuallyCancelled || hasFinalResult) return;
-      if (tryResolveTranscript()) return;
-      emitErrorOnce('not-understood');
-    };
-
-    safetyTimeout = setTimeout(() => {
-      if (settled || manuallyCancelled || hasFinalResult) return;
-      if (tryResolveTranscript()) return;
-      if (recognition) {
-        try {
-          recognition.stop();
-        } catch {}
-      }
-      emitErrorOnce('not-understood');
-    }, 10000);
-
-    recognition.start();
-  } catch {
-    if (!settled && !manuallyCancelled && !hasFinalResult) {
-      if (!tryResolveTranscript()) {
-        emitErrorOnce('not-understood');
       }
     }
-  }
+  };
 
-  return () => {
+  const cancelSession = () => {
+    if (manuallyCancelled && settled) return;
     manuallyCancelled = true;
     settled = true;
+    lastRecognitionStoppedAt = Date.now();
     cleanup();
     if (recognition) {
       try {
@@ -1056,4 +1132,18 @@ export function startPortugueseVoiceCapture(
       }
     }
   };
+
+  activeRecognitionStopFn = cancelSession;
+
+  const elapsedSinceLastStop = Date.now() - lastRecognitionStoppedAt;
+  if (lastRecognitionStoppedAt > 0 && elapsedSinceLastStop < 180) {
+    startDelayTimer = setTimeout(() => {
+      startDelayTimer = null;
+      startRecognitionInstance();
+    }, 180 - elapsedSinceLastStop);
+  } else {
+    startRecognitionInstance();
+  }
+
+  return cancelSession;
 }
