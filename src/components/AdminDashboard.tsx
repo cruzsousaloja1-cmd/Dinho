@@ -1373,7 +1373,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (currentEmail && targetEmail && currentEmail === targetEmail) return true;
     if (currentLogin && targetLogin && currentLogin === targetLogin) return true;
     if (targetId === '33' && targetIsAdmin) return true;
-    if (targetEmail === 'admin@race.com.br') return true;
+    if (targetEmail === 'admin@race.com.br' || isPrimaryAdmEmail(targetEmail)) return true;
     return false;
   };
 
@@ -1451,14 +1451,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         },
       });
 
-      if (!res.success) {
+      if (!res.success || !res.usuariosDeleted || !res.authDeleted) {
         if (res.selfDelete) {
           setDeleteUserError(null);
           setDeleteConfirmTarget(null);
           showToast(res.error || SELF_ADMIN_DELETE_ERROR);
           return;
         }
-        const errMsg = 'Não foi possível excluir. Tente de novo.';
+        const errMsg = res.error || 'Não foi possível excluir. Tente de novo.';
         setDeleteUserError(errMsg);
         showToast(errMsg);
         return;
@@ -1563,10 +1563,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setSelectedAdminUserDetail(null);
       }
       setDeleteConfirmTarget(null);
-      showToast(`🗑️ Cadastro de ${target.name} excluído do Supabase com sucesso!`);
+      showToast(`Cadastro excluído: ${target.name}.`);
       await fetchSupabaseUsuarios();
-    } catch {
-      const errMsg = 'Não foi possível excluir. Tente de novo.';
+    } catch (err: any) {
+      const errMsg = err?.message || 'Não foi possível excluir. Tente de novo.';
       setDeleteUserError(errMsg);
       showToast(errMsg);
     } finally {
@@ -6154,10 +6154,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
             <div className="text-center space-y-2">
               <h4 className="font-heading font-black text-slate-950 text-lg">
-                Excluir Condutor?
+                Excluir Cadastro?
               </h4>
               <p className="text-xs sm:text-sm text-slate-700 font-medium leading-relaxed">
-                Tem certeza que deseja excluir <strong>{deleteConfirmTarget.name}</strong>? Essa ação apaga do Supabase e não tem volta!
+                Tem certeza que quer excluir <strong>{deleteConfirmTarget.name}</strong>? Essa pessoa poderá se cadastrar de novo.
               </p>
               {deleteConfirmTarget.email && (
                 <p className="text-xs text-slate-500 font-mono">

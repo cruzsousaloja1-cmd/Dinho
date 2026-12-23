@@ -6722,13 +6722,16 @@ export const SELF_ADMIN_DELETE_ERROR = 'Você não pode apagar seu próprio ADM.
 export interface DeleteUserCompleteResult {
   success: boolean;
   selfDelete?: boolean;
+  usuariosDeleted?: boolean;
   authDeleted?: boolean;
   error?: string;
 }
 
 /**
- * Exclui completamente 1 cadastro do Supabase (usuarios + corridas + pagamentos + bônus R$10/R$50 + motoristas + avaliacoes + auth.users).
- * Nunca permite apagar o próprio ADM logado (incluindo ADM José ID 33 / admin@race.com.br).
+ * Exclui completamente 1 cadastro via Edge Function segura `excluir-usuario` no Supabase
+ * (indicações e dados ligados -> tabela usuarios -> Supabase Authentication).
+ * Só retorna success: true depois de apagar dos dois lugares.
+ * Nunca permite apagar a conta ADM principal ou o próprio ADM logado.
  */
 export async function deleteUserCompleteAdminSupabase(params: {
   id?: string | number;
@@ -6737,19 +6740,6 @@ export async function deleteUserCompleteAdminSupabase(params: {
   authUid?: string;
   currentAdmin?: { id?: string | number; email?: string; login?: string } | null;
 }): Promise<DeleteUserCompleteResult> {
-  const isMissingTableErr = (err: any): boolean => {
-    if (!err) return false;
-    const code = String(err.code || '').toUpperCase();
-    const msg = String(err.message || '').toLowerCase();
-    return (
-      code === '42P01' ||
-      code === 'PGRST205' ||
-      (msg.includes('relation') && msg.includes('does not exist')) ||
-      msg.includes('could not find the table') ||
-      msg.includes('schema cache')
-    );
-  };
-
   try {
     const cleanEmail = String(params.email || '').trim().toLowerCase();
     const cleanLogin = String(params.login || '').trim().toLowerCase();
@@ -6758,374 +6748,129 @@ export async function deleteUserCompleteAdminSupabase(params: {
         ? Number(String(params.id).trim())
         : null;
 
-    const currentAdminId = params.currentAdmin?.id !== undefined && params.currentAdmin?.id !== null
-      ? String(params.currentAdmin.id).trim()
-      : '';
+    const currentAdminId =
+      params.currentAdmin?.id !== undefined && params.currentAdmin?.id !== null
+        ? String(params.currentAdmin.id).trim()
+        : '';
     const currentAdminEmail = String(params.currentAdmin?.email || '').trim().toLowerCase();
     const currentAdminLogin = String(params.currentAdmin?.login || '').trim().toLowerCase();
 
-    // Busca registro completo no banco para ter id, email, login, auth_uid e tipo exatos
-    let targetRow: any = null;
-    try {
-      if (numericId !== null) {
-        const { data } = await selectSafeUsuariosRows((q) => q.eq('id', numericId).limit(1));
-        if (data && data.length > 0) targetRow = data[0];
-      }
-      if (!targetRow && cleanEmail) {
-        targetRow = await getUsuarioSupabase(cleanEmail).catch(() => null);
-      }
-    } catch {}
-
-    const targetId = targetRow?.id !== undefined && targetRow?.id !== null ? Number(targetRow.id) : numericId;
-    const targetEmail = String(targetRow?.['e-mail'] || targetRow?.email || cleanEmail || '').trim().toLowerCase();
-    const targetLogin = String(targetRow?.login || cleanLogin || '').trim().toLowerCase();
-    const targetAuthUid = String(targetRow?.auth_uid || params.authUid || '').trim();
-    const targetTipoLower = String(targetRow?.tipo || '').trim().toLowerCase();
-    const isTargetAdmin =
-      targetTipoLower === 'adm' ||
-      targetTipoLower === 'admin' ||
-      targetTipoLower === 'administrador' ||
-      targetEmail === 'admin@race.com.br';
-
-    // Verifica sessão autenticada atual
-    let sessionEmail = currentAdminEmail;
-    let sessionAccessToken = '';
-    try {
-      const [{ data: authData }, { data: sessionRes }] = await Promise.all([
-        supabase.auth.getUser(),
-        supabase.auth.getSession(),
-      ]);
-      const authJwtEmail = String(authData?.user?.email || '').trim().toLowerCase();
-      if (authJwtEmail) sessionEmail = authJwtEmail;
-      sessionAccessToken = String(sessionRes?.session?.access_token || '').trim();
-      if (targetAuthUid && authData?.user?.id && targetAuthUid === authData.user.id) {
-        return { success: false, selfDelete: true, error: SELF_ADMIN_DELETE_ERROR };
-      }
-    } catch {}
-
+    // Bloqueio imediato da conta ADM principal e autoexclusão
     if (
-      (currentAdminId && targetId !== null && currentAdminId === String(targetId)) ||
-      (currentAdminEmail && targetEmail && currentAdminEmail === targetEmail) ||
-      (sessionEmail && targetEmail && sessionEmail === targetEmail) ||
-      (currentAdminLogin && targetLogin && currentAdminLogin === targetLogin) ||
-      (targetId === 33 && isTargetAdmin) ||
-      targetEmail === 'admin@race.com.br'
+      isLockedAdminEmail(cleanEmail) ||
+      isLockedAdminEmail(cleanLogin) ||
+      (currentAdminId && numericId !== null && currentAdminId === String(numericId)) ||
+      (currentAdminEmail && cleanEmail && currentAdminEmail === cleanEmail) ||
+      (currentAdminLogin && cleanLogin && currentAdminLogin === cleanLogin)
     ) {
       return { success: false, selfDelete: true, error: SELF_ADMIN_DELETE_ERROR };
     }
 
-    // Helper para confirmar se o usuário realmente sumiu de public.usuarios
-    const checkUserStillExistsInUsuarios = async (): Promise<{ exists: boolean; checkError?: string }> => {
-      try {
-        if (targetId !== null) {
-          const { data, error } = await supabase.from('usuarios').select('id').eq('id', targetId).limit(1);
-          if (error) return { exists: false, checkError: error.message };
-          if (Array.isArray(data) && data.length > 0) return { exists: true };
-          return { exists: false };
-        }
-        if (targetEmail) {
-          const knownCols = await getUsuariosTableColumns();
-          const emailCol = knownCols?.has('e-mail') ? 'e-mail' : 'email';
-          const { data, error } = await supabase.from('usuarios').select('id').ilike(emailCol, targetEmail).limit(1);
-          if (error) return { exists: false, checkError: error.message };
-          if (Array.isArray(data) && data.length > 0) return { exists: true };
-        }
-      } catch {}
-      return { exists: false };
-    };
+    // Obtém token real da sessão autenticada do ADM no Supabase Auth
+    const [{ data: authData }, { data: sessionRes }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase.auth.getSession(),
+    ]);
+    const sessionAccessToken = String(sessionRes?.session?.access_token || '').trim();
+    const sessionUid = String(authData?.user?.id || '').trim();
+    const sessionEmail = String(authData?.user?.email || '').trim().toLowerCase();
 
-    // 1. Tenta execução atômica via RPC SECURITY DEFINER (apaga inclusive em auth.users)
-    try {
-      const rpcRes = await supabase.rpc('rpc_admin_delete_user_complete', {
-        p_target_id: targetId,
-        p_target_email: targetEmail || cleanEmail || '',
-      });
-      if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === 'object') {
-        const d = rpcRes.data as any;
-        if (d.selfDelete) {
-          return { success: false, selfDelete: true, error: d.error || SELF_ADMIN_DELETE_ERROR };
-        }
-        if (d.success) {
-          const postRpcCheck = await checkUserStillExistsInUsuarios();
-          if (!postRpcCheck.exists) {
-            if (targetEmail) {
-              removeDriverApprovalLocal(targetEmail);
-            }
-            return {
-              success: true,
-              authDeleted: Number(d.deletedAuth || 0) > 0,
-            };
-          }
-        } else if (d.error) {
-          return { success: false, error: String(d.error) };
-        }
-      }
-    } catch {}
-
-    // 2. Execução direta autenticada como ADM
-    // 2a. Estorna eventual bônus R$10/R$50 pago ao indicante e apaga todos pagamentos/bônus/códigos ligados ao usuário
-    let pagamentosDeleteError: string | null = null;
-    try {
-      const { data: allPayRows, error: payReadErr } = await supabase.from('pagamentos').select('*').limit(1000);
-      if (payReadErr && !isMissingTableErr(payReadErr)) {
-        pagamentosDeleteError = payReadErr.message;
-      }
-      const matchingPayIds: number[] = [];
-      for (const p of allPayRows || []) {
-        const pIdMotoristaStr = p.id_motorista !== undefined && p.id_motorista !== null ? String(p.id_motorista).trim() : '';
-        const pIdMotorista = pIdMotoristaStr && /^\d+$/.test(pIdMotoristaStr) ? Number(pIdMotoristaStr) : null;
-        const pEmailMotorista = String(p.email_motorista || '').trim().toLowerCase();
-        const pChavePix = String(p.chave_pix || '').trim();
-        const pComp = String(p.comprovante_url || '').toLowerCase();
-
-        const isPayeeMatch =
-          (targetId !== null && (pIdMotorista === targetId || pIdMotoristaStr === String(targetId))) ||
-          (targetEmail && pEmailMotorista === targetEmail);
-
-        const isIndicatedBonusMatch =
-          (String(p.tipo || '').toLowerCase() === 'bonus_indicacao' || pChavePix.startsWith('INDICADO')) &&
-          ((targetId !== null &&
-            (pChavePix === `INDICADO:${targetId}` || pComp.includes(`"indicatedid":"${targetId}"`))) ||
-            (targetEmail &&
-              (pChavePix === `INDICADO_EMAIL:${targetEmail}` || pComp.includes(targetEmail))));
-
-        const parsedLink =
-          isInternalReferralMetaRow(p) ? parseReferralLinkChavePix(pChavePix) : null;
-        const isInternalReferralMatch = Boolean(
-          parsedLink &&
-            ((targetId !== null && parsedLink.indicatedId === String(targetId)) ||
-              (targetEmail && parsedLink.email === targetEmail))
-        );
-
-        if (isPayeeMatch || isIndicatedBonusMatch || isInternalReferralMatch) {
-          if (p.id !== undefined && p.id !== null) {
-            matchingPayIds.push(Number(p.id));
-          }
-          if (
-            isIndicatedBonusMatch &&
-            ['pago', 'pago_sexta', 'paid', 'approved'].includes(String(p.status || '').toLowerCase())
-          ) {
-            const val = Number(p.valor || 0);
-            if (val > 0 && pIdMotorista !== null && pIdMotorista !== targetId) {
-              const { data: refRows } = await selectSafeUsuariosRows((q) => q.eq('id', pIdMotorista).limit(1));
-              const refUser = refRows?.[0];
-              if (refUser) {
-                const nextSaldo = Number(Math.max(0, Number(refUser.saldo || 0) - val).toFixed(2));
-                await supabase.from('usuarios').update({ saldo: nextSaldo }).eq('id', refUser.id);
-              }
-            }
-          }
-        }
-      }
-
-      if (matchingPayIds.length > 0) {
-        for (const p of allPayRows || []) {
-          if (
-            String(p?.status || '').trim().toLowerCase() === INTERNAL_REFERRAL_CODE_STATUS &&
-            targetId !== null &&
-            String(p?.id_motorista ?? '').trim() === String(targetId) &&
-            p?.chave_pix
-          ) {
-            await removePublicReferralCodeFile(String(p.chave_pix));
-          }
-        }
-        const { error: delMatchErr } = await supabase.from('pagamentos').delete().in('id', matchingPayIds).select('id');
-        if (delMatchErr && !isMissingTableErr(delMatchErr) && !isMissingColumnError(delMatchErr)) {
-          pagamentosDeleteError = delMatchErr.message;
-        }
-      }
-      if (targetRow?.codigo_indicacao) {
-        await removePublicReferralCodeFile(String(targetRow.codigo_indicacao));
-      }
-      await removePublicReferralLinkFile(targetId, targetEmail);
-      if (targetId !== null) {
-        const resById = await supabase.from('pagamentos').delete().eq('id_motorista', String(targetId)).select('id');
-        if (resById.error && !isMissingTableErr(resById.error) && !isMissingColumnError(resById.error) && !pagamentosDeleteError) {
-          pagamentosDeleteError = resById.error.message;
-        }
-        const resByChave = await supabase.from('pagamentos').delete().eq('chave_pix', `INDICADO:${targetId}`).select('id');
-        if (resByChave.error && !isMissingTableErr(resByChave.error) && !isMissingColumnError(resByChave.error) && !pagamentosDeleteError) {
-          pagamentosDeleteError = resByChave.error.message;
-        }
-      }
-      if (targetEmail) {
-        const resByEmail = await supabase.from('pagamentos').delete().ilike('email_motorista', targetEmail).select('id');
-        if (resByEmail.error && !isMissingTableErr(resByEmail.error) && !isMissingColumnError(resByEmail.error) && !pagamentosDeleteError) {
-          pagamentosDeleteError = resByEmail.error.message;
-        }
-      }
-    } catch (err: any) {
-      if (!pagamentosDeleteError) pagamentosDeleteError = err?.message || 'Erro ao excluir pagamentos.';
-    }
-
-    // 2b. Apaga avaliações ligadas ao usuário (somente se tabela existir)
-    try {
-      for (const emailField of ['email_passageiro', 'email_motorista']) {
-        if (!targetEmail) continue;
-        const r = await supabase.from('avaliacoes').delete().ilike(emailField, targetEmail).select('id');
-        if (r.error && isMissingTableErr(r.error)) break;
-      }
-      if (targetAuthUid) {
-        for (const uidField of ['passageiro_id', 'motorista_id']) {
-          const r = await supabase.from('avaliacoes').delete().eq(uidField, targetAuthUid).select('id');
-          if (r.error && isMissingTableErr(r.error)) break;
-        }
-      }
-    } catch {}
-
-    // 2c. Apaga corridas do usuário nas tabelas Corridas e corridas (usuario_id, passageiro, motorista)
-    let corridasDeleteError: string | null = null;
-    try {
-      for (const corridasTbl of ['Corridas', 'corridas']) {
-        let tableMissing = false;
-        if (targetId !== null) {
-          for (const col of ['usuario_id', 'passageiro_id', 'id_passageiro', 'motorista_id', 'id_motorista']) {
-            const { error } = await supabase.from(corridasTbl).delete().eq(col, targetId).select('id');
-            if (error) {
-              if (isMissingTableErr(error)) {
-                tableMissing = true;
-                break;
-              }
-              if (isMissingColumnError(error)) continue;
-              if (!corridasDeleteError) corridasDeleteError = error.message;
-            }
-          }
-        }
-        if (tableMissing) continue;
-
-        const emailValues = Array.from(new Set([targetEmail, targetLogin].filter(Boolean)));
-        for (const emVal of emailValues) {
-          for (const col of ['email_passageiro', 'email_motorista']) {
-            const { error } = await supabase.from(corridasTbl).delete().ilike(col, emVal).select('id');
-            if (error) {
-              if (isMissingTableErr(error)) {
-                tableMissing = true;
-                break;
-              }
-              if (isMissingColumnError(error)) continue;
-              if (!corridasDeleteError) corridasDeleteError = error.message;
-            }
-          }
-          if (tableMissing) break;
-        }
-      }
-    } catch (err: any) {
-      if (!corridasDeleteError) corridasDeleteError = err?.message || 'Erro ao excluir corridas.';
-    }
-
-    // 2d. Apaga registro operacional de motoristas (se tabela existir)
-    try {
-      if (targetEmail) {
-        const r = await supabase.from('motoristas').delete().ilike('email', targetEmail).select('id');
-        if (!r.error || !isMissingTableErr(r.error)) {
-          if (targetAuthUid) {
-            await supabase.from('motoristas').delete().eq('usuario_id', targetAuthUid).select('id');
-          }
-        }
-      }
-    } catch {}
-
-    // 2e. Apaga o usuário da tabela public.usuarios com confirmação real (.select('id'))
-    let usuarioDeleteError: string | null = null;
-    let deletedUsuariosCount = 0;
-
-    if (targetId !== null) {
-      const { data, error } = await supabase
-        .from('usuarios')
-        .delete()
-        .eq('id', targetId)
-        .select('id');
-      if (error) {
-        usuarioDeleteError = error.message;
-      } else if (Array.isArray(data)) {
-        deletedUsuariosCount += data.length;
-      }
-    }
-
-    if (targetEmail) {
-      const knownCols = await getUsuariosTableColumns();
-      if (!knownCols || knownCols.has('email')) {
-        const { data, error } = await supabase
-          .from('usuarios')
-          .delete()
-          .ilike('email', targetEmail)
-          .select('id');
-        if (error && !isMissingColumnError(error) && !usuarioDeleteError) {
-          usuarioDeleteError = error.message;
-        } else if (Array.isArray(data)) {
-          deletedUsuariosCount += data.length;
-        }
-      }
-      if (!knownCols || knownCols.has('e-mail')) {
-        const { data, error } = await supabase
-          .from('usuarios')
-          .delete()
-          .ilike('e-mail', targetEmail)
-          .select('id');
-        if (error && !isMissingColumnError(error) && !usuarioDeleteError) {
-          usuarioDeleteError = error.message;
-        } else if (Array.isArray(data)) {
-          deletedUsuariosCount += data.length;
-        }
-      }
-    }
-
-    if (usuarioDeleteError) {
-      return { success: false, error: usuarioDeleteError };
-    }
-
-    // Verificação obrigatória pós-DELETE: nunca fingir que excluiu se o cadastro ainda existe (ex: bloqueio silencioso de RLS)
-    const postCheck = await checkUserStillExistsInUsuarios();
-    if (postCheck.checkError) {
-      return { success: false, error: postCheck.checkError };
-    }
-    if (postCheck.exists || (targetRow && deletedUsuariosCount === 0)) {
+    if (!sessionAccessToken) {
       return {
         success: false,
-        error: !sessionAccessToken
-          ? 'Permissão RLS negada no Supabase: sessão Auth do ADM não autenticada (0 linhas removidas de usuarios). Saia e entre novamente no ADM.'
-          : 'Permissão RLS no Supabase bloqueou a exclusão na tabela usuarios (0 linhas removidas). Verifique as políticas DELETE para ADM.',
+        usuariosDeleted: false,
+        authDeleted: false,
+        error: 'Sessão ADM não autenticada no Supabase. Saia e entre novamente como ADM para excluir.',
       };
     }
 
-    if (corridasDeleteError) {
-      return { success: false, error: corridasDeleteError };
-    }
-    if (pagamentosDeleteError) {
-      return { success: false, error: pagamentosDeleteError };
-    }
-
-    // 2f. Tenta excluir também do Supabase Auth via endpoint do servidor (quando SUPABASE_SERVICE_ROLE_KEY estiver configurada)
-    let authDeleted = false;
-    if (sessionAccessToken && (targetAuthUid || targetEmail)) {
-      try {
-        const basePath = typeof window !== 'undefined' && window.location.pathname.startsWith('/Dinho') ? '/Dinho' : '';
-        const authRes = await fetch(`${basePath}/api/admin/delete-auth-user`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${sessionAccessToken}`,
-          },
-          body: JSON.stringify({
-            authUid: targetAuthUid || undefined,
-            email: targetEmail || undefined,
-          }),
-        });
-        if (authRes.ok) {
-          const authJson = (await authRes.json().catch(() => null)) as { deleted?: boolean } | null;
-          authDeleted = Boolean(authJson?.deleted);
-        }
-      } catch {}
+    if (
+      (params.authUid && sessionUid && params.authUid.trim() === sessionUid) ||
+      (sessionEmail && cleanEmail && sessionEmail === cleanEmail)
+    ) {
+      return { success: false, selfDelete: true, error: SELF_ADMIN_DELETE_ERROR };
     }
 
-    if (targetEmail) {
-      removeDriverApprovalLocal(targetEmail);
+    const edgeUrl = `${SUPABASE_URL}/functions/v1/excluir-usuario`;
+    let res: Response;
+    try {
+      res = await fetch(edgeUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionAccessToken}`,
+          apikey: SUPABASE_ANON_KEY,
+        },
+        body: JSON.stringify({
+          id: numericId,
+          email: cleanEmail || undefined,
+          login: cleanLogin || undefined,
+          authUid: String(params.authUid || '').trim() || undefined,
+        }),
+      });
+    } catch {
+      return {
+        success: false,
+        usuariosDeleted: false,
+        authDeleted: false,
+        error:
+          'Não foi possível conectar à Edge Function excluir-usuario no Supabase. Verifique se ela está publicada.',
+      };
     }
 
-    return { success: true, authDeleted };
+    const data = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      selfDelete?: boolean;
+      usuariosDeleted?: boolean;
+      authDeleted?: boolean;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !data || data.success !== true) {
+      if (data?.selfDelete) {
+        return {
+          success: false,
+          selfDelete: true,
+          usuariosDeleted: Boolean(data.usuariosDeleted),
+          authDeleted: Boolean(data.authDeleted),
+          error: data.error || SELF_ADMIN_DELETE_ERROR,
+        };
+      }
+      return {
+        success: false,
+        usuariosDeleted: Boolean(data?.usuariosDeleted),
+        authDeleted: Boolean(data?.authDeleted),
+        error:
+          data?.error ||
+          (res.status === 404
+            ? 'Edge Function excluir-usuario não encontrada no Supabase. Publique a função antes de excluir.'
+            : 'Erro ao excluir cadastro no Supabase (tabela usuarios e/ou Authentication).'),
+      };
+    }
+
+    if (data.usuariosDeleted !== true || data.authDeleted !== true) {
+      return {
+        success: false,
+        usuariosDeleted: Boolean(data.usuariosDeleted),
+        authDeleted: Boolean(data.authDeleted),
+        error: 'A exclusão não foi confirmada nos dois lugares (usuarios e Authentication). Tente novamente.',
+      };
+    }
+
+    if (cleanEmail) {
+      removeDriverApprovalLocal(cleanEmail);
+    }
+
+    return {
+      success: true,
+      usuariosDeleted: true,
+      authDeleted: true,
+    };
   } catch (err: any) {
     return {
       success: false,
+      usuariosDeleted: false,
+      authDeleted: false,
       error: err?.message || 'Erro ao excluir usuário no Supabase.',
     };
   }
@@ -7133,7 +6878,7 @@ export async function deleteUserCompleteAdminSupabase(params: {
 
 export async function deleteUsuarioSupabase(params: { id?: string | number; email?: string }): Promise<boolean> {
   const res = await deleteUserCompleteAdminSupabase(params);
-  return res.success;
+  return res.success && res.usuariosDeleted === true && res.authDeleted === true;
 }
 
 export async function zerarDadosTesteSupabase(): Promise<{ success: boolean; error?: string }> {
@@ -7916,6 +7661,7 @@ export async function saveCorridaSupabase(
       rating_dado: ride.ratingGivenToDriver ?? null,
       comentario: ride.ratingComment ?? null,
       detalhe_problema: (ride as any).issueComment ?? null,
+      detalhes_modalidade: ride.modalityDetails ? JSON.stringify(ride.modalityDetails) : '',
       codigo_confirmacao: ride.confirmationCode || '',
       asaas_payment_id: ride.asaasPaymentId || '',
       asaas_status: isCash ? 'DINHEIRO' : isCreditOnly ? 'CREDITO' : (ride.asaasStatus || 'PENDING'),
@@ -7961,6 +7707,7 @@ export async function saveCorridaSupabase(
       'id_passageiro',
       'id_motorista',
       'detalhe_problema',
+      'detalhes_modalidade',
       'comentario',
       'rating_dado',
       'forma_pagamento',

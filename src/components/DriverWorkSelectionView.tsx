@@ -320,7 +320,9 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
   const hasInitialProfilePhoto = Boolean(currentUser.avatar || currentUser.driverData?.avatar);
 
   const [stage, setStage] = useState<'select_category' | 'fill_details'>(
-    skipToDocuments || hasExistingVehicleSetup || isRejectedResubmission
+    hideCurrentModality && !skipToDocuments && !isRejectedResubmission
+      ? 'select_category'
+      : skipToDocuments || hasExistingVehicleSetup || isRejectedResubmission
       ? 'fill_details'
       : 'select_category'
   );

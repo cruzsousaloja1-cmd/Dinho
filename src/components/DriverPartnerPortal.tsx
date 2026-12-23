@@ -613,7 +613,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       if (!isSearchingRideStatus(candidate.status)) return;
       if (!isRidePaidOrConfirmedCash(candidate)) return;
       if (!doesRideMatchDriverCategory(candidate)) return;
-      if (!isDeliveryRideCompleteForDriver(candidate)) return;
       const key = getRideUniqueKey(candidate);
       if (dismissedRideIdsRef.current.has(key)) return;
 
@@ -654,7 +653,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               isSearchingRideStatus(r.status) &&
               isRidePaidOrConfirmedCash(r) &&
               doesRideMatchDriverCategory(r) &&
-              isDeliveryRideCompleteForDriver(r) &&
               !dismissedRideIdsRef.current.has(getRideUniqueKey(r))
           ) || null;
         if (firstOpen) {
@@ -1962,7 +1960,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     isSearchingRideStatus(activeRide.status) &&
     isRidePaidOrConfirmedCash(activeRide) &&
     doesRideMatchDriverCategory(activeRide) &&
-    isDeliveryRideCompleteForDriver(activeRide) &&
     !dismissedRideIdsRef.current.has(getRideUniqueKey(activeRide))
       ? activeRide
       : null;
