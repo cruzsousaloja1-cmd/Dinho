@@ -1292,23 +1292,27 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
     setIsSubmittingRide(true);
     try {
+      const friendlyErr = 'Não conseguimos chamar agora. Tente de novo.';
       const startResult = await onStartRide(newRide);
       if (startResult === false) {
-        setPaymentBlockedError('Não foi possível gravar a corrida no Supabase. Tente novamente.');
+        setPaymentBlockedError(friendlyErr);
         return false;
       }
       if (startResult && typeof startResult === 'object' && startResult.success === false) {
-        setPaymentBlockedError(
-          startResult.error || 'Não foi possível gravar a corrida no Supabase. Tente novamente.'
-        );
+        const rawErr = String(startResult.error || '').trim();
+        const isTechnical =
+          !rawErr ||
+          /supabase|pgrst|schema cache|could not find|permission denied|row-level|rls|bigint|column|network|fetch|failed/i.test(
+            rawErr
+          );
+        setPaymentBlockedError(isTechnical ? friendlyErr : rawErr);
         return false;
       }
       setPaymentBlockedError(null);
       return true;
     } catch (err: any) {
-      setPaymentBlockedError(
-        err?.message || 'Erro ao gravar a corrida no Supabase. Tente novamente.'
-      );
+      console.warn('Erro ao chamar corrida:', err?.message || err);
+      setPaymentBlockedError('Não conseguimos chamar agora. Tente de novo.');
       return false;
     } finally {
       setIsSubmittingRide(false);

@@ -1263,7 +1263,6 @@ export default function App() {
   ): Promise<{ success: boolean; error?: string; ride?: Ride }> => {
     if (passengerDebt.isBlocked && passengerDebt.debtAmount > 0) {
       const debtMsg = `Quite o valor de R$ ${passengerDebt.debtAmount.toFixed(2).replace('.', ',')} via PIX Asaas antes de solicitar nova corrida.`;
-      triggerPush('Conta bloqueada por dívida em aberto', debtMsg, 'financial');
       return { success: false, error: debtMsg };
     }
     const isCash = ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro';
@@ -1277,7 +1276,6 @@ export default function App() {
 
     if (!isCash && !isCreditCovered && (!isAsaasConfirmed || ride.paymentStatus !== 'paid')) {
       const payMsg = 'Aguarde a confirmação real do pagamento no Asaas (PIX ou Cartão) ou escolha Dinheiro.';
-      triggerPush('Pague primeiro para chamar o motorista', payMsg, 'ride');
       return { success: false, error: payMsg };
     }
 
@@ -1296,10 +1294,10 @@ export default function App() {
 
     const saveRes = await saveCorridaSupabase(startedRide, currentUser);
     if (!saveRes.success) {
-      const errorMsg =
-        saveRes.error || 'Não foi possível gravar a corrida no Supabase. Tente novamente.';
-      triggerPush('Erro ao registrar corrida', errorMsg, 'ride');
-      return { success: false, error: errorMsg };
+      if (saveRes.error && saveRes.error !== 'Não conseguimos chamar agora. Tente de novo.') {
+        console.warn('Erro ao registrar corrida:', saveRes.error);
+      }
+      return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
     }
 
     const syncedRide: Ride = {
@@ -1638,7 +1636,11 @@ export default function App() {
       );
       return;
     }
-    handleStartRide(ride);
+    void handleStartRide(ride).then((res) => {
+      if (!res.success && res.error) {
+        triggerPush('Não foi possível chamar', res.error, 'ride');
+      }
+    });
   };
 
   // Map interaction

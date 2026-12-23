@@ -672,8 +672,9 @@ serve(async (req: Request) => {
       }
     }
 
-    // 5c. corridas (e Corridas se existir)
-    for (const table of ["corridas", "Corridas"]) {
+    // 5c. corridas
+    {
+      const table = "corridas";
       let tableMissing = false;
       if (targetId !== null) {
         for (const col of [
@@ -706,37 +707,38 @@ serve(async (req: Request) => {
           }
         }
       }
-      if (tableMissing) continue;
 
-      const emailValues = Array.from(
-        new Set([targetEmail, targetLogin].filter(Boolean))
-      );
-      for (const emVal of emailValues) {
-        const escaped = escapeIlikeExact(emVal);
-        for (const col of ["email_passageiro", "email_motorista"]) {
-          const { error } = await adminClient
-            .from(table)
-            .delete()
-            .ilike(col, escaped);
-          if (error) {
-            if (isMissingTableErr(error)) {
-              tableMissing = true;
-              break;
+      if (!tableMissing) {
+        const emailValues = Array.from(
+          new Set([targetEmail, targetLogin].filter(Boolean))
+        );
+        for (const emVal of emailValues) {
+          const escaped = escapeIlikeExact(emVal);
+          for (const col of ["email_passageiro", "email_motorista"]) {
+            const { error } = await adminClient
+              .from(table)
+              .delete()
+              .ilike(col, escaped);
+            if (error) {
+              if (isMissingTableErr(error)) {
+                tableMissing = true;
+                break;
+              }
+              if (isMissingColumnErr(error)) continue;
+              return jsonResponse(
+                req,
+                {
+                  success: false,
+                  usuariosDeleted: false,
+                  authDeleted: false,
+                  error: `Erro ao excluir corridas (${table}): ${error.message}`,
+                },
+                500
+              );
             }
-            if (isMissingColumnErr(error)) continue;
-            return jsonResponse(
-              req,
-              {
-                success: false,
-                usuariosDeleted: false,
-                authDeleted: false,
-                error: `Erro ao excluir corridas (${table}): ${error.message}`,
-              },
-              500
-            );
           }
+          if (tableMissing) break;
         }
-        if (tableMissing) break;
       }
     }
 

@@ -7738,7 +7738,6 @@ export async function saveCorridaSupabase(
       }
 
       const msg = error.message || '';
-      const lowerMsg = msg.toLowerCase();
       let changed = false;
       for (const col of optionalCols) {
         if (col in payload && msg.includes(col)) {
@@ -7774,22 +7773,15 @@ export async function saveCorridaSupabase(
       if (changed) continue;
 
       console.warn('Erro Supabase ao gravar corrida:', msg);
-      const isRlsErr =
-        error.code === '42501' ||
-        lowerMsg.includes('row-level security') ||
-        lowerMsg.includes('permission denied');
-      const readableError = isRlsErr
-        ? `Permissão bloqueada (RLS) ao gravar corrida no Supabase: ${msg}`
-        : `Erro ao gravar corrida no Supabase: ${msg || 'falha desconhecida'}`;
-      return { success: false, error: readableError };
+      return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
     }
 
-    return { success: false, error: 'Não foi possível gravar a corrida no Supabase.' };
+    return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
   } catch (err: any) {
     console.warn('Erro ao salvar corrida no Supabase:', err?.message || err);
     return {
       success: false,
-      error: err?.message || 'Erro ao gravar corrida no Supabase.',
+      error: 'Não conseguimos chamar agora. Tente de novo.',
     };
   }
 }
@@ -8853,17 +8845,15 @@ export async function checkAndAwardReferralBonusSupabase(params: {
 }
 
 async function fetchFinalizedCorridasRawForReferralsSupabase(): Promise<any[]> {
-  for (const tableName of ['corridas', 'Corridas']) {
-    try {
-      const { data, error } = await supabase.from(tableName).select('*').limit(1000);
-      if (!error && Array.isArray(data)) {
-        return data.filter((c: any) => {
-          const st = String(c?.status || '').trim().toLowerCase();
-          return st === 'finalizada' || st === 'completed';
-        });
-      }
-    } catch {}
-  }
+  try {
+    const { data, error } = await supabase.from('corridas').select('*').limit(1000);
+    if (!error && Array.isArray(data)) {
+      return data.filter((c: any) => {
+        const st = String(c?.status || '').trim().toLowerCase();
+        return st === 'finalizada' || st === 'completed';
+      });
+    }
+  } catch {}
   return [];
 }
 
