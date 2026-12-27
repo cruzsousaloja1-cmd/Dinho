@@ -6673,41 +6673,84 @@ function sanitizePublicOnlineDriverMarker(d: Driver): Driver {
 
 export async function getOnlineDriversFromSupabase(): Promise<Driver[]> {
   try {
-    const rpcRes = await supabase.rpc('rpc_get_online_drivers');
-    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-      return rpcRes.data
-        .filter(isSupabaseDriverRow)
-        .map((row: any) => sanitizePublicOnlineDriverMarker(mapSupabaseRowToDriver(row)))
-        .filter(
-          (d) =>
-            d.approvalStatus === 'aprovado' &&
-            d.status === 'online' &&
-            d.categoryConfigured !== false
-        );
-    }
+    const onlineMap = new Map<string, Driver>();
 
-    // Fallback estrito sem expor CPF/CNH/WhatsApp/e-mail ou outros passageiros
-    const knownCols = await getUsuariosTableColumns();
-    if (knownCols?.has('status') || knownCols?.has('online')) {
-      const { data, error } = await selectSafeUsuariosRows((q) =>
-        knownCols?.has('status') ? q.eq('status', 'online') : q.eq('online', true)
-      );
-      if (!error && Array.isArray(data)) {
-        return data
-          .filter(isSupabaseDriverRow)
-          .map((row) => sanitizePublicOnlineDriverMarker(mapSupabaseRowToDriver(row)))
-          .filter(
-            (d) =>
-              d.approvalStatus === 'aprovado' &&
-              d.status === 'online' &&
-              d.categoryConfigured !== false
-          );
+    const { data: userRows } = await supabase
+      .from('usuarios')
+      .select('*')
+      .or('status.eq.online,online.eq.true');
+
+    if (Array.isArray(userRows)) {
+      for (const u of userRows) {
+        const d = mapSupabaseRowToDriver(u);
+        if (d.status === 'online' || (d as any).online === true || u.status === 'online' || u.online === true) {
+          onlineMap.set(String(d.email || d.id || u.email || u.id), sanitizePublicOnlineDriverMarker(d));
+        }
       }
     }
 
-    return [];
+    const { data: motoRows } = await supabase
+      .from('motoristas')
+      .select('*')
+      .or('status.eq.online,online.eq.true');
+
+    if (Array.isArray(motoRows)) {
+      for (const m of motoRows) {
+        const d = mapSupabaseRowToDriver(m);
+        if (d.status === 'online' || (d as any).online === true || m.status === 'online' || m.online === true) {
+          onlineMap.set(String(d.email || d.id || m.email), sanitizePublicOnlineDriverMarker(d));
+        }
+      }
+    }
+
+    return Array.from(onlineMap.values());
   } catch {
     return [];
+  }
+}
+
+export async function getOnlineDriversDiagnosticSupabase(): Promise<{
+  table: string;
+  filters: string;
+  totalFound: number;
+  drivers: Driver[];
+  rawDbRows: any[];
+  error?: any;
+}> {
+  try {
+    const { data: usuariosData, error: usuariosErr } = await supabase
+      .from('usuarios')
+      .select('*')
+      .limit(100);
+
+    const { data: motoristasData, error: motoristasErr } = await supabase
+      .from('motoristas')
+      .select('*')
+      .limit(100);
+
+    const drivers = await getOnlineDriversFromSupabase();
+    const rawDbRows = [
+      ...(Array.isArray(usuariosData) ? usuariosData.map(u => ({ table: 'usuarios', id: u.id, nome: u.nome || u.name, email: u.email || u['e-mail'], status: u.status, online: u.online, categoria: u.categoria, tipo: u.tipo })) : []),
+      ...(Array.isArray(motoristasData) ? motoristasData.map(m => ({ table: 'motoristas', id: m.id, nome: m.nome || m.name, email: m.email, status: m.status, online: m.online, categoria: m.categoria })) : []),
+    ];
+
+    return {
+      table: 'public.usuarios & public.motoristas',
+      filters: "status.eq.online OR online.eq.true",
+      totalFound: drivers.length,
+      drivers,
+      rawDbRows,
+      error: usuariosErr || motoristasErr || null,
+    };
+  } catch (err: any) {
+    return {
+      table: 'public.usuarios & public.motoristas',
+      filters: 'error',
+      totalFound: 0,
+      drivers: [],
+      rawDbRows: [],
+      error: err,
+    };
   }
 }
 
@@ -7788,17 +7831,15 @@ export async function saveCorridaSupabase(
       if (changed) continue;
 
       console.warn('Erro Supabase ao gravar corrida:', error);
-      const errDetails = `code: ${error.code || 'N/A'}, message: ${error.message || 'N/A'}, details: ${error.details || 'N/A'}, hint: ${error.hint || 'N/A'}`;
-      return { success: false, error: `Não conseguimos chamar agora. Tente de novo.\n${errDetails}` };
+      return { success: false, error: JSON.stringify(error, null, 2) };
     }
 
-    return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
+    return { success: false, error: JSON.stringify({ message: 'Falha ao inserir na tabela corridas após tentativas' }, null, 2) };
   } catch (err: any) {
     console.warn('Erro ao salvar corrida no Supabase:', err?.message || err);
-    const errDetails = `code: ${err?.code || 'N/A'}, message: ${err?.message || err || 'N/A'}, details: ${err?.details || 'N/A'}, hint: ${err?.hint || 'N/A'}`;
     return {
       success: false,
-      error: `Não conseguimos chamar agora. Tente de novo.\n${errDetails}`,
+      error: JSON.stringify(err, null, 2),
     };
   }
 }

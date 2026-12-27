@@ -11,7 +11,7 @@ import { VEHICLE_CATEGORIES, calculateFare, formatBRL, generateUniqueRideConfirm
 import { computePassengerCreditBreakdown } from '../services/promoService';
 import { isAppUserDriver } from '../services/userService';
 import { FINAL_RIDE_MESSAGE, WEEKLY_FEE_TEXT } from '../config/pricing';
-import { fetchUsuarioPhotoByIdentity, normalizeRideCategory, getOnlineDriversFromSupabase } from '../supabase';
+import { fetchUsuarioPhotoByIdentity, normalizeRideCategory, getOnlineDriversDiagnosticSupabase } from '../supabase';
 import { 
   searchAddressAutocomplete, 
   calculateDistanceKm, 
@@ -298,8 +298,11 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     saved: boolean | null;
     rideId?: string;
     error?: any;
+    table: string;
+    filters: string;
     onlineCount: number;
     onlineSummary: string;
+    rawDbRows: any[];
   } | null>(null);
   const [isLoadingAsaas, setIsLoadingAsaas] = useState(false);
   const [isPollingAsaas, setIsPollingAsaas] = useState(false);
@@ -1300,10 +1303,22 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setIsSubmittingRide(true);
     setRideDiagnosticInfo(null);
     try {
-      const onlineDrivers = await getOnlineDriversFromSupabase().catch(() => []);
-      const onlineCount = onlineDrivers.length;
+      const startResult = await onStartRide(newRide);
+      const saved = Boolean(startResult && typeof startResult === 'object' && startResult.success === true);
+      const rideId = startResult && typeof startResult === 'object' ? (startResult as any).id : undefined;
+      const error = startResult && typeof startResult === 'object' && startResult.success === false ? startResult.error : null;
+
+      const diag = await getOnlineDriversDiagnosticSupabase().catch(() => ({
+        table: 'public.usuarios & public.motoristas',
+        filters: 'status.eq.online OR online.eq.true',
+        totalFound: 0,
+        drivers: [],
+        rawDbRows: [],
+      }));
+
+      const onlineCount = diag.totalFound;
       const categoriesCount: Record<string, number> = {};
-      onlineDrivers.forEach(d => {
+      diag.drivers.forEach(d => {
         const cat = d.category || 'desconhecida';
         categoriesCount[cat] = (categoriesCount[cat] || 0) + 1;
       });
@@ -1311,17 +1326,15 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         ? `${onlineCount} online (${Object.entries(categoriesCount).map(([c, n]) => `${c}: ${n}`).join(', ')})`
         : 'NENHUM CONDUTOR ONLINE NO BANCO';
 
-      const startResult = await onStartRide(newRide);
-      const saved = Boolean(startResult && typeof startResult === 'object' && startResult.success === true);
-      const rideId = startResult && typeof startResult === 'object' ? (startResult as any).id : undefined;
-      const error = startResult && typeof startResult === 'object' && startResult.success === false ? startResult.error : null;
-
       setRideDiagnosticInfo({
         saved,
         rideId,
         error,
+        table: diag.table,
+        filters: diag.filters,
         onlineCount,
         onlineSummary,
+        rawDbRows: diag.rawDbRows || [],
       });
 
       if (!saved) {
@@ -1334,10 +1347,13 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       setRideDiagnosticInfo({
         saved: false,
         error: err,
+        table: 'public.usuarios & public.motoristas',
+        filters: 'status.eq.online OR online.eq.true',
         onlineCount: 0,
         onlineSummary: 'NENHUM CONDUTOR ONLINE NO BANCO',
+        rawDbRows: [],
       });
-      setPaymentBlockedError(err?.message || 'Erro ao chamar');
+      setPaymentBlockedError(typeof err === 'string' ? err : JSON.stringify(err, null, 2));
       return false;
     } finally {
       setIsSubmittingRide(false);
@@ -3664,16 +3680,24 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   </div>
                 )}
                 {rideDiagnosticInfo && (
-                  <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-1.5 border border-emerald-500/40 text-left shadow-md">
-                    <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Temporário:</p>
-                    <p>1. Gravou na tabela corridas: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
+                  <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-2 border border-emerald-500/40 text-left shadow-md">
+                    <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real Unificado:</p>
+                    <p>1. Gravou na tabela <strong className="text-white">corridas</strong>: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
                     {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
-                      <div className="bg-rose-950/80 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
-                        <p className="font-bold text-rose-300">2. Erro completo do Supabase:</p>
+                      <div className="bg-rose-950/90 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
+                        <p className="font-bold text-rose-300">Erro Supabase (JSON):</p>
                         <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
                       </div>
                     )}
-                    <p>3. Condutores online encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
+                    <p>2. Tabela consultada: <strong className="text-white">{rideDiagnosticInfo.table}</strong></p>
+                    <p>3. Filtros usados: <strong className="text-white">{rideDiagnosticInfo.filters}</strong></p>
+                    <p>4. Condutores encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
+                    {rideDiagnosticInfo.onlineCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
+                      <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-700 text-[11px] space-y-1 overflow-x-auto">
+                        <p className="font-bold text-amber-300">Valores reais salvos no banco para comparação:</p>
+                        <pre className="text-slate-300 text-[10px]">{JSON.stringify(rideDiagnosticInfo.rawDbRows, null, 2)}</pre>
+                      </div>
+                    )}
                   </div>
                 )}
                 <button
@@ -3779,16 +3803,24 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </div>
               )}
               {rideDiagnosticInfo && (
-                <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-1.5 border border-emerald-500/40 text-left shadow-md">
-                  <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Temporário:</p>
-                  <p>1. Gravou na tabela corridas: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
+                <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-2 border border-emerald-500/40 text-left shadow-md">
+                  <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real Unificado:</p>
+                  <p>1. Gravou na tabela <strong className="text-white">corridas</strong>: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
                   {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
-                    <div className="bg-rose-950/80 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
-                      <p className="font-bold text-rose-300">2. Erro completo do Supabase:</p>
+                    <div className="bg-rose-950/90 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
+                      <p className="font-bold text-rose-300">Erro Supabase (JSON):</p>
                       <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
                     </div>
                   )}
-                  <p>3. Condutores online encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
+                  <p>2. Tabela consultada: <strong className="text-white">{rideDiagnosticInfo.table}</strong></p>
+                  <p>3. Filtros usados: <strong className="text-white">{rideDiagnosticInfo.filters}</strong></p>
+                  <p>4. Condutores encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
+                  {rideDiagnosticInfo.onlineCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
+                    <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-700 text-[11px] space-y-1 overflow-x-auto">
+                      <p className="font-bold text-amber-300">Valores reais salvos no banco para comparação:</p>
+                      <pre className="text-slate-300 text-[10px]">{JSON.stringify(rideDiagnosticInfo.rawDbRows, null, 2)}</pre>
+                    </div>
+                  )}
                 </div>
               )}
 
