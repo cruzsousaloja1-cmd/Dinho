@@ -7772,16 +7772,18 @@ export async function saveCorridaSupabase(
       }
       if (changed) continue;
 
-      console.warn('Erro Supabase ao gravar corrida:', msg);
-      return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
+      console.warn('Erro Supabase ao gravar corrida:', error);
+      const errDetails = `code: ${error.code || 'N/A'}, message: ${error.message || 'N/A'}, details: ${error.details || 'N/A'}, hint: ${error.hint || 'N/A'}`;
+      return { success: false, error: `Não conseguimos chamar agora. Tente de novo.\n${errDetails}` };
     }
 
     return { success: false, error: 'Não conseguimos chamar agora. Tente de novo.' };
   } catch (err: any) {
     console.warn('Erro ao salvar corrida no Supabase:', err?.message || err);
+    const errDetails = `code: ${err?.code || 'N/A'}, message: ${err?.message || err || 'N/A'}, details: ${err?.details || 'N/A'}, hint: ${err?.hint || 'N/A'}`;
     return {
       success: false,
-      error: 'Não conseguimos chamar agora. Tente de novo.',
+      error: `Não conseguimos chamar agora. Tente de novo.\n${errDetails}`,
     };
   }
 }

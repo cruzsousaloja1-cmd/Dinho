@@ -1299,13 +1299,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         return false;
       }
       if (startResult && typeof startResult === 'object' && startResult.success === false) {
-        const rawErr = String(startResult.error || '').trim();
-        const isTechnical =
-          !rawErr ||
-          /supabase|pgrst|schema cache|could not find|permission denied|row-level|rls|bigint|column|network|fetch|failed/i.test(
-            rawErr
-          );
-        setPaymentBlockedError(isTechnical ? friendlyErr : rawErr);
+        setPaymentBlockedError(startResult.error || friendlyErr);
         return false;
       }
       setPaymentBlockedError(null);
@@ -3635,7 +3629,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 {paymentBlockedError && (
                   <div className="bg-rose-50 border-2 border-rose-500 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 text-rose-950 shadow-sm animate-fade-in min-w-0 text-left">
                     <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-                    <span className="text-xs sm:text-sm font-black break-words">{paymentBlockedError}</span>
+                    <span className="text-xs sm:text-sm font-black break-words whitespace-pre-line">{paymentBlockedError}</span>
                   </div>
                 )}
                 <button
@@ -3737,7 +3731,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               {paymentBlockedError && (
                 <div className="bg-rose-50 border-2 border-rose-500 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 text-rose-950 shadow-sm animate-fade-in min-w-0">
                   <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-                  <span className="text-xs sm:text-sm font-black break-words">{paymentBlockedError}</span>
+                  <span className="text-xs sm:text-sm font-black break-words whitespace-pre-line">{paymentBlockedError}</span>
                 </div>
               )}
 
