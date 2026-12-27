@@ -2,7 +2,9 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Driver, Ride, VehicleCategory, PendingPayment, AppUser, UserRole, UserTipo } from '../types';
 import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCode } from '../services/pricingService';
 import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin, isAppUserMotoboy } from '../services/userService';
-import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, updateDriverOnlineStatusDetailedSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
 import {
   calculateRideSplitForDriver,
   getDriverEarningsStatusText,
@@ -358,6 +360,107 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const isMotoboy = isAppUserMotoboy(currentUser, currentDriver);
   const conductorLabel = isMotoboy ? 'Motoboy' : 'Motorista';
   const [onlineBlockNotice, setOnlineBlockNotice] = useState<string | null>(null);
+  const [onlineSyncDiagnostic, setOnlineSyncDiagnostic] = useState<{
+    synced: boolean | null;
+    statusText: string;
+    error?: any;
+  } | null>(null);
+
+  const driverWaitingMapRef = useRef<HTMLDivElement>(null);
+  const driverWaitingMapInstanceRef = useRef<L.Map | null>(null);
+  const driverMarkerRef = useRef<L.Marker | null>(null);
+  const [driverCurrentLat, setDriverCurrentLat] = useState<number>(currentDriver.lat || -23.0902);
+  const [driverCurrentLng, setDriverCurrentLng] = useState<number>(currentDriver.lng || -47.2182);
+
+  useEffect(() => {
+    if (!isOnline || acceptedDriverRide) {
+      if (driverWaitingMapInstanceRef.current) {
+        driverWaitingMapInstanceRef.current.remove();
+        driverWaitingMapInstanceRef.current = null;
+      }
+      return;
+    }
+
+    if (!driverWaitingMapRef.current) return;
+
+    let map = driverWaitingMapInstanceRef.current;
+    if (!map) {
+      map = L.map(driverWaitingMapRef.current, {
+        zoomControl: false,
+        attributionControl: false,
+      }).setView([driverCurrentLat, driverCurrentLng], 15);
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+      }).addTo(map);
+
+      driverWaitingMapInstanceRef.current = map;
+    }
+
+    const updateMarker = (lat: number, lng: number) => {
+      if (!map) return;
+      if (!driverMarkerRef.current) {
+        const icon = L.divIcon({
+          className: 'custom-driver-marker',
+          html: `<div style="background:#ff6a00;color:white;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(0,0,0,0.3);font-weight:900;font-size:14px;border:2px solid white;">🚗</div>`,
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        });
+        driverMarkerRef.current = L.marker([lat, lng], { icon }).addTo(map);
+      } else {
+        driverMarkerRef.current.setLatLng([lat, lng]);
+      }
+    };
+
+    updateMarker(driverCurrentLat, driverCurrentLng);
+
+    const watchId = typeof navigator !== 'undefined' && navigator.geolocation ? navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setDriverCurrentLat(lat);
+        setDriverCurrentLng(lng);
+        updateMarker(lat, lng);
+        if (map && driverWaitingMapInstanceRef.current) {
+          map.panTo([lat, lng], { animate: true });
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    ) : null;
+
+    return () => {
+      if (watchId !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchId);
+      }
+    };
+  }, [isOnline, acceptedDriverRide]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    const interval = setInterval(async () => {
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            setDriverCurrentLat(lat);
+            setDriverCurrentLng(lng);
+            updateDriverOnlineStatusDetailedSupabase({
+              id: currentDriver.id,
+              email: currentDriver.email,
+              status: 'online',
+              lat,
+              lng,
+            }).catch(() => {});
+          },
+          () => {},
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      }
+    }, 12000);
+    return () => clearInterval(interval);
+  }, [isOnline, currentDriver.id, currentDriver.email]);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [isSoundPermissionPromptOpen, setIsSoundPermissionPromptOpen] = useState(false);
   const [isLowVolumeWarning, setIsLowVolumeWarning] = useState(() => isAudioBlockedOrLowVolume());
@@ -601,6 +704,21 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     return normalizeRideCategory(r.category) === normalizeRideCategory(currentDriver.category);
   };
 
+  const handleNewOrFoundRide = (candidate: Ride | null) => {
+    if (!candidate) return;
+    if (!isSearchingRideStatus(candidate.status)) return;
+    if (!isRidePaidOrConfirmedCash(candidate)) return;
+    if (!doesRideMatchDriverCategory(candidate)) return;
+    const key = getRideUniqueKey(candidate);
+    if (dismissedRideIdsRef.current.has(key)) return;
+
+    setCloudSearchingRide(candidate);
+
+    if (!announcedRideIdsRef.current.has(key)) {
+      announcedRideIdsRef.current.add(key);
+    }
+  };
+
   useEffect(() => {
     if (!isOnline || !isCategoryConfigured || !isApprovedDriver || acceptedDriverRide) {
       if (!isOnline || !isCategoryConfigured || !isApprovedDriver) setCloudSearchingRide(null);
@@ -608,29 +726,19 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     }
     let mounted = true;
 
-    const handleNewOrFoundRide = (candidate: Ride | null) => {
-      if (!mounted || !candidate) return;
-      if (!isSearchingRideStatus(candidate.status)) return;
-      if (!isRidePaidOrConfirmedCash(candidate)) return;
-      if (!doesRideMatchDriverCategory(candidate)) return;
-      const key = getRideUniqueKey(candidate);
-      if (dismissedRideIdsRef.current.has(key)) return;
-
-      setCloudSearchingRide(candidate);
-
-      if (!announcedRideIdsRef.current.has(key)) {
-        announcedRideIdsRef.current.add(key);
-      }
+    const safeHandleRide = (candidate: Ride | null) => {
+      if (!mounted) return;
+      handleNewOrFoundRide(candidate);
     };
 
     const unsubscribeRealtime = subscribeToCorridasRealtime({
       onInsert: (newRide) => {
-        handleNewOrFoundRide(newRide);
+        safeHandleRide(newRide);
       },
       onUpdate: (updRide) => {
         if (!mounted) return;
         if (isSearchingRideStatus(updRide.status)) {
-          handleNewOrFoundRide(updRide);
+          safeHandleRide(updRide);
           return;
         }
         setCloudSearchingRide((curr) => {
@@ -656,7 +764,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               !dismissedRideIdsRef.current.has(getRideUniqueKey(r))
           ) || null;
         if (firstOpen) {
-          handleNewOrFoundRide(firstOpen);
+          safeHandleRide(firstOpen);
         } else {
           setCloudSearchingRide(null);
         }
@@ -1440,47 +1548,58 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const raceFee = Math.round(weeklyEarnings * 0.15);
   const driverSavingsVsUber99 = Math.max(0, uberCut - raceFee);
 
-  const executeToggleOnline = (nextStatus: boolean) => {
+  const executeToggleOnline = async (nextStatus: boolean) => {
     const nextStatusStr: 'online' | 'offline' = nextStatus ? 'online' : 'offline';
     if (!nextStatus) {
       stopIncomingCallRingtone();
+      setOnlineSyncDiagnostic({
+        synced: true,
+        statusText: 'ONLINE SALVO NO BANCO: OFFLINE',
+      });
     }
     setIsOnline(nextStatus);
     onUpdateDriver({
       ...currentDriver,
       status: nextStatusStr,
     });
-    updateDriverOnlineStatusSupabase({
+
+    let currentLat = currentDriver.lat || -23.0902;
+    let currentLng = currentDriver.lng || -47.2182;
+
+    if (nextStatus && typeof navigator !== 'undefined' && navigator.geolocation) {
+      try {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 8000 });
+        });
+        currentLat = pos.coords.latitude;
+        currentLng = pos.coords.longitude;
+        setDriverCurrentLat(currentLat);
+        setDriverCurrentLng(currentLng);
+      } catch {}
+    }
+
+    const res = await updateDriverOnlineStatusDetailedSupabase({
       id: currentDriver.id,
       email: currentDriver.email,
       status: nextStatusStr,
-      lat: currentDriver.lat,
-      lng: currentDriver.lng,
-    }).catch(() => {});
+      lat: currentLat,
+      lng: currentLng,
+      approvalStatus: currentDriver.approvalStatus,
+      documentosAceitos: currentDriver.documentosAceitos,
+    });
 
-    if (nextStatus && typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          onUpdateDriver({
-            ...currentDriver,
-            status: 'online',
-            lat,
-            lng,
-          });
-          updateDriverOnlineStatusSupabase({
-            id: currentDriver.id,
-            email: currentDriver.email,
-            status: 'online',
-            lat,
-            lng,
-          }).catch(() => {});
-        },
-        () => {},
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
-    }
+    setOnlineSyncDiagnostic({
+      synced: res.success,
+      statusText: res.success ? 'ONLINE SALVO NO BANCO: SIM' : 'ONLINE SALVO NO BANCO: NÃO',
+      error: res.error,
+    });
+
+    onUpdateDriver({
+      ...currentDriver,
+      status: nextStatusStr,
+      lat: currentLat,
+      lng: currentLng,
+    });
   };
 
   const toggleOnline = () => {
@@ -2623,6 +2742,93 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <div className="mt-4 bg-rose-50 border border-rose-300 text-rose-900 rounded-2xl p-3 text-xs font-bold flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{onlineBlockNotice}</span>
+              </div>
+            )}
+
+            {onlineSyncDiagnostic && (
+              <div className={`mt-4 p-3.5 rounded-2xl text-xs font-mono font-bold border ${onlineSyncDiagnostic.synced ? 'bg-emerald-50 text-emerald-950 border-emerald-300' : 'bg-rose-50 text-rose-950 border-rose-300'}`}>
+                <p className="font-black text-sm mb-1">{onlineSyncDiagnostic.statusText}</p>
+                {!onlineSyncDiagnostic.synced && onlineSyncDiagnostic.error && (
+                  <div className="mt-1 text-[11px] text-rose-900 bg-rose-100 p-2.5 rounded-xl whitespace-pre-wrap overflow-x-auto">
+                    Erro Supabase completo: {typeof onlineSyncDiagnostic.error === 'string' ? onlineSyncDiagnostic.error : JSON.stringify(onlineSyncDiagnostic.error, null, 2)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* MAPA DO CONDUTOR & RADAR QUANDO ONLINE */}
+            {isOnline && !acceptedDriverRide && (
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-md space-y-3 mt-4">
+                <div className="bg-emerald-600 text-white rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs sm:text-sm font-heading font-black">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-white radar-pulse shrink-0" />
+                    <span>ONLINE • {conductorLabel} ativo em Indaiatuba</span>
+                  </div>
+                  <span className="font-mono bg-black/20 px-2.5 py-0.5 rounded-full text-[11px]">GPS Ativo</span>
+                </div>
+
+                <div className="relative w-full h-[320px] sm:h-[380px] rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
+                  <div ref={driverWaitingMapRef} className="w-full h-full z-10" />
+                  <div className="absolute bottom-4 right-4 z-20 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (driverWaitingMapInstanceRef.current) {
+                          driverWaitingMapInstanceRef.current.zoomIn();
+                        }
+                      }}
+                      className="w-10 h-10 rounded-xl bg-white shadow-md border border-slate-300 text-slate-900 font-black text-lg flex items-center justify-center cursor-pointer hover:bg-slate-50 active:scale-95"
+                    >
+                      +
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (driverWaitingMapInstanceRef.current) {
+                          driverWaitingMapInstanceRef.current.zoomOut();
+                        }
+                      }}
+                      className="w-10 h-10 rounded-xl bg-white shadow-md border border-slate-300 text-slate-900 font-black text-lg flex items-center justify-center cursor-pointer hover:bg-slate-50 active:scale-95"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (driverWaitingMapInstanceRef.current && driverCurrentLat && driverCurrentLng) {
+                          driverWaitingMapInstanceRef.current.setView([driverCurrentLat, driverCurrentLng], 16, { animate: true });
+                        }
+                      }}
+                      className="w-10 h-10 rounded-xl bg-amber-500 shadow-md border border-amber-600 text-slate-950 font-black flex items-center justify-center cursor-pointer hover:bg-amber-400 active:scale-95"
+                      title="Centralizar no GPS"
+                    >
+                      📍
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 text-white rounded-2xl p-3.5 flex items-center justify-between gap-3 shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0">
+                      <span className="radar-pulse w-3 h-3 rounded-full bg-emerald-400 block"></span>
+                    </div>
+                    <div>
+                      <h5 className="font-heading font-black text-xs uppercase tracking-wider text-white">Radar de Corridas Ativo</h5>
+                      <p className="text-[11px] text-slate-300 font-bold">
+                        {cloudSearchingRide ? '⚠️ Chamada recebida! Toque para aceitar.' : `Procurando chamadas de ${conductorLabel}...`}
+                      </p>
+                    </div>
+                  </div>
+                  {cloudSearchingRide && (
+                    <button
+                      type="button"
+                      onClick={() => handleNewOrFoundRide(cloudSearchingRide)}
+                      className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 rounded-xl font-heading font-black text-xs shadow-md animate-bounce cursor-pointer shrink-0"
+                    >
+                      VER CHAMADA
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

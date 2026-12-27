@@ -11,7 +11,7 @@ import { VEHICLE_CATEGORIES, calculateFare, formatBRL, generateUniqueRideConfirm
 import { computePassengerCreditBreakdown } from '../services/promoService';
 import { isAppUserDriver } from '../services/userService';
 import { FINAL_RIDE_MESSAGE, WEEKLY_FEE_TEXT } from '../config/pricing';
-import { fetchUsuarioPhotoByIdentity, normalizeRideCategory } from '../supabase';
+import { fetchUsuarioPhotoByIdentity, normalizeRideCategory, getOnlineDriversFromSupabase } from '../supabase';
 import { 
   searchAddressAutocomplete, 
   calculateDistanceKm, 
@@ -294,6 +294,13 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     'PENDING' | 'RECEIVED' | 'CONFIRMED' | 'OVERDUE' | 'REFUNDED'
   >('PENDING');
   const [paymentBlockedError, setPaymentBlockedError] = useState<string | null>(null);
+  const [rideDiagnosticInfo, setRideDiagnosticInfo] = useState<{
+    saved: boolean | null;
+    rideId?: string;
+    error?: any;
+    onlineCount: number;
+    onlineSummary: string;
+  } | null>(null);
   const [isLoadingAsaas, setIsLoadingAsaas] = useState(false);
   const [isPollingAsaas, setIsPollingAsaas] = useState(false);
   const [cardHolder, setCardHolder] = useState('');
@@ -1291,22 +1298,46 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     void linkTypedAddressToLastMissingPlace(finalDest.address);
 
     setIsSubmittingRide(true);
+    setRideDiagnosticInfo(null);
     try {
-      const friendlyErr = 'Não conseguimos chamar agora. Tente de novo.';
+      const onlineDrivers = await getOnlineDriversFromSupabase().catch(() => []);
+      const onlineCount = onlineDrivers.length;
+      const categoriesCount: Record<string, number> = {};
+      onlineDrivers.forEach(d => {
+        const cat = d.category || 'desconhecida';
+        categoriesCount[cat] = (categoriesCount[cat] || 0) + 1;
+      });
+      const onlineSummary = onlineCount > 0
+        ? `${onlineCount} online (${Object.entries(categoriesCount).map(([c, n]) => `${c}: ${n}`).join(', ')})`
+        : 'NENHUM CONDUTOR ONLINE NO BANCO';
+
       const startResult = await onStartRide(newRide);
-      if (startResult === false) {
-        setPaymentBlockedError(friendlyErr);
-        return false;
-      }
-      if (startResult && typeof startResult === 'object' && startResult.success === false) {
-        setPaymentBlockedError(startResult.error || friendlyErr);
+      const saved = Boolean(startResult && typeof startResult === 'object' && startResult.success === true);
+      const rideId = startResult && typeof startResult === 'object' ? (startResult as any).id : undefined;
+      const error = startResult && typeof startResult === 'object' && startResult.success === false ? startResult.error : null;
+
+      setRideDiagnosticInfo({
+        saved,
+        rideId,
+        error,
+        onlineCount,
+        onlineSummary,
+      });
+
+      if (!saved) {
+        setPaymentBlockedError(typeof error === 'string' ? error : JSON.stringify(error, null, 2));
         return false;
       }
       setPaymentBlockedError(null);
       return true;
     } catch (err: any) {
-      console.warn('Erro ao chamar corrida:', err?.message || err);
-      setPaymentBlockedError('Não conseguimos chamar agora. Tente de novo.');
+      setRideDiagnosticInfo({
+        saved: false,
+        error: err,
+        onlineCount: 0,
+        onlineSummary: 'NENHUM CONDUTOR ONLINE NO BANCO',
+      });
+      setPaymentBlockedError(err?.message || 'Erro ao chamar');
       return false;
     } finally {
       setIsSubmittingRide(false);
@@ -3632,6 +3663,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     <span className="text-xs sm:text-sm font-black break-words whitespace-pre-line">{paymentBlockedError}</span>
                   </div>
                 )}
+                {rideDiagnosticInfo && (
+                  <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-1.5 border border-emerald-500/40 text-left shadow-md">
+                    <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Temporário:</p>
+                    <p>1. Gravou na tabela corridas: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
+                    {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
+                      <div className="bg-rose-950/80 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
+                        <p className="font-bold text-rose-300">2. Erro completo do Supabase:</p>
+                        <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
+                      </div>
+                    )}
+                    <p>3. Condutores online encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={isSubmittingRide}
@@ -3732,6 +3776,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 <div className="bg-rose-50 border-2 border-rose-500 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 text-rose-950 shadow-sm animate-fade-in min-w-0">
                   <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
                   <span className="text-xs sm:text-sm font-black break-words whitespace-pre-line">{paymentBlockedError}</span>
+                </div>
+              )}
+              {rideDiagnosticInfo && (
+                <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-1.5 border border-emerald-500/40 text-left shadow-md">
+                  <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Temporário:</p>
+                  <p>1. Gravou na tabela corridas: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
+                  {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
+                    <div className="bg-rose-950/80 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
+                      <p className="font-bold text-rose-300">2. Erro completo do Supabase:</p>
+                      <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
+                    </div>
+                  )}
+                  <p>3. Condutores online encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
                 </div>
               )}
 

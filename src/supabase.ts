@@ -4810,7 +4810,7 @@ export async function saveUsuarioSupabase(user: {
  * Atualiza status ONLINE/OFFLINE do motorista no Supabase SOMENTE se essas colunas existirem no banco.
  * Nunca inventa colunas e nunca gera 42703.
  */
-export async function updateDriverOnlineStatusSupabase(params: {
+export async function updateDriverOnlineStatusDetailedSupabase(params: {
   id?: string | number;
   email?: string;
   status: 'online' | 'offline';
@@ -4818,11 +4818,11 @@ export async function updateDriverOnlineStatusSupabase(params: {
   lng?: number;
   approvalStatus?: DriverApprovalStatus;
   documentosAceitos?: boolean;
-}): Promise<boolean> {
+}): Promise<{ success: boolean; error?: any }> {
   try {
     const cleanEmail = String(params.email || '').trim().toLowerCase();
     if (isLockedAdminEmail(cleanEmail)) {
-      return false;
+      return { success: false, error: { message: 'Locked admin email' } };
     }
     let effectiveApproval: DriverApprovalStatus = params.approvalStatus || 'pendente';
     let effectiveDocsAccepted: boolean | undefined = params.documentosAceitos;
@@ -4838,7 +4838,6 @@ export async function updateDriverOnlineStatusSupabase(params: {
       }
     }
 
-    // Motorista NÃO aprovado ou sem os 4 documentos aceitos jamais pode ficar ONLINE
     const safeStatus: 'online' | 'offline' =
       params.status === 'online' && (effectiveApproval !== 'aprovado' || effectiveDocsAccepted === false)
         ? 'offline'
@@ -4862,7 +4861,6 @@ export async function updateDriverOnlineStatusSupabase(params: {
         });
       }
 
-      // Sincroniza status/online na tabela public.motoristas
       try {
         const motoPayload: Record<string, any> = {
           online: safeStatus === 'online',
@@ -4890,7 +4888,7 @@ export async function updateDriverOnlineStatusSupabase(params: {
 
     const knownCols = await getUsuariosTableColumns();
     if (!knownCols || knownCols.size === 0) {
-      return safeStatus === params.status;
+      return { success: safeStatus === params.status };
     }
 
     const payload: Record<string, any> = {};
@@ -4904,23 +4902,40 @@ export async function updateDriverOnlineStatusSupabase(params: {
     }
 
     if (Object.keys(payload).length === 0) {
-      return safeStatus === params.status;
+      return { success: safeStatus === params.status };
     }
 
     const emailCol = knownCols.has('email') ? 'email' : knownCols.has('e-mail') ? 'e-mail' : null;
 
+    let res: any = { error: null };
     if (params.id && /^\d+$/.test(String(params.id))) {
-      const { error } = await supabase.from('usuarios').update(payload).eq('id', Number(params.id));
-      return !error && safeStatus === params.status;
+      res = await supabase.from('usuarios').update(payload).eq('id', Number(params.id));
+    } else if (cleanEmail && emailCol) {
+      res = await supabase.from('usuarios').update(payload).eq(emailCol, cleanEmail);
+    } else {
+      return { success: false, error: { message: 'Nenhum ID ou e-mail válido para atualizar status online' } };
     }
-    if (cleanEmail && emailCol) {
-      const { error } = await supabase.from('usuarios').update(payload).eq(emailCol, cleanEmail);
-      return !error && safeStatus === params.status;
+
+    if (res.error) {
+      return { success: false, error: res.error };
     }
-    return safeStatus === params.status;
-  } catch {
-    return false;
+    return { success: safeStatus === params.status };
+  } catch (err: any) {
+    return { success: false, error: err };
   }
+}
+
+export async function updateDriverOnlineStatusSupabase(params: {
+  id?: string | number;
+  email?: string;
+  status: 'online' | 'offline';
+  lat?: number;
+  lng?: number;
+  approvalStatus?: DriverApprovalStatus;
+  documentosAceitos?: boolean;
+}): Promise<boolean> {
+  const r = await updateDriverOnlineStatusDetailedSupabase(params);
+  return r.success;
 }
 
 function normalizeEmailNoSpaces(email: string): string {
