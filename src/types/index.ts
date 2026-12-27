@@ -1,4 +1,4 @@
-export type VehicleCategory = 'economica' | 'confort' | 'moto_passageiro' | 'moto_entrega';
+export type VehicleCategory = 'economica' | 'confort' | 'moto_entrega';
 
 export type UserRole = 'passenger' | 'driver' | 'motoboy' | 'admin';
 export type UserTipo = 
@@ -9,7 +9,6 @@ export type UserTipo =
   | 'passageiro'
   | 'motorista_economico' 
   | 'motorista_confort' 
-  | 'motoboy_passageiro' 
   | 'motoboy_entregas'
   | 'ADM'
   | 'admin'

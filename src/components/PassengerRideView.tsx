@@ -298,10 +298,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     saved: boolean | null;
     rideId?: string;
     error?: any;
-    table: string;
-    filters: string;
-    onlineCount: number;
-    onlineSummary: string;
+    searchedCategory: string;
+    categoryCount: number;
+    categorySummary: string;
     rawDbRows: any[];
   } | null>(null);
   const [isLoadingAsaas, setIsLoadingAsaas] = useState(false);
@@ -1303,6 +1302,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     setIsSubmittingRide(true);
     setRideDiagnosticInfo(null);
     try {
+      const searchedCategory = newRide.category || 'moto_entrega';
+      const normSearched = normalizeRideCategory(searchedCategory);
+
       const startResult = await onStartRide(newRide);
       const saved = Boolean(startResult && typeof startResult === 'object' && startResult.success === true);
       const rideId = startResult && typeof startResult === 'object' ? (startResult as any).id : undefined;
@@ -1316,24 +1318,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         rawDbRows: [],
       }));
 
-      const onlineCount = diag.totalFound;
-      const categoriesCount: Record<string, number> = {};
-      diag.drivers.forEach(d => {
-        const cat = d.category || 'desconhecida';
-        categoriesCount[cat] = (categoriesCount[cat] || 0) + 1;
-      });
-      const onlineSummary = onlineCount > 0
-        ? `${onlineCount} online (${Object.entries(categoriesCount).map(([c, n]) => `${c}: ${n}`).join(', ')})`
-        : 'NENHUM CONDUTOR ONLINE NO BANCO';
+      const matchingDrivers = diag.drivers.filter(d => normalizeRideCategory(d.category) === normSearched);
+      const categoryCount = matchingDrivers.length;
+      const categorySummary = categoryCount > 0
+        ? `${categoryCount} online (${matchingDrivers.map(d => d.name || d.email || 'Condutor').join(', ')})`
+        : 'NENHUM CONDUTOR ONLINE NO BANCO NESSA CATEGORIA';
 
       setRideDiagnosticInfo({
         saved,
         rideId,
         error,
-        table: diag.table,
-        filters: diag.filters,
-        onlineCount,
-        onlineSummary,
+        searchedCategory,
+        categoryCount,
+        categorySummary,
         rawDbRows: diag.rawDbRows || [],
       });
 
@@ -1347,10 +1344,9 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       setRideDiagnosticInfo({
         saved: false,
         error: err,
-        table: 'public.usuarios & public.motoristas',
-        filters: 'status.eq.online OR online.eq.true',
-        onlineCount: 0,
-        onlineSummary: 'NENHUM CONDUTOR ONLINE NO BANCO',
+        searchedCategory: newRide.category || 'moto_entrega',
+        categoryCount: 0,
+        categorySummary: 'NENHUM CONDUTOR ONLINE NO BANCO NESSA CATEGORIA',
         rawDbRows: [],
       });
       setPaymentBlockedError(typeof err === 'string' ? err : JSON.stringify(err, null, 2));
@@ -3644,11 +3640,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   <span>Distância: <strong className="text-[#ff6a00]">{dynamicDistanceKm} km</strong></span>
                   {selectedCategory === 'moto_entrega' ? (
                     <span className="text-amber-800 font-bold">
-                      {deliveryDescription} ({deliveryWeight}) &bull; Rec: {recipientName} ({whoPays === 'destinatario' ? 'Quem recebe paga' : 'Quem envia paga'})
-                    </span>
-                  ) : selectedCategory === 'moto_passageiro' ? (
-                    <span className="text-cyan-800 font-bold">
-                      1 passageiro &bull; Capacete ✓ &bull; Sem bagagem grande ✓
+                      {deliveryDescription || 'Transporte / Entrega'} &bull; Rastreamento em tempo real
                     </span>
                   ) : (
                     <span className="text-slate-800 font-bold">
@@ -3681,18 +3673,17 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 )}
                 {rideDiagnosticInfo && (
                   <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-2 border border-emerald-500/40 text-left shadow-md">
-                    <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real Unificado:</p>
+                    <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real da Chamada:</p>
                     <p>1. Gravou na tabela <strong className="text-white">corridas</strong>: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
                     {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
                       <div className="bg-rose-950/90 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
-                        <p className="font-bold text-rose-300">Erro Supabase (JSON):</p>
+                        <p className="font-bold text-rose-300">Erro Supabase original (JSON):</p>
                         <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
                       </div>
                     )}
-                    <p>2. Tabela consultada: <strong className="text-white">{rideDiagnosticInfo.table}</strong></p>
-                    <p>3. Filtros usados: <strong className="text-white">{rideDiagnosticInfo.filters}</strong></p>
-                    <p>4. Condutores encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
-                    {rideDiagnosticInfo.onlineCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
+                    <p>2. Categoria procurada: <strong className="text-white">{rideDiagnosticInfo.searchedCategory === 'moto_entrega' ? 'MOTOBOY' : rideDiagnosticInfo.searchedCategory}</strong> ({rideDiagnosticInfo.searchedCategory})</p>
+                    <p>3. Condutores online encontrados nessa categoria: <strong className={rideDiagnosticInfo.categoryCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.categorySummary}</strong></p>
+                    {rideDiagnosticInfo.categoryCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
                       <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-700 text-[11px] space-y-1 overflow-x-auto">
                         <p className="font-bold text-amber-300">Valores reais salvos no banco para comparação:</p>
                         <pre className="text-slate-300 text-[10px]">{JSON.stringify(rideDiagnosticInfo.rawDbRows, null, 2)}</pre>
@@ -3804,18 +3795,17 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               )}
               {rideDiagnosticInfo && (
                 <div className="bg-slate-900 text-emerald-300 font-mono text-xs rounded-2xl p-4 space-y-2 border border-emerald-500/40 text-left shadow-md">
-                  <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real Unificado:</p>
+                  <p className="font-black text-amber-300 uppercase tracking-wider mb-1">🔍 Diagnóstico Real da Chamada:</p>
                   <p>1. Gravou na tabela <strong className="text-white">corridas</strong>: <strong className={rideDiagnosticInfo.saved ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.saved ? 'SIM' : 'NÃO'}</strong> {rideDiagnosticInfo.rideId ? `(ID: ${rideDiagnosticInfo.rideId})` : ''}</p>
                   {rideDiagnosticInfo.saved === false && rideDiagnosticInfo.error && (
                     <div className="bg-rose-950/90 text-rose-200 p-2.5 rounded-xl border border-rose-600/50 space-y-1 text-[11px] whitespace-pre-wrap overflow-x-auto">
-                      <p className="font-bold text-rose-300">Erro Supabase (JSON):</p>
+                      <p className="font-bold text-rose-300">Erro Supabase original (JSON):</p>
                       <p>{typeof rideDiagnosticInfo.error === 'string' ? rideDiagnosticInfo.error : JSON.stringify(rideDiagnosticInfo.error, null, 2)}</p>
                     </div>
                   )}
-                  <p>2. Tabela consultada: <strong className="text-white">{rideDiagnosticInfo.table}</strong></p>
-                  <p>3. Filtros usados: <strong className="text-white">{rideDiagnosticInfo.filters}</strong></p>
-                  <p>4. Condutores encontrados: <strong className={rideDiagnosticInfo.onlineCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.onlineSummary}</strong></p>
-                  {rideDiagnosticInfo.onlineCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
+                  <p>2. Categoria procurada: <strong className="text-white">{rideDiagnosticInfo.searchedCategory === 'moto_entrega' ? 'MOTOBOY' : rideDiagnosticInfo.searchedCategory}</strong> ({rideDiagnosticInfo.searchedCategory})</p>
+                  <p>3. Condutores online encontrados nessa categoria: <strong className={rideDiagnosticInfo.categoryCount > 0 ? 'text-emerald-400' : 'text-rose-400'}>{rideDiagnosticInfo.categorySummary}</strong></p>
+                  {rideDiagnosticInfo.categoryCount === 0 && rideDiagnosticInfo.rawDbRows && rideDiagnosticInfo.rawDbRows.length > 0 && (
                     <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-700 text-[11px] space-y-1 overflow-x-auto">
                       <p className="font-bold text-amber-300">Valores reais salvos no banco para comparação:</p>
                       <pre className="text-slate-300 text-[10px]">{JSON.stringify(rideDiagnosticInfo.rawDbRows, null, 2)}</pre>

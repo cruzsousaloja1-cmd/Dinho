@@ -6968,23 +6968,20 @@ export async function zerarDadosTesteSupabase(): Promise<{ success: boolean; err
   }
 }
 
-export function normalizeRideCategory(rawCat?: string): 'economica' | 'confort' | 'moto_passageiro' | 'moto_entrega' {
+export function normalizeRideCategory(rawCat?: string): 'economica' | 'confort' | 'moto_entrega' {
   const c = String(rawCat || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
   if (c.includes('confort')) return 'confort';
-  if (c.includes('entrega') || c.includes('flash')) return 'moto_entrega';
-  if (c.includes('passageiro')) return 'moto_passageiro';
-  if (c.includes('moto')) return 'moto_entrega';
+  if (c.includes('passageiro') || c.includes('entrega') || c.includes('flash') || c.includes('moto')) return 'moto_entrega';
   return 'economica';
 }
 
 export function getCategoryDisplayLabel(rawCat?: string): string {
   const norm = normalizeRideCategory(rawCat);
   if (norm === 'confort') return 'Motorista Confort';
-  if (norm === 'moto_passageiro') return 'Motoboy Passageiro';
   if (norm === 'moto_entrega') return 'Motoboy Entregas';
   return 'Motorista Econômico';
 }
@@ -6994,11 +6991,8 @@ export function getCategoryMatchValues(rawCat?: string): string[] {
   if (norm === 'confort') {
     return ['Motorista Confort', 'Confort', 'motorista_confort', 'confort'];
   }
-  if (norm === 'moto_passageiro') {
-    return ['Motoboy Passageiro', 'motoboy_passageiro', 'moto_passageiro'];
-  }
   if (norm === 'moto_entrega') {
-    return ['Motoboy Entregas', 'motoboy_entregas', 'moto_entrega', 'Motoboy Entrega'];
+    return ['Motoboy Entregas', 'motoboy_entregas', 'moto_entrega', 'Motoboy Entrega', 'Motoboy Passageiro', 'motoboy_passageiro', 'moto_passageiro', 'moto'];
   }
   return [
     'Motorista Econômico',
