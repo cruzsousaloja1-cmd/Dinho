@@ -124,14 +124,28 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
     const map = mapInstanceRef.current;
     if (!map) return;
 
+    const statusLower = String(rideStatus || '').toLowerCase();
     const isAccepted =
-      rideStatus === 'accepted' ||
-      (rideStatus as string) === 'aceita' ||
-      rideStatus === 'driver_assigned' ||
-      rideStatus === 'driver_arriving' ||
-      rideStatus === 'in_progress' ||
-      rideStatus === 'completed' ||
-      rideStatus === 'finalizada';
+      statusLower === 'accepted' ||
+      statusLower === 'aceita' ||
+      statusLower === 'driver_assigned' ||
+      statusLower === 'driver_arriving' ||
+      statusLower === 'chegou_coleta' ||
+      statusLower === 'in_progress' ||
+      statusLower === 'em_andamento' ||
+      statusLower === 'completed' ||
+      statusLower === 'finalizada';
+
+    const isValidCoord = (lat?: number | null, lng?: number | null) =>
+      typeof lat === 'number' &&
+      typeof lng === 'number' &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      !(lat === 0 && lng === 0) &&
+      lat >= -24.5 &&
+      lat <= -21.5 &&
+      lng >= -48.5 &&
+      lng <= -45.5;
 
     const driversToShow = isAccepted && activeDriver
       ? [activeDriver]
@@ -155,8 +169,8 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
     driversToShow.forEach((drv, idx) => {
       const markerKey = drv.id || drv.email || `drv-${idx}`;
       const isBike = drv.category.includes('moto');
-      let lat = typeof drv.lat === 'number' && drv.lat !== 0 ? drv.lat : -23.0842;
-      let lng = typeof drv.lng === 'number' && drv.lng !== 0 ? drv.lng : -47.2118;
+      let lat = isValidCoord(drv.lat, drv.lng) ? drv.lat : -23.0842;
+      let lng = isValidCoord(drv.lat, drv.lng) ? drv.lng : -47.2118;
 
       if (!isAccepted) {
         const collisionCount = placedPositions.filter(
@@ -169,10 +183,16 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
         placedPositions.push([lat, lng]);
       }
 
-      const pos: [number, number] =
-        isAccepted && activeDriver && (activeDriver.id === drv.id || activeDriver.email === drv.email) && driverPosition
-          ? [driverPosition.lat, driverPosition.lng]
-          : [lat, lng];
+      const useValidDriverPosition =
+        isAccepted &&
+        activeDriver &&
+        (activeDriver.id === drv.id || activeDriver.email === drv.email) &&
+        driverPosition &&
+        isValidCoord(driverPosition.lat, driverPosition.lng);
+
+      const pos: [number, number] = useValidDriverPosition
+        ? [driverPosition!.lat, driverPosition!.lng]
+        : [lat, lng];
 
       const vehicleSvg = isBike
         ? `
@@ -235,7 +255,10 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
         : (drv.name || 'Condutor').trim().split(/\s+/)[0] || 'Condutor';
 
       if (markersRef.current[markerKey]) {
-        markersRef.current[markerKey].setLatLng(pos);
+        const curr = markersRef.current[markerKey].getLatLng();
+        if (Math.abs(curr.lat - pos[0]) > 1e-6 || Math.abs(curr.lng - pos[1]) > 1e-6) {
+          markersRef.current[markerKey].setLatLng(pos);
+        }
       } else {
         const marker = L.marker(pos, { icon: customIcon }).addTo(map);
         marker.bindPopup(`

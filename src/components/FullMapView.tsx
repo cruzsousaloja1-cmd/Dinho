@@ -30,8 +30,6 @@ import {
   fetchRealStreetRoute, 
   calculateBearing, 
   StreetRouteResult, 
-  INDAIATUBA_REAL_STREET_COORDINATES, 
-  INDAIATUBA_REAL_STEPS 
 } from '../services/osrmRoutingService';
 import {
   isAudioEnabled,
@@ -62,6 +60,64 @@ interface FullMapViewProps {
   currentUserAvatar?: string;
   currentUserName?: string;
 }
+
+const isValidRegionalCoord = (lat?: number | null, lng?: number | null): boolean => {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat === 0 && lng === 0) return false;
+  return lat >= -24.5 && lat <= -21.5 && lng >= -48.5 && lng <= -45.5;
+};
+
+const isStaticPlaceholderCoord = (lat: number, lng: number): boolean => {
+  return (
+    (Math.abs(lat - -23.0842) < 0.00002 && Math.abs(lng - -47.2118) < 0.00002) ||
+    (Math.abs(lat - -23.084087) < 0.00002 && Math.abs(lng - -47.212027) < 0.00002)
+  );
+};
+
+const distancePointToRouteMeters = (
+  lat: number,
+  lng: number,
+  coords: [number, number][]
+): number => {
+  if (!coords || coords.length === 0) return Infinity;
+  const metersPerDegLat = 111320;
+  const metersPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
+
+  if (coords.length === 1) {
+    const dy = (coords[0][0] - lat) * metersPerDegLat;
+    const dx = (coords[0][1] - lng) * metersPerDegLng;
+    return Math.hypot(dx, dy);
+  }
+
+  let minDist = Infinity;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const [aLat, aLng] = coords[i];
+    const [bLat, bLng] = coords[i + 1];
+
+    const ax = (aLng - lng) * metersPerDegLng;
+    const ay = (aLat - lat) * metersPerDegLat;
+    const bx = (bLng - lng) * metersPerDegLng;
+    const by = (bLat - lat) * metersPerDegLat;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+
+    let projX = ax;
+    let projY = ay;
+    if (lenSq > 0) {
+      const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+      projX = ax + t * dx;
+      projY = ay + t * dy;
+    }
+    const dist = Math.hypot(projX, projY);
+    if (dist < minDist) {
+      minDist = dist;
+    }
+  }
+  return minDist;
+};
 
 export const FullMapView: React.FC<FullMapViewProps> = ({
   onClose,
@@ -112,9 +168,21 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     isRideFinished;
   const isSearching = !isAccepted;
 
-  const hasInitialFitBoundsRef = useRef(false);
+  const lastFittedStageRef = useRef<'none' | 'searching' | 'to_pickup' | 'to_destination'>('none');
   const prevRealDriverPosRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
-  const lastRouteCalcRef = useRef<{ lat: number; lng: number; stage: string; targetKey: string } | null>(null);
+  const lockedStageRoutesRef = useRef<{
+    to_pickup?: { route: StreetRouteResult; targetKey: string; isPlaceholderOrigin: boolean };
+    to_destination?: { route: StreetRouteResult; targetKey: string; isPlaceholderOrigin: boolean };
+  }>({});
+  const isFetchingRouteRef = useRef<{ [stage: string]: boolean }>({});
+  const lastRouteFetchAtRef = useRef<number>(0);
+  const hasRealGpsRef = useRef<boolean>(false);
+  const currentMarkerLatLngRef = useRef<[number, number] | null>(null);
+  const markerAnimRafRef = useRef<number | null>(null);
+  const speedIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onUpdateDriverPositionRef = useRef(onUpdateDriverPosition);
+  onUpdateDriverPositionRef.current = onUpdateDriverPosition;
+
   const onlineDriversRef = useRef<Driver[]>(onlineDrivers);
   onlineDriversRef.current = onlineDrivers;
   const lastPickupHtmlRef = useRef<string>('');
@@ -256,7 +324,6 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     };
   }, [
     activeRide?.id,
-    activeRide?.status,
     effectiveDriver.id,
     effectiveDriver.email,
     effectiveDriver.phone,
@@ -292,24 +359,29 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   const displayDriverAvatar = effectiveDriver.avatar || hydratedDriverAvatar || hydratedDriverProfile?.avatar || '';
   const displayDriverInitial = (displayDriverName.trim().charAt(0) || 'M').toUpperCase();
 
-  // Rota real consultada via OSRM com ruas e esquinas de Indaiatuba
-  const [routeData, setRouteData] = useState<StreetRouteResult>({
-    coordinates: INDAIATUBA_REAL_STREET_COORDINATES,
-    steps: INDAIATUBA_REAL_STEPS,
-    totalDistanceMeters: 1800,
-    totalDurationSeconds: 180,
+  // Rota travada por etapa (calculada uma vez ao aceitar e uma vez ao confirmar código; só recalcula se desviar > 150m)
+  const [routeState, setRouteState] = useState<{
+    stage: 'none' | 'to_pickup' | 'to_destination';
+    route: StreetRouteResult;
+  }>({
+    stage: 'none',
+    route: {
+      coordinates: [],
+      steps: [],
+      totalDistanceMeters: 0,
+      totalDurationSeconds: 0,
+    },
   });
 
-  const [carPos, setCarPos] = useState<[number, number]>(() => {
-    if (driverPosition && driverPosition.lat !== 0 && driverPosition.lng !== 0) {
-      return [driverPosition.lat, driverPosition.lng];
-    }
-    return [startCarLat, startCarLng];
-  });
-  const [carHeading, setCarHeading] = useState(209);
-  const [speedKmh, setSpeedKmh] = useState(0);
+  const carPosRef = useRef<[number, number]>(
+    isValidRegionalCoord(driverPosition?.lat, driverPosition?.lng)
+      ? [driverPosition!.lat, driverPosition!.lng]
+      : [startCarLat, startCarLng]
+  );
+  const carHeadingRef = useRef<number>(209);
+  const speedKmhRef = useRef<number>(0);
 
-  // Estados de distância e tempo reais (sem simulação)
+  // Estados de distância e tempo reais para o cartão (atualizam sem redesenhar mapa nem rota)
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [distanceRemainingMeters, setDistanceRemainingMeters] = useState(0);
 
@@ -363,14 +435,13 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   useEffect(() => {
     if (isAccepted && !hasAnnouncedAcceptedRef.current) {
       hasAnnouncedAcceptedRef.current = true;
-      hasInitialFitBoundsRef.current = false;
       notifyDriverAccepted(isMotoboy, effectiveDriver.name);
     }
   }, [isAccepted, isMotoboy, effectiveDriver.name]);
 
   // 2. Áudio Automático: Quando chegar no ponto de embarque (somente se já aceito)
   useEffect(() => {
-    if (isAccepted && (distanceRemainingMeters <= 100 || hasDriverArrived) && !hasAnnouncedArrivedRef.current) {
+    if (isAccepted && ((distanceRemainingMeters > 0 && distanceRemainingMeters <= 100) || hasDriverArrived) && !hasAnnouncedArrivedRef.current) {
       hasAnnouncedArrivedRef.current = true;
       notifyDriverArrived(isMotoboy);
     }
@@ -384,42 +455,112 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     }
   }, [isAccepted, isRideFinished]);
 
-  // 1. Busca rota real pelas ruas via OSRM SOMENTE depois que motorista aceitar e somente quando andar > 100m ou mudar etapa
+  // Helper imperativo para atualizar rotação e velocidade no DOM do marcador sem recriar ícone (zero blink)
+  const syncDriverMarkerDom = (plateLabel: string) => {
+    const el = driverMarkerRef.current?.getElement();
+    if (!el) return;
+    const rotEl = el.querySelector('[data-role="vehicle-rot"]') as HTMLElement | null;
+    if (rotEl) {
+      rotEl.style.transform = `rotate(${carHeadingRef.current}deg)`;
+    }
+    const badgeEl = el.querySelector('[data-role="speed-badge"]') as HTMLElement | null;
+    if (badgeEl) {
+      const spd = speedKmhRef.current;
+      badgeEl.textContent = `${plateLabel}${spd > 5 ? ` • ${spd} km/h` : ''}`;
+    }
+  };
+
+  // 1. ROTA TRAVADA POR ETAPA: calcula 1x ao aceitar (até coleta) e 1x ao confirmar código (até entrega);
+  // só recalcula se o condutor sair mais de 150m da rota travada.
   useEffect(() => {
-    if (!isAccepted || isRideFinished) return;
+    if (!isAccepted || isRideFinished) {
+      if (!isAccepted) {
+        lockedStageRoutesRef.current = {};
+      }
+      return;
+    }
+
     let active = true;
-    const originLat =
-      driverPosition && driverPosition.lat !== 0 ? driverPosition.lat : startCarLat;
-    const originLng =
-      driverPosition && driverPosition.lng !== 0 ? driverPosition.lng : startCarLng;
-    const targetLat =
-      isRideInProgress && destination?.lat ? destination.lat : pLat;
-    const targetLng =
-      isRideInProgress && destination?.lng ? destination.lng : pLng;
-    const stage = isRideInProgress ? 'to_destination' : 'to_pickup';
+    const stage: 'to_pickup' | 'to_destination' = isRideInProgress ? 'to_destination' : 'to_pickup';
+    const targetLat = isRideInProgress && destination?.lat ? destination.lat : pLat;
+    const targetLng = isRideInProgress && destination?.lng ? destination.lng : pLng;
     const targetKey = `${Number(targetLat).toFixed(5)},${Number(targetLng).toFixed(5)}`;
 
-    const prevCalc = lastRouteCalcRef.current;
-    const shouldRecalculate =
-      !prevCalc ||
-      prevCalc.stage !== stage ||
-      prevCalc.targetKey !== targetKey ||
-      calculateDistanceKm(originLat, originLng, prevCalc.lat, prevCalc.lng) > 0.1;
+    const candLat = isValidRegionalCoord(driverPosition?.lat, driverPosition?.lng)
+      ? driverPosition!.lat
+      : isValidRegionalCoord(activeRide?.driver?.lat, activeRide?.driver?.lng)
+      ? activeRide!.driver!.lat
+      : isRideInProgress
+      ? pLat
+      : startCarLat;
+    const candLng = isValidRegionalCoord(driverPosition?.lat, driverPosition?.lng)
+      ? driverPosition!.lng
+      : isValidRegionalCoord(activeRide?.driver?.lat, activeRide?.driver?.lng)
+      ? activeRide!.driver!.lng
+      : isRideInProgress
+      ? pLng
+      : startCarLng;
 
-    if (!shouldRecalculate) return;
+    const originIsPlaceholder = isStaticPlaceholderCoord(candLat, candLng);
+    const locked = lockedStageRoutesRef.current[stage];
 
-    lastRouteCalcRef.current = { lat: originLat, lng: originLng, stage, targetKey };
-    fetchRealStreetRoute(originLat, originLng, targetLat, targetLng).then((res) => {
-      if (active && res.coordinates.length > 0) {
-        setRouteData(res);
-        setDistanceRemainingMeters(res.totalDistanceMeters);
-        setSecondsRemaining(res.totalDurationSeconds);
+    if (locked && locked.targetKey === targetKey) {
+      // Garante que routeState reflita a rota travada ao trocar de etapa sem precisar refetch
+      setRouteState((prev) =>
+        prev.stage === stage && prev.route === locked.route
+          ? prev
+          : { stage, route: locked.route }
+      );
+
+      // Se a rota inicial usou coordenada placeholder e agora temos GPS real, ou se desviou > 150m da rota travada
+      const realOriginArrived = locked.isPlaceholderOrigin && !originIsPlaceholder;
+      const deviationMeters =
+        !originIsPlaceholder && hasRealGpsRef.current
+          ? distancePointToRouteMeters(candLat, candLng, locked.route.coordinates)
+          : 0;
+      const cooldownElapsed = Date.now() - lastRouteFetchAtRef.current > 10000;
+
+      if (!realOriginArrived && !(deviationMeters > 150 && cooldownElapsed)) {
+        return;
       }
-    });
+    }
+
+    if (isFetchingRouteRef.current[stage]) return;
+    isFetchingRouteRef.current[stage] = true;
+    lastRouteFetchAtRef.current = Date.now();
+
+    fetchRealStreetRoute(candLat, candLng, targetLat, targetLng)
+      .then((res) => {
+        if (!active || res.coordinates.length === 0) return;
+        lockedStageRoutesRef.current[stage] = {
+          route: res,
+          targetKey,
+          isPlaceholderOrigin: originIsPlaceholder,
+        };
+        setRouteState({ stage, route: res });
+      })
+      .finally(() => {
+        isFetchingRouteRef.current[stage] = false;
+      });
+
     return () => {
       active = false;
     };
-  }, [isAccepted, isRideInProgress, isRideFinished, driverPosition?.lat, driverPosition?.lng, startCarLat, startCarLng, pLat, pLng, destination?.lat, destination?.lng]);
+  }, [
+    isAccepted,
+    isRideInProgress,
+    isRideFinished,
+    driverPosition?.lat,
+    driverPosition?.lng,
+    activeRide?.driver?.lat,
+    activeRide?.driver?.lng,
+    startCarLat,
+    startCarLng,
+    pLat,
+    pLng,
+    destination?.lat,
+    destination?.lng,
+  ]);
 
   // 2. Inicializa Leaflet uma única vez sem recriar o mapa a cada atualização
   useEffect(() => {
@@ -463,6 +604,14 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     return () => {
       if (t1) clearTimeout(t1);
       if (t2) clearTimeout(t2);
+      if (markerAnimRafRef.current !== null) {
+        cancelAnimationFrame(markerAnimRafRef.current);
+        markerAnimRafRef.current = null;
+      }
+      if (speedIdleTimerRef.current) {
+        clearTimeout(speedIdleTimerRef.current);
+        speedIdleTimerRef.current = null;
+      }
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -474,10 +623,12 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       fullPolylineRef.current = null;
       onlineMarkersRef.current = {};
       onlineMarkersHtmlRef.current = {};
+      currentMarkerLatLngRef.current = null;
+      lastFittedStageRef.current = 'none';
     };
   }, []);
 
-  // 3. Rota Laranja #ff6a00 somente DEPOIS que motorista aceitar (NÃO mostrar rota durante MODO PROCURANDO)
+  // 3. Rota Laranja #ff6a00: mantém rota travada na tela e só enquadra (fitBounds) 1x por etapa
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -491,13 +642,13 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
         fullPolylineRef.current.remove();
         fullPolylineRef.current = null;
       }
-      if (!hasInitialFitBoundsRef.current) {
-        hasInitialFitBoundsRef.current = true;
+      if (lastFittedStageRef.current !== 'searching') {
+        lastFittedStageRef.current = 'searching';
         const activeOnline = onlineDriversRef.current.filter((d) => d.status === 'online');
         if (activeOnline.length > 0) {
           const searchPoints: [number, number][] = [[pLat, pLng]];
           activeOnline.forEach((d) => {
-            if (typeof d.lat === 'number' && typeof d.lng === 'number' && d.lat !== 0 && d.lng !== 0) {
+            if (isValidRegionalCoord(d.lat, d.lng)) {
               searchPoints.push([d.lat, d.lng]);
             }
           });
@@ -519,12 +670,15 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       return;
     }
 
-    if (routeData.coordinates.length === 0) return;
+    const expectedStage: 'to_pickup' | 'to_destination' = isRideInProgress ? 'to_destination' : 'to_pickup';
+    if (routeState.stage !== expectedStage || routeState.route.coordinates.length === 0) {
+      return;
+    }
 
     if (routePolylineRef.current) {
-      routePolylineRef.current.setLatLngs(routeData.coordinates);
+      routePolylineRef.current.setLatLngs(routeState.route.coordinates);
     } else {
-      routePolylineRef.current = L.polyline(routeData.coordinates, {
+      routePolylineRef.current = L.polyline(routeState.route.coordinates, {
         color: '#ff6a00',
         weight: 7,
         opacity: 0.95,
@@ -533,24 +687,28 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       }).addTo(map);
     }
 
-    // Mostra o percurso inteiro [origem, destino] 1 vez só após aceite; depois não muda zoom/centro sozinho
-    if (!hasInitialFitBoundsRef.current) {
-      hasInitialFitBoundsRef.current = true;
-      const boundsPoints: [number, number][] = [
-        ...routeData.coordinates,
-        [pLat, pLng],
-      ];
-      if (destination?.lat && destination?.lng) {
+    if (fullPolylineRef.current) {
+      fullPolylineRef.current.remove();
+      fullPolylineRef.current = null;
+    }
+
+    // Enquadra o mapa SOMENTE na 1ª vez que a rota desta etapa aparece; depois mantém centro e zoom do usuário
+    if (lastFittedStageRef.current !== expectedStage) {
+      lastFittedStageRef.current = expectedStage;
+      const boundsPoints: [number, number][] = [...routeState.route.coordinates];
+      if (expectedStage === 'to_destination' && destination?.lat && destination?.lng) {
         boundsPoints.push([destination.lat, destination.lng]);
+      } else {
+        boundsPoints.push([pLat, pLng]);
       }
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, {
         paddingTopLeft: [45, 90],
-        paddingBottomRight: [45, 190],
+        paddingBottomRight: [45, 210],
         animate: true,
       });
     }
-  }, [isAccepted, routeData, pLat, pLng, destination]);
+  }, [isAccepted, isRideInProgress, routeState, pLat, pLng, destination?.lat, destination?.lng]);
 
   // 4. Marcador de Embarque (Pino de Localização estilo GPS, sem bolinhas)
   useEffect(() => {
@@ -570,7 +728,10 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     `;
 
     if (pickupMarkerRef.current) {
-      pickupMarkerRef.current.setLatLng([pLat, pLng]);
+      const curr = pickupMarkerRef.current.getLatLng();
+      if (Math.abs(curr.lat - pLat) > 1e-6 || Math.abs(curr.lng - pLng) > 1e-6) {
+        pickupMarkerRef.current.setLatLng([pLat, pLng]);
+      }
       if (lastPickupHtmlRef.current !== passengerHtml) {
         lastPickupHtmlRef.current = passengerHtml;
         pickupMarkerRef.current.setIcon(
@@ -604,7 +765,13 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
         </div>
       `;
       if (destMarkerRef.current) {
-        destMarkerRef.current.setLatLng([destination.lat, destination.lng]);
+        const currDest = destMarkerRef.current.getLatLng();
+        if (
+          Math.abs(currDest.lat - destination.lat) > 1e-6 ||
+          Math.abs(currDest.lng - destination.lng) > 1e-6
+        ) {
+          destMarkerRef.current.setLatLng([destination.lat, destination.lng]);
+        }
         if (lastDestHtmlRef.current !== destHtml) {
           lastDestHtmlRef.current = destHtml;
           destMarkerRef.current.setIcon(
@@ -737,7 +904,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     });
   }, [isSearching, onlineDrivers]);
 
-  // 5B. MODO A CAMINHO: Mostrar SÓ o carro do motorista que aceitou (oculto enquanto está procurando)
+  // 5B. MODO A CAMINHO: cria o pino do condutor UMA vez e NUNCA chama setIcon em movimento/polling (rotação e velocidade via DOM)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -747,15 +914,19 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
         driverMarkerRef.current.remove();
         driverMarkerRef.current = null;
         lastDriverHtmlRef.current = '';
+        currentMarkerLatLngRef.current = null;
       }
       return;
     }
 
+    const plateLabel = effectiveDriver.vehiclePlate || (isMotoboy ? 'MOTO' : 'CARRO');
+    const initialRot = carHeadingRef.current;
+    const initialSpd = speedKmhRef.current;
+
     const vehicleHtml = isMotoboy
       ? `
       <div style="display: flex; flex-direction: column; align-items: center;">
-        <!-- Moto Real Vista de Cima (Top-Down) -->
-        <div style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; transform: rotate(${carHeading}deg); transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(0 6px 8px rgba(0,0,0,0.45));">
+        <div data-role="vehicle-rot" style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; transform: rotate(${initialRot}deg); transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(0 6px 8px rgba(0,0,0,0.45));">
           <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect x="22" y="3" width="4" height="9" rx="2" fill="#18181b" stroke="#ffffff" stroke-width="0.8" />
             <line x1="12" y1="12" x2="36" y2="12" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />
@@ -773,16 +944,14 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
             <rect x="22.5" y="44" width="3" height="1.5" rx="0.75" fill="#ef4444" />
           </svg>
         </div>
-        <!-- Placa do Veículo (só mostra velocidade real > 5 km/h) -->
-        <div style="background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
-          ${effectiveDriver.vehiclePlate || 'MOTO'}${speedKmh > 5 ? ` • ${speedKmh} km/h` : ''}
+        <div data-role="speed-badge" style="background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
+          ${plateLabel}${initialSpd > 5 ? ` • ${initialSpd} km/h` : ''}
         </div>
       </div>
       `
       : `
       <div style="display: flex; flex-direction: column; align-items: center;">
-        <!-- Carro Real Laranja #ff6a00 Visto de Cima (Top-Down) -->
-        <div style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; transform: rotate(${carHeading}deg); transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(0 6px 8px rgba(0,0,0,0.45));">
+        <div data-role="vehicle-rot" style="width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; transform: rotate(${initialRot}deg); transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); filter: drop-shadow(0 6px 8px rgba(0,0,0,0.45));">
           <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect x="7" y="10" width="4" height="8" rx="2" fill="#18181b" />
             <rect x="37" y="10" width="4" height="8" rx="2" fill="#18181b" />
@@ -802,104 +971,206 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
             <rect x="28" y="42" width="4.5" height="1.8" rx="0.9" fill="#ef4444" />
           </svg>
         </div>
-        <!-- Placa do Veículo (só mostra velocidade real > 5 km/h) -->
-        <div style="background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
-          ${effectiveDriver.vehiclePlate || 'CARRO'}${speedKmh > 5 ? ` • ${speedKmh} km/h` : ''}
+        <div data-role="speed-badge" style="background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
+          ${plateLabel}${initialSpd > 5 ? ` • ${initialSpd} km/h` : ''}
         </div>
       </div>
       `;
 
-    const carIcon = L.divIcon({
-      className: 'driver-real-car-icon',
-      html: vehicleHtml,
-      iconSize: [48, 62],
-      iconAnchor: [24, 24],
-    });
-
-    if (driverMarkerRef.current) {
-      driverMarkerRef.current.setLatLng(carPos);
-      if (lastDriverHtmlRef.current !== vehicleHtml) {
-        lastDriverHtmlRef.current = vehicleHtml;
-        driverMarkerRef.current.setIcon(carIcon);
-      }
-    } else {
-      lastDriverHtmlRef.current = vehicleHtml;
-      driverMarkerRef.current = L.marker(carPos, { icon: carIcon }).addTo(map);
+    const iconKey = `${isMotoboy ? 'moto' : 'car'}:${plateLabel}`;
+    if (!driverMarkerRef.current) {
+      lastDriverHtmlRef.current = iconKey;
+      const startPos = currentMarkerLatLngRef.current || carPosRef.current;
+      currentMarkerLatLngRef.current = startPos;
+      driverMarkerRef.current = L.marker(startPos, {
+        icon: L.divIcon({
+          className: 'driver-real-car-icon',
+          html: vehicleHtml,
+          iconSize: [48, 62],
+          iconAnchor: [24, 24],
+        }),
+      }).addTo(map);
+      syncDriverMarkerDom(plateLabel);
+    } else if (lastDriverHtmlRef.current !== iconKey) {
+      lastDriverHtmlRef.current = iconKey;
+      driverMarkerRef.current.setIcon(
+        L.divIcon({
+          className: 'driver-real-car-icon',
+          html: vehicleHtml,
+          iconSize: [48, 62],
+          iconAnchor: [24, 24],
+        })
+      );
+      syncDriverMarkerDom(plateLabel);
     }
-  }, [isAccepted, carPos, carHeading, speedKmh, effectiveDriver.vehiclePlate, isMotoboy]);
+  }, [isAccepted, isMotoboy, effectiveDriver.vehiclePlate]);
 
-  // 6. Sincronização STRICTLY REAL das coordenadas salvas no banco (sem movimento nem velocidade simulada)
+  // 6. Sincronização GPS real com filtro de ruído/saltos impossíveis + movimento suave do pino (sem redesenhar mapa/rota)
   useEffect(() => {
+    const plateLabel = effectiveDriver.vehiclePlate || (isMotoboy ? 'MOTO' : 'CARRO');
+
     if (!isAccepted) {
-      setSpeedKmh(0);
+      hasRealGpsRef.current = false;
+      speedKmhRef.current = 0;
       prevRealDriverPosRef.current = null;
+      currentMarkerLatLngRef.current = null;
+      if (markerAnimRafRef.current !== null) {
+        cancelAnimationFrame(markerAnimRafRef.current);
+        markerAnimRafRef.current = null;
+      }
+      if (speedIdleTimerRef.current) {
+        clearTimeout(speedIdleTimerRef.current);
+        speedIdleTimerRef.current = null;
+      }
       return;
     }
 
-    const rawLat =
-      driverPosition && driverPosition.lat !== 0
-        ? driverPosition.lat
-        : activeRide?.driver?.lat && activeRide.driver.lat !== 0
-        ? activeRide.driver.lat
-        : startCarLat;
-    const rawLng =
-      driverPosition && driverPosition.lng !== 0
-        ? driverPosition.lng
-        : activeRide?.driver?.lng && activeRide.driver.lng !== 0
-        ? activeRide.driver.lng
-        : startCarLng;
+    const posAcc = (driverPosition as { accuracy?: number } | undefined)?.accuracy;
+    const hasValidDriverPos =
+      isValidRegionalCoord(driverPosition?.lat, driverPosition?.lng) &&
+      (typeof posAcc !== 'number' || posAcc <= 120);
+    const hasValidRideDriver = isValidRegionalCoord(
+      activeRide?.driver?.lat,
+      activeRide?.driver?.lng
+    );
 
-    if (typeof rawLat !== 'number' || typeof rawLng !== 'number' || rawLat === 0 || rawLng === 0) {
+    const rawLat = hasValidDriverPos
+      ? driverPosition!.lat
+      : hasValidRideDriver
+      ? activeRide!.driver!.lat
+      : startCarLat;
+    const rawLng = hasValidDriverPos
+      ? driverPosition!.lng
+      : hasValidRideDriver
+      ? activeRide!.driver!.lng
+      : startCarLng;
+
+    if (!isValidRegionalCoord(rawLat, rawLng)) {
+      return;
+    }
+
+    const isPlaceholder = isStaticPlaceholderCoord(rawLat, rawLng);
+    if (isPlaceholder && hasRealGpsRef.current) {
       return;
     }
 
     const now = Date.now();
     const prev = prevRealDriverPosRef.current;
 
-    if (prev) {
+    if (prev && !isPlaceholder) {
       const movedKm = calculateDistanceKm(prev.lat, prev.lng, rawLat, rawLng);
-      const dtHours = (now - prev.ts) / 3600000;
+      const dtMs = Math.max(now - prev.ts, 0);
+      const dtSec = dtMs / 1000;
+
+      // Ignora salto impossível de GPS (ex.: > 600m em menos de 12s ou velocidade > 180 km/h)
+      if (movedKm > 0.0001) {
+        const impliedKmh = dtSec >= 1 ? movedKm / (dtSec / 3600) : Infinity;
+        if ((dtSec < 12 && movedKm > 0.6) || (dtSec >= 1 && impliedKmh > 180)) {
+          return;
+        }
+      }
+
       if (movedKm > 0.005) {
-        setCarHeading(calculateBearing(prev.lat, prev.lng, rawLat, rawLng));
+        carHeadingRef.current = calculateBearing(prev.lat, prev.lng, rawLat, rawLng);
+        const dtHours = dtMs / 3600000;
         if (dtHours > 0 && dtHours < 0.05) {
           const calcSpeed = Math.round(movedKm / dtHours);
-          setSpeedKmh(calcSpeed > 5 && calcSpeed <= 160 ? calcSpeed : 0);
+          speedKmhRef.current = !isRideFinished && !isDriverArrived && calcSpeed > 5 && calcSpeed <= 160 ? calcSpeed : 0;
         } else {
-          setSpeedKmh(0);
+          speedKmhRef.current = 0;
         }
         prevRealDriverPosRef.current = { lat: rawLat, lng: rawLng, ts: now };
-      } else {
-        setSpeedKmh(0);
+
+        if (speedIdleTimerRef.current) clearTimeout(speedIdleTimerRef.current);
+        if (speedKmhRef.current > 5) {
+          speedIdleTimerRef.current = setTimeout(() => {
+            speedKmhRef.current = 0;
+            syncDriverMarkerDom(plateLabel);
+          }, 8000);
+        }
       }
-    } else {
+    } else if (!prev) {
       prevRealDriverPosRef.current = { lat: rawLat, lng: rawLng, ts: now };
-      setSpeedKmh(0);
+      speedKmhRef.current = 0;
     }
 
-    setCarPos([rawLat, rawLng]);
-    if (onUpdateDriverPosition) {
-      onUpdateDriverPosition({ lat: rawLat, lng: rawLng });
+    if (!isPlaceholder) {
+      hasRealGpsRef.current = true;
+    }
+
+    carPosRef.current = [rawLat, rawLng];
+
+    if (
+      !isPlaceholder &&
+      onUpdateDriverPositionRef.current &&
+      (driverPosition?.lat !== rawLat || driverPosition?.lng !== rawLng)
+    ) {
+      onUpdateDriverPositionRef.current({ lat: rawLat, lng: rawLng });
+    }
+
+    // Movimento suave do pino no mapa (requestAnimationFrame) sem apagar pino nem rota
+    if (driverMarkerRef.current) {
+      const marker = driverMarkerRef.current;
+      const fromPos: [number, number] = currentMarkerLatLngRef.current || [
+        marker.getLatLng().lat,
+        marker.getLatLng().lng,
+      ];
+      const latDiff = rawLat - fromPos[0];
+      const lngDiff = rawLng - fromPos[1];
+      const approxMeters = calculateDistanceKm(fromPos[0], fromPos[1], rawLat, rawLng) * 1000;
+
+      if (approxMeters >= 2) {
+        if (markerAnimRafRef.current !== null) {
+          cancelAnimationFrame(markerAnimRafRef.current);
+          markerAnimRafRef.current = null;
+        }
+        const durationMs = 700;
+        const animStart = performance.now();
+        const step = (frameNow: number) => {
+          const progress = Math.min(1, (frameNow - animStart) / durationMs);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          const interpLat = fromPos[0] + latDiff * eased;
+          const interpLng = fromPos[1] + lngDiff * eased;
+          currentMarkerLatLngRef.current = [interpLat, interpLng];
+          driverMarkerRef.current?.setLatLng([interpLat, interpLng]);
+          if (progress < 1) {
+            markerAnimRafRef.current = requestAnimationFrame(step);
+          } else {
+            markerAnimRafRef.current = null;
+            currentMarkerLatLngRef.current = [rawLat, rawLng];
+          }
+        };
+        markerAnimRafRef.current = requestAnimationFrame(step);
+      } else {
+        currentMarkerLatLngRef.current = [rawLat, rawLng];
+      }
+      syncDriverMarkerDom(plateLabel);
+    } else {
+      currentMarkerLatLngRef.current = [rawLat, rawLng];
     }
 
     if (isRideFinished || isDriverArrived) {
-      setDistanceRemainingMeters(0);
-      setSecondsRemaining(0);
-      setSpeedKmh(0);
+      speedKmhRef.current = 0;
+      syncDriverMarkerDom(plateLabel);
+      setDistanceRemainingMeters((prevDist) => (prevDist === 0 ? prevDist : 0));
+      setSecondsRemaining((prevSec) => (prevSec === 0 ? prevSec : 0));
       return;
     }
 
-    const targetLat =
-      isRideInProgress && destination?.lat ? destination.lat : pLat;
-    const targetLng =
-      isRideInProgress && destination?.lng ? destination.lng : pLng;
+    const targetLat = isRideInProgress && destination?.lat ? destination.lat : pLat;
+    const targetLng = isRideInProgress && destination?.lng ? destination.lng : pLng;
     const distKm = calculateDistanceKm(rawLat, rawLng, targetLat, targetLng);
-    setDistanceRemainingMeters(Math.round(distKm * 1000));
-    setSecondsRemaining(Math.max(60, Math.round((distKm / 28) * 3600)));
+    const nextMeters = Math.round(distKm * 1000);
+    const nextSeconds = Math.max(60, Math.round((distKm / 28) * 3600));
+    setDistanceRemainingMeters((prevDist) => (prevDist === nextMeters ? prevDist : nextMeters));
+    setSecondsRemaining((prevSec) => (prevSec === nextSeconds ? prevSec : nextSeconds));
   }, [
     isAccepted,
     isDriverArrived,
     isRideInProgress,
     isRideFinished,
+    isMotoboy,
+    effectiveDriver.vehiclePlate,
     driverPosition?.lat,
     driverPosition?.lng,
     activeRide?.driver?.lat,
@@ -910,15 +1181,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     pLng,
     destination?.lat,
     destination?.lng,
-    onUpdateDriverPosition,
   ]);
-
-  // Se ficar parado sem novas coordenadas por mais de 8s, zera velocidade exibida
-  useEffect(() => {
-    if (speedKmh <= 5) return;
-    const t = setTimeout(() => setSpeedKmh(0), 8000);
-    return () => clearTimeout(t);
-  }, [speedKmh]);
 
   // Cálculo da instrução superior real conforme fase da entrega/corrida
   const currentStep = (() => {
@@ -947,7 +1210,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     }
     return {
       instruction: isMotoboy ? 'Motoboy Entregas aceitou!' : 'Motorista aceitou!',
-      street: `${effectiveDriver.name}${effectiveDriver.vehiclePlate ? ` • ${effectiveDriver.vehiclePlate}` : ''}`,
+      street: `${displayDriverName}${displayDriverPlate ? ` • ${displayDriverPlate}` : ''}`,
       modifier: 'straight',
     };
   })();
@@ -955,10 +1218,11 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   const minutesLeft = Math.max(Math.ceil(secondsRemaining / 60), 0);
   const distanceKmFormatted = (distanceRemainingMeters / 1000).toFixed(1);
 
-  // Ver corrida completa (origem + destino)
+  // Ver corrida completa (origem + destino, somente ao clicar no botão)
   const handleViewFullRoute = () => {
     if (!mapInstanceRef.current) return;
-    const points: [number, number][] = [...routeData.coordinates, [pLat, pLng]];
+    const coords = routeState.route.coordinates;
+    const points: [number, number][] = [...coords, [pLat, pLng]];
     if (destination?.lat && destination?.lng) {
       points.push([destination.lat, destination.lng]);
     }
@@ -969,20 +1233,25 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       animate: true,
     });
 
-    if (!fullPolylineRef.current) {
-      fullPolylineRef.current = L.polyline(routeData.coordinates, {
-        color: '#ff6a00',
-        weight: 6,
-        dashArray: '8, 8',
-        opacity: 0.85,
-      }).addTo(mapInstanceRef.current);
+    if (coords.length > 0) {
+      if (fullPolylineRef.current) {
+        fullPolylineRef.current.setLatLngs(coords);
+      } else {
+        fullPolylineRef.current = L.polyline(coords, {
+          color: '#ff6a00',
+          weight: 6,
+          dashArray: '8, 8',
+          opacity: 0.85,
+        }).addTo(mapInstanceRef.current);
+      }
     }
   };
 
   // Centralizar no motorista (somente ao clicar no botão)
   const handleCenterOnCar = () => {
     if (!mapInstanceRef.current) return;
-    mapInstanceRef.current.setView(carPos, 16, { animate: true });
+    const target = currentMarkerLatLngRef.current || carPosRef.current;
+    mapInstanceRef.current.setView(target, 16, { animate: true });
   };
 
   return (

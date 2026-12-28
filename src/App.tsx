@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Driver, 
@@ -1163,7 +1163,13 @@ export default function App() {
         fullDriver.lat !== 0 &&
         fullDriver.lng !== 0
       ) {
-        setDriverPosition({ lat: fullDriver.lat, lng: fullDriver.lng });
+        const nextLat = fullDriver.lat;
+        const nextLng = fullDriver.lng;
+        setDriverPosition((prev) =>
+          prev && prev.lat === nextLat && prev.lng === nextLng
+            ? prev
+            : { lat: nextLat, lng: nextLng }
+        );
       }
 
       if (isFirstAccept) {
@@ -2557,6 +2563,13 @@ export default function App() {
     : notifications;
   const unreadNotifsCount = visibleNotifications.filter((n) => !n.read).length;
 
+  const handleMapDriverPositionUpdate = useCallback((pos: { lat: number; lng: number }) => {
+    setDriverPosition((prev) => {
+      if (prev && prev.lat === pos.lat && prev.lng === pos.lng) return prev;
+      return pos;
+    });
+  }, []);
+
   // Reusable real-time GPS map component instance (SOMENTE motoristas APROVADOS e ONLINE com categoria configurada)
   const mapElement = (
     <MapRealtime
@@ -3454,15 +3467,11 @@ export default function App() {
               currentUserAvatar={currentUser?.avatar}
               currentUserName={currentUser?.name}
               onlineDrivers={matchingOnlineDrivers}
+              driverPosition={driverPosition}
               onCompleteRide={handleCompleteRide}
               onReturnToHome={handleReturnToHomeAfterRide}
               onCancelRide={handleRequestCancelRide}
-              onUpdateDriverPosition={(pos) => {
-                setDriverPosition((prev) => {
-                  if (prev && prev.lat === pos.lat && prev.lng === pos.lng) return prev;
-                  return pos;
-                });
-              }}
+              onUpdateDriverPosition={handleMapDriverPositionUpdate}
             />
           );
         })()}
