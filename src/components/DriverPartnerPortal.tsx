@@ -2445,7 +2445,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          {isMotoboy ? 'Meu Painel Motoboy' : 'Meu Painel Motorista'}
+          {isMotoboy ? 'Meu Painel Motoboy Entregas' : 'Meu Painel Motorista'}
         </button>
         <button
           onClick={() => setActiveSubTab('login')}
@@ -2646,7 +2646,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 </div>
                 <div>
                   <span className="text-[11px] font-mono font-black uppercase tracking-wider text-[#ff6a00] block mb-0.5">
-                    {isMotoboy ? 'Painel do Motoboy' : 'Painel do Motorista'}
+                    {isMotoboy ? 'Painel do Motoboy Entregas' : 'Painel do Motorista'}
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="font-heading font-black text-slate-950 text-base sm:text-lg">
@@ -3539,25 +3539,40 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     {rides
                       .filter((r) => (currentDriver.id && r.driver?.id === currentDriver.id) || (currentDriver.email && r.driver?.email?.toLowerCase() === currentDriver.email.toLowerCase()))
                       .map((ride) => {
+                        const st = String(ride.status || '').toLowerCase().trim();
+                        const isCancelled = st === 'cancelled' || st === 'cancelada' || st === 'expirada';
+                        const isFinalized = st === 'completed' || st === 'finalizada';
                         const rSplit = calculateRideSplitForDriver(ride.originalPrice ?? ride.price, currentDriver, ride.createdAt);
-                        const driverEarns = rSplit.driverEarnings;
+                        const driverEarns = isCancelled ? 0 : rSplit.driverEarnings;
                         return (
                           <div key={ride.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-4">
                             <div className="space-y-1">
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-mono font-bold text-slate-500">#{ride.id}</span>
-                                <span className="text-xs bg-emerald-100 text-emerald-800 font-black px-2 py-0.5 rounded">
-                                  Concluída
+                                <span className={`text-xs font-black px-2 py-0.5 rounded ${
+                                  isCancelled
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : isFinalized
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-900'
+                                }`}>
+                                  {isCancelled ? 'Cancelada' : isFinalized ? 'Finalizada' : 'Em andamento'}
                                 </span>
                               </div>
                               <p className="text-sm font-bold text-slate-900">{ride.pickup.address} → {ride.destination.address}</p>
-                              <p className="text-xs text-slate-500">Passageiro: {ride.passengerName} • {ride.distanceKm} km</p>
+                              <p className="text-xs text-slate-500">
+                                {ride.category === 'moto_entrega' ? 'Cliente' : 'Passageiro'}: {ride.passengerName || (ride.category === 'moto_entrega' ? 'Cliente' : 'Passageiro')} • {ride.distanceKm} km
+                              </p>
                             </div>
                             <div className="text-right shrink-0 space-y-0.5">
-                              <span className="text-[10px] font-heading font-black uppercase text-emerald-700 block">
-                                VOCÊ RECEBE:
+                              <span className={`text-[10px] font-heading font-black uppercase block ${
+                                isCancelled ? 'text-rose-700' : 'text-emerald-700'
+                              }`}>
+                                {isCancelled ? 'Sem ganho - cancelada' : 'VOCÊ RECEBE:'}
                               </span>
-                              <span className="text-base font-heading font-black text-emerald-700 block">
+                              <span className={`text-base font-heading font-black block ${
+                                isCancelled ? 'text-rose-700' : 'text-emerald-700'
+                              }`}>
                                 {formatBRL(driverEarns)}
                               </span>
                             </div>
@@ -3577,11 +3592,14 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               (acc, b) => acc + Number(b.valor || REFERRAL_BONUS_AMOUNT),
               0
             );
-            const ownDriverRides = rides.filter(
-              (r) =>
+            const ownDriverRides = rides.filter((r) => {
+              const st = String(r.status || '').toLowerCase().trim();
+              if (st !== 'completed' && st !== 'finalizada') return false;
+              return (
                 (currentDriver.id && r.driver?.id === currentDriver.id) ||
                 (currentDriver.email && r.driver?.email?.toLowerCase() === currentDriver.email.toLowerCase())
-            );
+              );
+            });
             const computedRaceFee = ownDriverRides.length > 0
               ? Number(
                   ownDriverRides

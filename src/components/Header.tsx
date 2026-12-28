@@ -115,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                 }`}
               >
-                <span>{isUserMotoboy ? 'Sou motoboy' : 'Sou motorista'}</span>
+                <span>{isUserMotoboy ? 'Sou motoboy entregas' : 'Sou motorista'}</span>
                 <span className={`text-xs px-2 py-0.5 rounded-md font-mono font-bold ${
                   activeRole === 'driver'
                     ? 'bg-white text-slate-950'
@@ -164,7 +164,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {isAdmin
                     ? 'ADM'
                     : isUserMotoboy
-                    ? 'Motoboy'
+                    ? 'Motoboy Entregas'
                     : isUserDriver
                     ? 'Motorista'
                     : 'Passageiro'}
@@ -302,7 +302,7 @@ export const Header: React.FC<HeaderProps> = ({
               {activeRole === 'passenger'
                 ? 'Passageiro'
                 : isUserMotoboy
-                ? 'Motoboy'
+                ? 'Motoboy Entregas'
                 : 'Motorista'}
             </span>
           </div>
@@ -327,7 +327,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700'
               }`}
             >
-              {isUserMotoboy ? 'Sou motoboy' : 'Sou motorista'}
+              {isUserMotoboy ? 'Sou motoboy entregas' : 'Sou motorista'}
             </button>
           </div>
         </div>
@@ -359,7 +359,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {isAdmin
                       ? 'Administrador ADM'
                       : isUserMotoboy
-                      ? 'Motoboy Parceiro'
+                      ? 'Motoboy Entregas Parceiro'
                       : isUserDriver
                       ? 'Motorista Parceiro'
                       : 'Passageiro RACE'}

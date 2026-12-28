@@ -55,7 +55,9 @@ import {
   Eye,
   Navigation,
   CreditCard,
-  ChevronRight
+  ChevronRight,
+  Bike,
+  Banknote
 } from 'lucide-react';
 import { getWithdrawals, markWithdrawalAsPaid, setWithdrawalsFromSupabase } from '../services/walletService';
 import { WithdrawalRequest } from '../types';
@@ -78,6 +80,7 @@ import {
   extractPhotoFromRow,
   withPhotoCacheBuster,
   normalizeRideCategory,
+  getCategoryDisplayLabel,
   getAllReferralsAdminSupabase,
   getDriverReferralsAndBonusesSupabase,
   ensureUserReferralCodeSupabase,
@@ -856,8 +859,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (s === 'accepted' || s === 'aceita' || s === 'driver_assigned' || s === 'driver_arriving') {
       return { label: 'Motorista a caminho', cls: 'bg-amber-100 text-amber-900 border-amber-300' };
     }
-    if (s === 'cancelled' || s === 'cancelada') {
-      return { label: 'Cancelada', cls: 'bg-rose-100 text-rose-800 border-rose-300' };
+    if (s === 'cancelled' || s === 'cancelada' || s === 'expirada') {
+      return {
+        label: s === 'expirada' ? 'Expirada' : 'Cancelada',
+        cls: 'bg-rose-100 text-rose-800 border-rose-300',
+      };
     }
     if (s === 'pendente' || s === 'searching' || s === 'procurando' || s === 'procurando_motorista') {
       return { label: 'Procurando motorista', cls: 'bg-purple-100 text-purple-800 border-purple-300' };
@@ -2594,37 +2600,145 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     passengerBonusesAdmin.length >= creditedPassengerCount && passengerBonusesAdmin.length > 0
       ? passengerBonusesAdmin.reduce((acc, p) => acc + Number(p.valor || PASSENGER_REFERRAL_BONUS_AMOUNT), 0)
       : Number((creditedPassengerCount * PASSENGER_REFERRAL_BONUS_AMOUNT).toFixed(2));
-  const paidPaymentsTotal = supabasePagamentos
-    .filter((p) => {
-      const st = String(p.status || '').toLowerCase();
-      return (
-        p.tipo !== 'saque' &&
-        p.tipo !== 'cadastro_motorista' &&
-        p.tipo !== 'bonus_indicacao' &&
-        (st === 'pago' || st === 'paid' || st === 'confirmed' || st === 'received' || st === 'approved')
-      );
-    })
-    .reduce((acc, p) => acc + Number(p.valor || 0), 0);
+  const isFinalizedCorrida = (r: Ride): boolean => {
+    const st = String(r.status || '').toLowerCase().trim();
+    return st === 'finalizada' || st === 'completed';
+  };
+  const isCashCorrida = (r: Ride): boolean => {
+    const pm = String(r.paymentMethod || '').toLowerCase().trim();
+    return pm === 'dinheiro' || pm === 'money' || pm === 'cash';
+  };
+  const isAsaasDigitalCorrida = (r: Ride): boolean => {
+    if (isCashCorrida(r)) return false;
+    const pm = String(r.paymentMethod || '').toLowerCase().trim();
+    return (
+      pm === 'pix' ||
+      pm === 'credit_card' ||
+      pm === 'card' ||
+      pm === 'cartao' ||
+      pm === 'cartão'
+    );
+  };
+  const getCorridaFinancialSplit = (r: Ride) => {
+    const total = Number(Number(r.price || 0).toFixed(2));
+    const fallbackSplit = calculateRideSplitForDriver(total, r.driver, r.createdAt);
+    const storedFee =
+      typeof r.platformFee === 'number' && r.platformFee > 0
+        ? Number(r.platformFee.toFixed(2))
+        : 0;
+    const storedNet =
+      typeof r.driverEarnings === 'number' && r.driverEarnings > 0
+        ? Number(r.driverEarnings.toFixed(2))
+        : 0;
+    if (storedFee > 0 && storedNet > 0 && Math.abs(storedFee + storedNet - total) <= 0.03) {
+      return {
+        total,
+        commission15: storedFee,
+        driverNet85: storedNet,
+      };
+    }
+    return {
+      total,
+      commission15: fallbackSplit.platformFee,
+      driverNet85: fallbackSplit.driverEarnings,
+    };
+  };
+  const isSameLocalDay = (isoDate?: string, refDate: Date = new Date()): boolean => {
+    if (!isoDate) return false;
+    const d = new Date(isoDate);
+    if (Number.isNaN(d.getTime())) return false;
+    return (
+      d.getFullYear() === refDate.getFullYear() &&
+      d.getMonth() === refDate.getMonth() &&
+      d.getDate() === refDate.getDate()
+    );
+  };
 
-  const ridesTotalFromSupabase = supabaseCorridas.reduce((acc, r) => acc + Number(r.price || 0), 0);
+  // Somente corridas com status finalizada / completed entram em cálculos financeiros (canceladas nunca entram)
+  const finalizedCorridas = [...supabaseCorridas]
+    .filter(isFinalizedCorrida)
+    .sort((a, b) => {
+      const ta = new Date(a.completedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.completedAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+
+  const finalizedTodayCorridas = finalizedCorridas.filter((r) =>
+    isSameLocalDay(r.completedAt || r.createdAt)
+  );
+  const finalizedTodayCount = finalizedTodayCorridas.length;
+  const finalizedTodayTotalValue = Number(
+    finalizedTodayCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).total, 0)
+      .toFixed(2)
+  );
+
   const totalRidesAdmin = supabaseCorridas.length;
-  const totalArrecadadoAdmin = Number((paidPaymentsTotal > 0 ? paidPaymentsTotal : ridesTotalFromSupabase).toFixed(2));
-  const raceCommissionAdmin = Number(
-    supabaseCorridas.length > 0
-      ? supabaseCorridas
-          .reduce(
-            (acc, r) =>
-              acc + calculateRideSplitForDriver(r.price, r.driver, r.createdAt).platformFee,
-            0
-          )
-          .toFixed(2)
-      : calculateRideSplitForDriver(totalArrecadadoAdmin).platformFee.toFixed(2)
+  const finalizedRidesCountAdmin = finalizedCorridas.length;
+  const totalArrecadadoAdmin = Number(
+    finalizedCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).total, 0)
+      .toFixed(2)
   );
-  const repasseMotoristasAdmin = Number(
-    Math.max(0, totalArrecadadoAdmin - raceCommissionAdmin).toFixed(2)
+  const raceCommissionAdmin = Number(
+    finalizedCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
+      .toFixed(2)
+  );
+  const totalDriversNet85Finalized = Number(
+    finalizedCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).driverNet85, 0)
+      .toFixed(2)
   );
 
-  // Dados Financeiros (Saldo, Total Recebido, Repasse Motoristas)
+  const finalizedCashCorridas = finalizedCorridas.filter(isCashCorrida);
+  const cashCommission15Receivable = Number(
+    finalizedCashCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
+      .toFixed(2)
+  );
+
+  // Asaas: somente Pix e Cartão de corridas finalizadas (dinheiro não passa no Asaas nem entra no repasse)
+  const finalizedAsaasDigitalCorridas = finalizedCorridas.filter(isAsaasDigitalCorrida);
+  const asaasDigitalTotalReceived = Number(
+    finalizedAsaasDigitalCorridas
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).total, 0)
+      .toFixed(2)
+  );
+  const asaasDigitalUnpaidNet85Raw = Number(
+    finalizedAsaasDigitalCorridas
+      .filter((r) => !r.repassado)
+      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).driverNet85, 0)
+      .toFixed(2)
+  );
+  const paidRepassesDigitalTotal = Number(
+    supabasePagamentos
+      .filter((p) => {
+        const tipo = String(p.tipo || '').toLowerCase().trim();
+        const st = String(p.status || '').toLowerCase().trim();
+        const isRepasseTipo =
+          tipo === 'saque' ||
+          tipo === 'repasse' ||
+          tipo === 'repasse_sexta' ||
+          tipo === 'repasse_garantido';
+        const isPaid =
+          st === 'pago' ||
+          st === 'paid' ||
+          st === 'approved' ||
+          st === 'aprovado' ||
+          st === 'pago_sexta' ||
+          st === 'confirmed';
+        return isRepasseTipo && isPaid;
+      })
+      .reduce((acc, p) => acc + Number(p.valor || 0), 0)
+      .toFixed(2)
+  );
+  const repassarSextaUnpaidDigitalNet85 = Number(
+    Math.max(0, asaasDigitalUnpaidNet85Raw - paidRepassesDigitalTotal).toFixed(2)
+  );
+  const repasseMotoristasAdmin = repassarSextaUnpaidDigitalNet85;
+
+  // Dados Financeiros Asaas (Saldo, Total Recebido, Repasse Sexta - SOMENTE Pix/Cartão)
   const [asaasData, setAsaasData] = useState<AsaasBalanceInfo>({
     balance: 0,
     totalReceived: 0,
@@ -2638,10 +2752,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     let isMounted = true;
     setIsLoadingAsaasData(true);
-    getAsaasFinancialSummary(totalArrecadadoAdmin)
+    getAsaasFinancialSummary(asaasDigitalTotalReceived)
       .then((res) => {
         if (isMounted) {
-          setAsaasData(res);
+          setAsaasData({
+            ...res,
+            totalReceived: asaasDigitalTotalReceived,
+            repassarSexta85: repassarSextaUnpaidDigitalNet85,
+          });
           setIsLoadingAsaasData(false);
         }
       })
@@ -2651,7 +2769,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [totalArrecadadoAdmin]);
+  }, [asaasDigitalTotalReceived, repassarSextaUnpaidDigitalNet85]);
 
   const ratedReviews = reviewsList.filter((r) => r.rating > 0);
   const avgFleetRating = (
@@ -2864,22 +2982,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-md">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-mono">
-                  Total de Corridas
+                  Corridas Finalizadas
                 </span>
                 <Car className="w-5 h-5 text-amber-600" />
               </div>
               <div className="text-3xl sm:text-4xl font-heading font-black text-slate-950">
-                {totalRidesAdmin}
+                {finalizedRidesCountAdmin}
               </div>
               <p className="text-xs text-slate-500 font-medium mt-1">
-                Corridas registradas no sistema
+                {totalRidesAdmin} registrada(s) • canceladas não entram nos totais
               </p>
             </div>
 
             <div className="bg-white border border-emerald-200 rounded-3xl p-5 shadow-md">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 font-mono">
-                  Volume de Corridas
+                  Volume Finalizadas
                 </span>
                 <DollarSign className="w-5 h-5 text-emerald-600" />
               </div>
@@ -2887,7 +3005,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {formatBRL(totalArrecadadoAdmin)}
               </div>
               <p className="text-xs text-emerald-700/80 font-medium mt-1">
-                Repasse aos condutores toda sexta-feira
+                Soma de todas as corridas finalizadas
               </p>
             </div>
 
@@ -2994,7 +3112,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Controle de cobranças PIX, Cartão e repasse semanal aos condutores (chave protegida no servidor)
+                    Exclusivo Pix e Cartão via Asaas (corridas em dinheiro e canceladas não entram aqui)
                   </p>
                 </div>
               </div>
@@ -3004,8 +3122,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   type="button"
                   onClick={() => {
                     setIsLoadingAsaasData(true);
-                    getAsaasFinancialSummary(totalArrecadadoAdmin).then((res) => {
-                      setAsaasData(res);
+                    getAsaasFinancialSummary(asaasDigitalTotalReceived).then((res) => {
+                      setAsaasData({
+                        ...res,
+                        totalReceived: asaasDigitalTotalReceived,
+                        repassarSexta85: repassarSextaUnpaidDigitalNet85,
+                      });
                       setIsLoadingAsaasData(false);
                       showToast('✅ Saldo e dados financeiros do Asaas atualizados!');
                     });
@@ -3019,7 +3141,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
-            {/* 3 Cards de Métricas Financeiras */}
+            {/* 3 Cards de Métricas Financeiras Asaas (Somente Pix / Cartão) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               {/* 1. Saldo Asaas */}
               <div className="bg-zinc-900/80 border border-emerald-500/30 rounded-2xl p-4 relative overflow-hidden">
@@ -3031,7 +3153,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {formatBRL(asaasData.balance)}
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1">
-                  Saldo disponível na conta
+                  Saldo Pix/Cartão na conta Asaas
                 </p>
               </div>
 
@@ -3042,14 +3164,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <DollarSign className="w-4 h-4 text-white" />
                 </div>
                 <div className="text-2xl sm:text-3xl font-heading font-black text-white">
-                  {formatBRL(asaasData.totalReceived)}
+                  {formatBRL(asaasDigitalTotalReceived)}
                 </div>
                 <p className="text-[11px] text-zinc-400 mt-1">
-                  Cobranças de corridas no app
+                  Finalizadas via Pix/Cartão no Asaas
                 </p>
               </div>
 
-              {/* 3. Valor a Repassar Sexta para Motoristas */}
+              {/* 3. Valor a Repassar Sexta para Condutores (Somente Pix/Cartão não repassado) */}
               <div className="bg-zinc-900/80 border border-emerald-500/40 rounded-2xl p-4">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs text-emerald-400 font-bold uppercase tracking-wider font-mono">
@@ -3058,10 +3180,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Calendar className="w-4 h-4 text-emerald-400" />
                 </div>
                 <div className="text-2xl sm:text-3xl font-heading font-black text-emerald-300">
-                  {formatBRL(asaasData.repassarSexta85)}
+                  {formatBRL(repassarSextaUnpaidDigitalNet85)}
                 </div>
                 <p className="text-[11px] text-emerald-400 mt-1 font-bold">
-                  Repasse semanal aos condutores
+                  85% Pix/Cartão não repassado (dinheiro não entra)
                 </p>
               </div>
             </div>
@@ -3071,7 +3193,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-zinc-200">
-                  <strong>Próximo Repasse Semanal:</strong> Toda sexta-feira às 18:00 o admin repassa {formatBRL(asaasData.repassarSexta85)} diretamente para as chaves PIX dos condutores ativos.
+                  <strong>Próximo Repasse Semanal (Pix/Cartão):</strong> Toda sexta-feira às 18:00 o admin repassa {formatBRL(repassarSextaUnpaidDigitalNet85)} referente a corridas Pix/Cartão ainda não repassadas.
                 </span>
               </div>
               <button
@@ -3079,19 +3201,70 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onClick={() => {
                   const rows = [
                     [
-                      'Motorista',
+                      'Condutor',
                       'Chave PIX',
-                      'Valor Total',
-                      'Ganho Líquido',
-                      'Taxa App',
+                      'Total Pix/Cartão',
+                      'Líquido a Repassar (85%)',
+                      'Taxa Race (15%)',
                     ],
                     ...approvedOverviewDrivers.map((d) => {
-                      const driverShare = 0.85;
-                      const feeShare = 0.15;
-                      const driverTotal = d.saldo ? Number((d.saldo / driverShare).toFixed(2)) : 0;
-                      const driverNet = d.saldo || 0;
-                      const raceFee = Number((driverTotal * feeShare).toFixed(2));
-                      return [d.name, d.raw?.chave_pix || d.phone || 'PIX pendente', driverTotal.toFixed(2), driverNet.toFixed(2), raceFee.toFixed(2)];
+                      const dEmail = (d.email || '').toLowerCase();
+                      const dId = String(d.id || '');
+                      const digitalUnpaidRides = finalizedAsaasDigitalCorridas.filter(
+                        (r) =>
+                          !r.repassado &&
+                          ((dId && String(r.driver?.id || '') === dId) ||
+                            (dEmail && String(r.driver?.email || '').toLowerCase() === dEmail) ||
+                            (d.name && String(r.driver?.name || '').toLowerCase() === d.name.toLowerCase()))
+                      );
+                      const driverDigitalTotal = Number(
+                        digitalUnpaidRides
+                          .reduce((acc, r) => acc + getCorridaFinancialSplit(r).total, 0)
+                          .toFixed(2)
+                      );
+                      const driverDigitalNetRaw = Number(
+                        digitalUnpaidRides
+                          .reduce((acc, r) => acc + getCorridaFinancialSplit(r).driverNet85, 0)
+                          .toFixed(2)
+                      );
+                      const driverDigitalFee = Number(
+                        digitalUnpaidRides
+                          .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
+                          .toFixed(2)
+                      );
+                      const driverPaidRepasse = supabasePagamentos
+                        .filter((p) => {
+                          const tipo = String(p.tipo || '').toLowerCase().trim();
+                          const st = String(p.status || '').toLowerCase().trim();
+                          const isRepasseTipo =
+                            tipo === 'saque' ||
+                            tipo === 'repasse' ||
+                            tipo === 'repasse_sexta' ||
+                            tipo === 'repasse_garantido';
+                          const isPaid =
+                            st === 'pago' ||
+                            st === 'paid' ||
+                            st === 'approved' ||
+                            st === 'aprovado' ||
+                            st === 'pago_sexta' ||
+                            st === 'confirmed';
+                          if (!isRepasseTipo || !isPaid) return false;
+                          return (
+                            (dId && String(p.id_motorista || '') === dId) ||
+                            (dEmail && String(p.email_motorista || '').toLowerCase() === dEmail)
+                          );
+                        })
+                        .reduce((acc, p) => acc + Number(p.valor || 0), 0);
+                      const driverNetToRepass = Number(
+                        Math.max(0, driverDigitalNetRaw - driverPaidRepasse).toFixed(2)
+                      );
+                      return [
+                        d.name,
+                        d.raw?.chave_pix || d.phone || 'PIX pendente',
+                        driverDigitalTotal.toFixed(2),
+                        driverNetToRepass.toFixed(2),
+                        driverDigitalFee.toFixed(2),
+                      ];
                     })
                   ];
                   const csv = '\uFEFF' + rows.map((r) => r.join(';')).join('\n');
@@ -3101,7 +3274,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   a.href = url;
                   a.download = `race_repasse_sexta_${new Date().toISOString().split('T')[0]}.csv`;
                   a.click();
-                  showToast('Folha de repasse de sexta-feira exportada com sucesso!');
+                  showToast('Folha de repasse de sexta-feira (Pix/Cartão) exportada com sucesso!');
                 }}
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl cursor-pointer shrink-0 transition-all flex items-center gap-1.5 self-end sm:self-auto"
               >
@@ -3109,6 +3282,263 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span>Exportar Repasse Sexta</span>
               </button>
             </div>
+          </div>
+
+          {/* 4 CARTÕES FINANCEIROS DAS CORRIDAS FINALIZADAS (TABELA CORRIDAS) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* 1. Corridas Finalizadas Hoje */}
+            <div className="bg-white border-2 border-slate-200 rounded-3xl p-4 sm:p-5 shadow-md space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono font-black uppercase tracking-wider text-slate-600">
+                  Corridas Finalizadas Hoje
+                </span>
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              </div>
+              <div className="flex items-baseline gap-2 pt-1 flex-wrap">
+                <span className="text-2xl sm:text-3xl font-heading font-black text-slate-950">
+                  {finalizedTodayCount}
+                </span>
+                <span className="text-xs font-bold text-slate-500">
+                  {finalizedTodayCount === 1 ? 'corrida' : 'corridas'}
+                </span>
+              </div>
+              <div className="text-lg font-heading font-black text-emerald-700">
+                {formatBRL(finalizedTodayTotalValue)}
+              </div>
+              <p className="text-[11px] text-slate-500 font-medium">
+                Quantidade e valor total finalizados hoje
+              </p>
+            </div>
+
+            {/* 2. Comissão RACE 15% */}
+            <div className="bg-white border-2 border-[#ff6a00]/40 rounded-3xl p-4 sm:p-5 shadow-md space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono font-black uppercase tracking-wider text-[#ff6a00]">
+                  Comissão RACE 15%
+                </span>
+                <TrendingUp className="w-5 h-5 text-[#ff6a00] shrink-0" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-heading font-black text-slate-950 pt-1">
+                {formatBRL(raceCommissionAdmin)}
+              </div>
+              <p className="text-[11px] text-slate-600 font-medium pt-1">
+                Soma dos 15% de todas as {finalizedRidesCountAdmin} corridas finalizadas
+              </p>
+            </div>
+
+            {/* 3. Comissão em Dinheiro a Receber */}
+            <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-4 sm:p-5 shadow-md space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono font-black uppercase tracking-wider text-amber-900">
+                  Comissão em Dinheiro a Receber
+                </span>
+                <Banknote className="w-5 h-5 text-amber-700 shrink-0" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-heading font-black text-amber-950 pt-1">
+                {formatBRL(cashCommission15Receivable)}
+              </div>
+              <p className="text-[11px] text-amber-900/90 font-semibold pt-1">
+                15% das {finalizedCashCorridas.length} finalizada(s) em dinheiro (condutor recebeu em mãos e deve à RACE)
+              </p>
+            </div>
+
+            {/* 4. Ganho dos Condutores 85% */}
+            <div className="bg-emerald-50 border-2 border-emerald-400 rounded-3xl p-4 sm:p-5 shadow-md space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono font-black uppercase tracking-wider text-emerald-900">
+                  Ganho dos Condutores 85%
+                </span>
+                <Wallet className="w-5 h-5 text-emerald-700 shrink-0" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-heading font-black text-emerald-900 pt-1">
+                {formatBRL(totalDriversNet85Finalized)}
+              </div>
+              <p className="text-[11px] text-emerald-800 font-semibold pt-1">
+                Soma do líquido 85% dos condutores nas corridas finalizadas
+              </p>
+            </div>
+          </div>
+
+          {/* LISTA DAS CORRIDAS FINALIZADAS NO ADM FINANCEIRO */}
+          <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-md space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+              <div>
+                <h4 className="font-heading font-black text-slate-950 text-base sm:text-lg flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <span>Corridas Finalizadas ({finalizedCorridas.length})</span>
+                </h4>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Somente status finalizada entra nos cálculos financeiros. Corridas canceladas não entram em nenhum total.
+                </p>
+              </div>
+              <span className="text-[11px] font-mono font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto shrink-0">
+                15% RACE • 85% Condutor
+              </span>
+            </div>
+
+            {finalizedCorridas.length === 0 ? (
+              <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-8 text-center text-sm text-slate-500 font-medium">
+                Nenhuma corrida finalizada registrada até o momento.
+              </div>
+            ) : (
+              <>
+                {/* Tabela Desktop */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase font-mono text-[11px]">
+                        <th className="py-2.5 pr-3 font-black">Data</th>
+                        <th className="py-2.5 pr-3 font-black">Cliente</th>
+                        <th className="py-2.5 pr-3 font-black">Condutor</th>
+                        <th className="py-2.5 pr-3 font-black">Categoria</th>
+                        <th className="py-2.5 pr-3 font-black">Pagamento</th>
+                        <th className="py-2.5 pr-3 font-black text-right">Valor Total</th>
+                        <th className="py-2.5 pr-3 font-black text-right">Comissão 15%</th>
+                        <th className="py-2.5 font-black text-right">Líquido 85%</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {finalizedCorridas.map((ride) => {
+                        const split = getCorridaFinancialSplit(ride);
+                        const dateStr = (ride.completedAt || ride.createdAt)
+                          ? new Date(ride.completedAt || ride.createdAt).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '-';
+                        const isCash = isCashCorrida(ride);
+                        return (
+                          <tr
+                            key={`fin-${ride.id}`}
+                            onClick={() => {
+                              setSelectedAdminRideDetail(ride);
+                              setShowRideDetailMap(false);
+                            }}
+                            className="hover:bg-orange-50/40 cursor-pointer transition-colors"
+                          >
+                            <td className="py-3 pr-3 font-mono text-slate-700 whitespace-nowrap">{dateStr}</td>
+                            <td className="py-3 pr-3 font-bold text-slate-900">
+                              {ride.passengerName || 'Cliente'}
+                            </td>
+                            <td className="py-3 pr-3 font-bold text-slate-800">
+                              {ride.driver?.name || 'Condutor'}
+                              {ride.driver?.vehiclePlate ? (
+                                <span className="ml-1 font-mono text-[10px] text-slate-500">
+                                  ({ride.driver.vehiclePlate})
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="py-3 pr-3">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold text-[11px]">
+                                {ride.category === 'moto_entrega' ? (
+                                  <Bike className="w-3 h-3 text-[#ff6a00]" />
+                                ) : (
+                                  <Car className="w-3 h-3 text-slate-600" />
+                                )}
+                                {getCategoryDisplayLabel(ride.category)}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-3">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded font-bold text-[11px] border ${
+                                  isCash
+                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                }`}
+                              >
+                                {formatRidePaymentLabel(ride.paymentMethod)}
+                              </span>
+                            </td>
+                            <td className="py-3 pr-3 text-right font-heading font-black text-slate-950 whitespace-nowrap">
+                              {formatBRL(split.total)}
+                            </td>
+                            <td className="py-3 pr-3 text-right font-heading font-black text-[#ff6a00] whitespace-nowrap">
+                              {formatBRL(split.commission15)}
+                            </td>
+                            <td className="py-3 text-right font-heading font-black text-emerald-700 whitespace-nowrap">
+                              {formatBRL(split.driverNet85)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Cards Mobile */}
+                <div className="md:hidden space-y-2.5">
+                  {finalizedCorridas.map((ride) => {
+                    const split = getCorridaFinancialSplit(ride);
+                    const dateStr = (ride.completedAt || ride.createdAt)
+                      ? new Date(ride.completedAt || ride.createdAt).toLocaleString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '-';
+                    const isCash = isCashCorrida(ride);
+                    return (
+                      <div
+                        key={`fin-mob-${ride.id}`}
+                        onClick={() => {
+                          setSelectedAdminRideDetail(ride);
+                          setShowRideDetailMap(false);
+                        }}
+                        className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] font-mono font-bold text-slate-600">{dateStr}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold bg-slate-200 text-slate-800 px-2 py-0.5 rounded">
+                              {getCategoryDisplayLabel(ride.category)}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                isCash
+                                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {formatRidePaymentLabel(ride.paymentMethod)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="text-xs space-y-0.5">
+                          <p className="text-slate-700">
+                            Cliente: <strong className="text-slate-950">{ride.passengerName || 'Cliente'}</strong>
+                          </p>
+                          <p className="text-slate-700">
+                            Condutor: <strong className="text-slate-950">{ride.driver?.name || 'Condutor'}</strong>
+                            {ride.driver?.vehiclePlate ? ` (${ride.driver.vehiclePlate})` : ''}
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200 text-center">
+                          <div>
+                            <span className="text-[10px] text-slate-500 uppercase font-bold block">Total</span>
+                            <span className="text-xs font-heading font-black text-slate-950">{formatBRL(split.total)}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-[#ff6a00] uppercase font-bold block">Comissão 15%</span>
+                            <span className="text-xs font-heading font-black text-[#ff6a00]">{formatBRL(split.commission15)}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-emerald-700 uppercase font-bold block">Líquido 85%</span>
+                            <span className="text-xs font-heading font-black text-emerald-700">{formatBRL(split.driverNet85)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Configurações — Número do Suporte */}
@@ -4001,7 +4431,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ) : (
               <div className="space-y-3">
                 {approvedOverviewDrivers.map((driver) => {
-                  const driverRides = supabaseCorridas.filter(
+                  const driverRides = finalizedCorridas.filter(
                     (r) =>
                       r.driver?.id === driver.id ||
                       (driver.email && r.driver?.email?.toLowerCase() === driver.email?.toLowerCase()) ||
@@ -4009,26 +4439,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   );
                   const driverRidesCount = driverRides.length;
                   const driverTotalArrecadado = Number(
-                    driverRides.reduce((acc, r) => acc + Number(r.price || 0), 0).toFixed(2)
+                    driverRides.reduce((acc, r) => acc + getCorridaFinancialSplit(r).total, 0).toFixed(2)
                   );
                   const driverEarningsNet = Number(
                     driverRides
-                      .reduce(
-                        (acc, r) =>
-                          acc +
-                          calculateRideSplitForDriver(
-                            r.price,
-                            driver.raw ? { createdAt: driver.raw.created_at } : null,
-                            r.createdAt
-                          ).driverEarnings,
-                        0
-                      )
+                      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).driverNet85, 0)
                       .toFixed(2)
                   );
                   const driverCommissionRace = Number(
-                    Math.max(0, driverTotalArrecadado - driverEarningsNet).toFixed(2)
+                    driverRides
+                      .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
+                      .toFixed(2)
                   );
-                  const driverSaldoRepassar = driverEarningsNet || driver.saldo || 0;
+                  const driverSaldoRepassar = driverEarningsNet;
 
                   return (
                     <div

@@ -1780,6 +1780,12 @@ export interface SupabaseCorridaRow {
   pagamento_confirmado?: boolean;
   dinheiro_pago?: boolean;
   data?: string;
+  finalizada_em?: string;
+  data_finalizacao?: string;
+  updated_at?: string;
+  comissao_race?: number;
+  repassado?: boolean;
+  repasse_pago?: boolean;
 }
 
 export interface SupabasePagamentoRow {
@@ -7214,7 +7220,13 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
   const raceValue =
     row.valor_race !== undefined && row.valor_race !== null
       ? Number(row.valor_race)
+      : row.comissao_race !== undefined && row.comissao_race !== null
+      ? Number(row.comissao_race)
       : fallbackSplit.platformFee;
+  const completedTime =
+    row.finalizada_em ||
+    row.data_finalizacao ||
+    (rawStatus === 'finalizada' || rawStatus === 'completed' ? row.updated_at : undefined);
 
   const rawAsaasSt = String(row.asaas_status || '').toUpperCase().trim();
   const hasExplicitAsaasStatus = rawAsaasSt.length > 0 && rawAsaasSt !== 'DINHEIRO';
@@ -7285,6 +7297,8 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
     status: (row.status as any) || 'pendente',
     confirmationCode: row.codigo_confirmacao || undefined,
     createdAt: createdTime,
+    completedAt: completedTime,
+    repassado: Boolean(row.repassado || row.repasse_pago),
     ratingGivenToDriver: row.rating_dado,
     ratingComment: row.comentario,
     issueComment: row.detalhe_problema,
@@ -7563,7 +7577,8 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
     if (isSearchingStatusValue(r.status)) return false;
     const st = String(r.status || '').toLowerCase();
     const isActiveTrip = st !== 'completed' && st !== 'finalizada' && st !== 'cancelled' && st !== 'cancelada' && st !== 'expirada';
-    const missingPassenger = !r.passengerAvatar || !r.passengerPhone;
+    const missingPassenger =
+      !r.passengerAvatar || !r.passengerPhone || !r.passengerName || r.passengerName === 'Passageiro';
     const missingDriver = Boolean(
       r.driver && (!r.driver.avatar || !r.driver.vehiclePlate || !r.driver.vehicleModel || !r.driver.phone || isActiveTrip)
     );

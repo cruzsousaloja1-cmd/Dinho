@@ -69,11 +69,26 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
   const isUserMotoboy = isAppUserMotoboy(currentUser, currentDriver);
   const isDriverViewer = isAppUserDriver(currentUser) && !isAppUserAdmin(currentUser);
   const getRideDisplayAmount = (r: Ride): number => {
+    if (isDriverViewer && isRideCancelled(r.status)) {
+      return 0;
+    }
     if (!isDriverViewer) return Number(r.price || 0);
     if (typeof r.driverEarnings === 'number' && r.driverEarnings > 0) {
       return Number(r.driverEarnings.toFixed(2));
     }
     return Number((Math.max(0, Number(r.originalPrice ?? r.price ?? 0)) * 0.85).toFixed(2));
+  };
+
+  const getClientDisplayName = (r: Ride): string => {
+    const rawName = String(r.passengerName || '').trim();
+    if (rawName && rawName.toLowerCase() !== 'passageiro' && rawName.toLowerCase() !== 'passageiro race') {
+      return rawName;
+    }
+    const fallbackRecipient = String(
+      r.modalityDetails?.recipientName || r.deliveryDetails?.recipientName || ''
+    ).trim();
+    if (fallbackRecipient) return fallbackRecipient;
+    return r.category === 'moto_entrega' ? 'Cliente RACE' : 'Passageiro RACE';
   };
 
   const allRides = useMemo(() => {
@@ -122,7 +137,8 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
       (ride.pickup?.address || '').toLowerCase().includes(q) ||
       (ride.destination?.address || '').toLowerCase().includes(q) ||
       String(ride.id || '').toLowerCase().includes(q) ||
-      (ride.driver?.name || '').toLowerCase().includes(q);
+      (ride.driver?.name || '').toLowerCase().includes(q) ||
+      (ride.passengerName || '').toLowerCase().includes(q);
 
     return matchesCategory && matchesStatus && matchesSearch;
   });
@@ -237,7 +253,11 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder={
-                isUserMotoboy
+                isDriverViewer
+                  ? isUserMotoboy
+                    ? 'Buscar endereço, cliente ou código...'
+                    : 'Buscar endereço, passageiro ou código...'
+                  : isUserMotoboy
                   ? 'Buscar endereço, motoboy ou código...'
                   : 'Buscar endereço, motorista ou código...'
               }
@@ -346,12 +366,20 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                   </div>
 
                   <div className="text-left sm:text-right shrink-0">
-                    <span className="font-heading font-black text-slate-950 text-lg sm:text-xl">
+                    <span className={`font-heading font-black text-lg sm:text-xl ${
+                      isDriverViewer && isRideCancelled(ride.status) ? 'text-rose-700' : 'text-slate-950'
+                    }`}>
                       {formatBRL(getRideDisplayAmount(ride))}
                     </span>
-                    <span className="text-xs text-emerald-700 block font-bold">
+                    <span className={`text-xs block font-bold ${
+                      isRideCancelled(ride.status) ? 'text-rose-700' : 'text-emerald-700'
+                    }`}>
                       {isDriverViewer
-                        ? 'Seu ganho líquido (85%)'
+                        ? isRideCancelled(ride.status)
+                          ? 'Sem ganho - cancelada'
+                          : 'Seu ganho líquido (85%)'
+                        : isRideCancelled(ride.status)
+                        ? 'Corrida cancelada'
                         : ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro'
                         ? 'Dinheiro (ao condutor)'
                         : `Pago via ${ride.paymentMethod === 'pix' ? 'PIX' : 'Cartão'}`}
@@ -371,9 +399,38 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                   </div>
                 </div>
 
-                {/* Driver Info & Star Rating */}
+                {/* Counterpart Info & Star Rating */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm pt-2 border-t border-slate-200 font-medium">
-                  {ride.driver ? (
+                  {isDriverViewer ? (
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {(() => {
+                        const clientName = getClientDisplayName(ride);
+                        const avatarKey = `pax:${String(ride.id || ride.passengerId || ride.createdAt || '')}`;
+                        const hasValidAvatar = Boolean(ride.passengerAvatar && !failedAvatars[avatarKey]);
+                        const initialLetter = ((clientName || 'C').trim().charAt(0) || 'C').toUpperCase();
+                        return hasValidAvatar ? (
+                          <img
+                            src={ride.passengerAvatar}
+                            alt={clientName}
+                            onError={() =>
+                              setFailedAvatars((prev) => ({ ...prev, [avatarKey]: true }))
+                            }
+                            className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
+                          />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center font-heading font-black text-xs shrink-0">
+                            {initialLetter}
+                          </div>
+                        );
+                      })()}
+                      <span className="text-xs font-bold text-slate-500 shrink-0">
+                        {isDelivery ? 'Cliente:' : 'Passageiro:'}
+                      </span>
+                      <span className="text-slate-900 font-bold truncate">
+                        {getClientDisplayName(ride)}
+                      </span>
+                    </div>
+                  ) : ride.driver ? (
                     <div className="flex items-center gap-2.5 min-w-0">
                       {(() => {
                         const avatarKey = String(ride.id || ride.driver?.id || ride.createdAt || '');
@@ -397,7 +454,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                       <span className="text-slate-800 font-bold truncate">
                         {ride.driver.name ||
                           (ride.category === 'moto_entrega'
-                            ? 'Motoboy RACE'
+                            ? 'Motoboy Entregas RACE'
                             : 'Motorista RACE')}
                       </span>
                       {ride.driver.vehiclePlate && (
@@ -410,10 +467,10 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                     <span className="text-xs text-slate-500 font-medium">
                       {isRideInProgress(ride.status)
                         ? ride.category === 'moto_entrega'
-                          ? 'Aguardando motoboy aceitar...'
+                          ? 'Aguardando motoboy entregas aceitar...'
                           : 'Aguardando motorista aceitar...'
                         : ride.category === 'moto_entrega'
-                        ? 'Motoboy não informado'
+                        ? 'Motoboy entregas não informado'
                         : 'Motorista não informado'}
                     </span>
                   )}
@@ -488,19 +545,38 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                     : 'PIX'}
                 </span>
               </div>
-              {selectedRide.driver?.name && (
+              {isDriverViewer ? (
                 <div className="flex justify-between text-slate-600">
                   <span>
                     {selectedRide.category === 'moto_entrega'
-                      ? 'Motoboy'
-                      : 'Motorista'}
+                      ? 'Cliente'
+                      : 'Passageiro'}
                   </span>
-                  <span className="text-slate-950 font-bold">{selectedRide.driver.name}</span>
+                  <span className="text-slate-950 font-bold">{getClientDisplayName(selectedRide)}</span>
                 </div>
+              ) : (
+                selectedRide.driver?.name && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>
+                      {selectedRide.category === 'moto_entrega'
+                        ? 'Motoboy Entregas'
+                        : 'Motorista'}
+                    </span>
+                    <span className="text-slate-950 font-bold">{selectedRide.driver.name}</span>
+                  </div>
+                )
               )}
               <div className="border-t border-slate-200 pt-2.5 flex justify-between text-base font-black text-slate-950">
-                <span>{isDriverViewer ? 'SEU GANHO LÍQUIDO (85%)' : 'TOTAL DA CORRIDA'}</span>
-                <span className="text-[#ff6a00]">{formatBRL(getRideDisplayAmount(selectedRide))}</span>
+                <span>
+                  {isDriverViewer
+                    ? isRideCancelled(selectedRide.status)
+                      ? 'Sem ganho - cancelada'
+                      : 'SEU GANHO LÍQUIDO (85%)'
+                    : 'TOTAL DA CORRIDA'}
+                </span>
+                <span className={isDriverViewer && isRideCancelled(selectedRide.status) ? 'text-rose-700' : 'text-[#ff6a00]'}>
+                  {formatBRL(getRideDisplayAmount(selectedRide))}
+                </span>
               </div>
             </div>
 

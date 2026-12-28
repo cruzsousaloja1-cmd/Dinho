@@ -206,6 +206,7 @@ export interface Ride {
   confirmationCode?: string;
   createdAt: string;
   completedAt?: string;
+  repassado?: boolean;
   ratingGivenToDriver?: number;
   ratingComment?: string;
   issueComment?: string;
