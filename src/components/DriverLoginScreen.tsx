@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Driver, AppUser } from '../types';
-import { Eye, EyeOff, AlertTriangle, ArrowLeft, Car, Bike, User, CheckCircle2, ShieldCheck, Camera, Gift, Lock } from 'lucide-react';
+import { Eye, EyeOff, AlertTriangle, ArrowLeft, Car, User, CheckCircle2, ShieldCheck, Camera, Gift, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
   saveSessionUser,
@@ -735,8 +735,8 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
   };
 
   return (
-    <div className="h-dvh w-full overflow-y-auto overscroll-contain bg-[#000000] text-white px-4 sm:px-6 py-10 selection:bg-[#ff6a00] selection:text-white">
-      <div className="min-h-full flex flex-col justify-center items-center">
+    <div className="relative min-h-dvh h-dvh w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain bg-[#000000] text-white px-4 sm:px-6 py-8 sm:py-10 selection:bg-[#ff6a00] selection:text-white no-scrollbar">
+      <div className="min-h-full w-full max-w-full flex flex-col justify-center items-center overflow-x-hidden">
       <div className="w-full max-w-sm sm:max-w-md space-y-4 animate-fade-in">
         {/* Topo Oficial RACE */}
         <div className="text-center space-y-2 flex flex-col items-center">
@@ -823,7 +823,26 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/40 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                    <Bike className="w-6 h-6" />
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-7 h-7"
+                      aria-hidden="true"
+                    >
+                      <circle cx="5.5" cy="17" r="3" />
+                      <circle cx="18.5" cy="17" r="3" />
+                      <path d="M3 14.5h4.5l2 2.5h4" />
+                      <path d="M5.5 11.5h5l3-1 2 2" />
+                      <rect x="9.5" y="13.8" width="3.4" height="2.4" rx="0.7" fill="currentColor" stroke="none" />
+                      <path d="M18.5 17L15 8h-1.8" />
+                      <path d="M15 8h2" />
+                      <path d="M16.2 10.5h2.2a1 1 0 0 1 1 1v.8h-2.4" fill="currentColor" stroke="none" />
+                      <path d="M2.5 16.5h4" />
+                    </svg>
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-heading font-black text-white text-[15px] sm:text-base leading-tight group-hover:text-cyan-300 transition-colors">
