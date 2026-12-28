@@ -273,6 +273,7 @@ interface DriverPartnerPortalProps {
   onRegisterDriver: (newDriver: Driver) => void;
   onLoginDriverSuccess?: (user: AppUser, driver?: Driver) => void;
   onAcceptIncomingRide?: (ride: Ride) => void;
+  onRideFinalized?: (ride: Ride) => void;
   onOpenSupport: () => void;
   onOpenShare?: () => void;
   onOpenPrivacyPage?: () => void;
@@ -294,6 +295,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   onRegisterDriver,
   onLoginDriverSuccess,
   onAcceptIncomingRide,
+  onRideFinalized,
   onOpenSupport,
   onOpenShare,
   onOpenPrivacyPage,
@@ -5601,7 +5603,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
           }}
           onCompleteRide={(finishedRide) => {
             const targetRide = finishedRide || acceptedDriverRide || activeRide;
-            const rid = targetRide?.id;
             const isCash =
               targetRide?.paymentMethod === 'money' || targetRide?.paymentMethod === 'dinheiro';
             const totalRideVal = targetRide?.price || 0;
@@ -5631,17 +5632,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 );
               }
             } else {
-              if (rid) {
-                updateCorridaStatusSupabase(
-                  rid,
-                  'finalizada',
-                  isCash ? 'dinheiro' : undefined,
-                  {
-                    valor_motorista: driverEarns,
-                    valor_race: raceCommission,
-                  }
-                ).catch(() => {});
-              }
               if (!isCash && driverEarns > 0) {
                 updatedWalletSaldo = addDriverEarnings(currentDriver.id, driverEarns);
                 syncDriverWalletSaldoSupabase({
@@ -5663,22 +5653,59 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               }).catch(() => {});
             }
 
-            onUpdateDriver({
+            const updatedDriverPayload: Driver = {
               ...currentDriver,
+              status: 'online',
+              lat: driverCurrentLat || currentDriver.lat,
+              lng: driverCurrentLng || currentDriver.lng,
               walletBalance: updatedWalletSaldo,
               earningsToday: currentDriver.earningsToday + driverEarns,
               earningsWeek: currentDriver.earningsWeek + driverEarns,
               totalRides: currentDriver.totalRides + 1,
-            });
+            };
+            onUpdateDriver(updatedDriverPayload);
+
+            // Volta imediatamente para ONLINE no radar e grava no Supabase pronto para próxima chamada
+            setIsOnline(true);
+            setCloudSearchingRide(null);
+            setAcceptedDriverRide(null);
+            setIsDriverGpsOpen(false);
+            startOnlineAudioKeepalive();
+            updateDriverOnlineStatusDetailedSupabase({
+              id: currentDriver.id,
+              email: currentDriver.email,
+              status: 'online',
+              lat: driverCurrentLat || currentDriver.lat,
+              lng: driverCurrentLng || currentDriver.lng,
+              approvalStatus: currentDriver.approvalStatus,
+              documentosAceitos: currentDriver.documentosAceitos,
+            })
+              .then((res) => {
+                setOnlineSyncDiagnostic({
+                  synced: res.success,
+                  statusText: res.success ? 'ONLINE SALVO NO BANCO: SIM' : 'ONLINE SALVO NO BANCO: NÃO',
+                  error: res.error,
+                });
+              })
+              .catch(() => {});
+
+            if (targetRide && onRideFinalized) {
+              onRideFinalized({
+                ...targetRide,
+                status: 'finalizada',
+                driverEarnings: driverEarns,
+                platformFee: raceCommission,
+                completedAt: targetRide.completedAt || new Date().toISOString(),
+              });
+            }
+
             setAcceptedRideNotice(
               isCash
                 ? didPassengerNotPay
-                  ? `Passageiro NÃO pagou. Dívida bloqueou o passageiro no app e VOCÊ RECEBE: ${formatBRL(driverEarns)} na sexta-feira mesmo assim!`
-                  : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}.`
-                : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}.`
+                  ? `Passageiro NÃO pagou. Dívida bloqueou o passageiro no app e VOCÊ RECEBE: ${formatBRL(driverEarns)} na sexta-feira mesmo assim! Você voltou para ONLINE no radar.`
+                  : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}. Você voltou para ONLINE no radar.`
+                : `Corrida finalizada! VOCÊ RECEBE: ${formatBRL(driverEarns)}. Você voltou para ONLINE no radar.`
             );
-            setAcceptedDriverRide(null);
-            setIsDriverGpsOpen(false);
           }}
         />
       )}

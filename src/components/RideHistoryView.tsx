@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AppUser, Driver, Ride } from '../types';
 import { formatBRL } from '../services/pricingService';
-import { isAppUserMotoboy } from '../services/userService';
+import { isAppUserMotoboy, isAppUserDriver, isAppUserAdmin } from '../services/userService';
 import {
   History,
   Search,
@@ -65,7 +65,16 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
   const [selectedRide, setSelectedRide] = useState<Ride | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const isUserMotoboy = isAppUserMotoboy(currentUser, currentDriver);
+  const isDriverViewer = isAppUserDriver(currentUser) && !isAppUserAdmin(currentUser);
+  const getRideDisplayAmount = (r: Ride): number => {
+    if (!isDriverViewer) return Number(r.price || 0);
+    if (typeof r.driverEarnings === 'number' && r.driverEarnings > 0) {
+      return Number(r.driverEarnings.toFixed(2));
+    }
+    return Number((Math.max(0, Number(r.originalPrice ?? r.price ?? 0)) * 0.85).toFixed(2));
+  };
 
   const allRides = useMemo(() => {
     const list: Ride[] = [];
@@ -338,10 +347,12 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
 
                   <div className="text-left sm:text-right shrink-0">
                     <span className="font-heading font-black text-slate-950 text-lg sm:text-xl">
-                      {formatBRL(ride.price)}
+                      {formatBRL(getRideDisplayAmount(ride))}
                     </span>
                     <span className="text-xs text-emerald-700 block font-bold">
-                      {ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro'
+                      {isDriverViewer
+                        ? 'Seu ganho líquido (85%)'
+                        : ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro'
                         ? 'Dinheiro (ao condutor)'
                         : `Pago via ${ride.paymentMethod === 'pix' ? 'PIX' : 'Cartão'}`}
                     </span>
@@ -364,17 +375,25 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm pt-2 border-t border-slate-200 font-medium">
                   {ride.driver ? (
                     <div className="flex items-center gap-2.5 min-w-0">
-                      {ride.driver.avatar ? (
-                        <img
-                          src={ride.driver.avatar}
-                          alt={ride.driver.name}
-                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
-                        />
-                      ) : (
-                        <div className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center font-heading font-black text-xs shrink-0">
-                          {(ride.driver.name || 'M').charAt(0).toUpperCase()}
-                        </div>
-                      )}
+                      {(() => {
+                        const avatarKey = String(ride.id || ride.driver?.id || ride.createdAt || '');
+                        const hasValidAvatar = Boolean(ride.driver?.avatar && !failedAvatars[avatarKey]);
+                        const initialLetter = ((ride.driver?.name || 'M').trim().charAt(0) || 'M').toUpperCase();
+                        return hasValidAvatar ? (
+                          <img
+                            src={ride.driver.avatar}
+                            alt={ride.driver.name}
+                            onError={() =>
+                              setFailedAvatars((prev) => ({ ...prev, [avatarKey]: true }))
+                            }
+                            className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
+                          />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-[#ff6a00] text-white flex items-center justify-center font-heading font-black text-xs shrink-0">
+                            {initialLetter}
+                          </div>
+                        );
+                      })()}
                       <span className="text-slate-800 font-bold truncate">
                         {ride.driver.name ||
                           (ride.category === 'moto_entrega'
@@ -382,7 +401,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                             : 'Motorista RACE')}
                       </span>
                       {ride.driver.vehiclePlate && (
-                        <span className="text-xs font-mono text-slate-500 shrink-0">
+                        <span className="text-xs font-mono font-bold text-slate-600 shrink-0">
                           ({ride.driver.vehiclePlate})
                         </span>
                       )}
@@ -480,8 +499,8 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                 </div>
               )}
               <div className="border-t border-slate-200 pt-2.5 flex justify-between text-base font-black text-slate-950">
-                <span>TOTAL DA CORRIDA</span>
-                <span className="text-[#ff6a00]">{formatBRL(selectedRide.price)}</span>
+                <span>{isDriverViewer ? 'SEU GANHO LÍQUIDO (85%)' : 'TOTAL DA CORRIDA'}</span>
+                <span className="text-[#ff6a00]">{formatBRL(getRideDisplayAmount(selectedRide))}</span>
               </div>
             </div>
 

@@ -113,6 +113,7 @@ interface PassengerRideViewProps {
   activeRide: Ride | null;
   onCancelRide: () => void;
   onCompleteRide: () => void;
+  onReturnToHome?: () => void;
   onSubmitRating: (rating: number, comment: string) => void;
   pickup: LocationPoint | null;
   destination: LocationPoint | null;
@@ -149,6 +150,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   activeRide,
   onCancelRide,
   onCompleteRide,
+  onReturnToHome,
   onSubmitRating,
   pickup,
   destination,
@@ -208,6 +210,15 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const [rideCodeCopied, setRideCodeCopied] = useState(false);
   const [livePassengerAvatar, setLivePassengerAvatar] = useState('');
   const [liveDriverAvatar, setLiveDriverAvatar] = useState('');
+  const [liveDriverProfile, setLiveDriverProfile] = useState<{
+    name?: string;
+    avatar?: string;
+    vehicleModel?: string;
+    vehiclePlate?: string;
+    vehicleColor?: string;
+    phone?: string;
+  } | null>(null);
+  const [driverImgError, setDriverImgError] = useState(false);
   const prevActiveRideRef = useRef<Ride | null>(activeRide);
 
   useEffect(() => {
@@ -216,19 +227,34 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     if (hadRide && !activeRide) {
       if (pollingTimerRef.current) clearInterval(pollingTimerRef.current);
       setPassengerStep('search');
+      setDestInput('');
+      setRideDiagnosticInfo(null);
+      setDeliveryDescription('');
+      setDeliveryWeight('');
+      setRecipientName('');
+      setRecipientPhone('');
+      setWhoPays('');
+      setPassengerCount(null);
       setIsPaidInApp(false);
       setIsProcessingPayment(false);
       setAsaasConfirmedStatus('PENDING');
       setAsaasPayment(null);
       setPaymentBlockedError(null);
       autoConfirmedPaymentIdRef.current = null;
+      setLiveDriverProfile(null);
+      setDriverImgError(false);
     }
   }, [activeRide]);
+
+  useEffect(() => {
+    setDriverImgError(false);
+  }, [activeRide?.id, activeRide?.driver?.avatar, liveDriverAvatar]);
 
   useEffect(() => {
     if (!activeRide) {
       setLivePassengerAvatar('');
       setLiveDriverAvatar('');
+      setLiveDriverProfile(null);
       return;
     }
     const knownPassenger = activeRide.passengerAvatar || currentUser?.avatar || '';
@@ -249,15 +275,39 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           if (!cancelled && p?.avatar) setLivePassengerAvatar(p.avatar);
         } catch {}
       }
-      if (!knownDriver && activeRide.driver?.name && activeRide.driver.name !== 'Condutor RACE') {
+      const dNameLower = String(activeRide.driver?.name || '').trim().toLowerCase();
+      const isGenericName =
+        !dNameLower ||
+        dNameLower === 'motorista' ||
+        dNameLower === 'motorista race' ||
+        dNameLower === 'condutor' ||
+        dNameLower === 'condutor race' ||
+        dNameLower === 'motoboy' ||
+        dNameLower === 'motoboy entregas';
+      const needsDriverHydration =
+        !knownDriver ||
+        isGenericName ||
+        !activeRide.driver?.vehiclePlate ||
+        !activeRide.driver?.vehicleModel;
+
+      if (
+        needsDriverHydration &&
+        (activeRide.driver?.id ||
+          activeRide.driver?.email ||
+          activeRide.driver?.phone ||
+          (!isGenericName && activeRide.driver?.name))
+      ) {
         try {
           const d = await fetchUsuarioPhotoByIdentity({
             id: activeRide.driver.id,
             email: activeRide.driver.email,
             phone: activeRide.driver.phone,
-            name: activeRide.driver.name,
+            name: !isGenericName ? activeRide.driver.name : undefined,
           });
-          if (!cancelled && d?.avatar) setLiveDriverAvatar(d.avatar);
+          if (!cancelled && d) {
+            if (d.avatar) setLiveDriverAvatar(d.avatar);
+            setLiveDriverProfile(d);
+          }
         } catch {}
       }
     };
@@ -276,6 +326,8 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     activeRide?.driver?.phone,
     activeRide?.driver?.name,
     activeRide?.driver?.avatar,
+    activeRide?.driver?.vehiclePlate,
+    activeRide?.driver?.vehicleModel,
     currentUser?.id,
     currentUser?.email,
     currentUser?.phone,
@@ -1750,9 +1802,30 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         const isMotoRide =
           activeRide.driver?.category === 'moto_entrega' ||
           activeRide.category === 'moto_entrega';
+        const isGenericDriverLabel = (val?: string) => {
+          const s = String(val || '').trim().toLowerCase();
+          return (
+            !s ||
+            s === 'motorista' ||
+            s === 'motorista race' ||
+            s === 'condutor' ||
+            s === 'condutor race' ||
+            s === 'motoboy' ||
+            s === 'motoboy entregas'
+          );
+        };
         const driverDisplayName =
-          activeRide.driver?.name || (isMotoRide ? 'Motoboy Entregas' : 'Motorista RACE');
-        const driverDisplayAvatar = activeRide.driver?.avatar || liveDriverAvatar || '';
+          (!isGenericDriverLabel(activeRide.driver?.name) ? activeRide.driver?.name : '') ||
+          (!isGenericDriverLabel(liveDriverProfile?.name) ? liveDriverProfile?.name : '') ||
+          activeRide.driver?.name ||
+          liveDriverProfile?.name ||
+          (isMotoRide ? 'Motoboy Entregas' : 'Condutor RACE');
+        const driverVehicleModel = activeRide.driver?.vehicleModel || liveDriverProfile?.vehicleModel || '';
+        const driverVehicleColor = activeRide.driver?.vehicleColor || liveDriverProfile?.vehicleColor || '';
+        const driverVehiclePlate = activeRide.driver?.vehiclePlate || liveDriverProfile?.vehiclePlate || '';
+        const driverPhone = activeRide.driver?.phone || liveDriverProfile?.phone || '';
+        const driverDisplayAvatar = activeRide.driver?.avatar || liveDriverAvatar || liveDriverProfile?.avatar || '';
+        const driverInitial = (driverDisplayName.trim().charAt(0) || 'M').toUpperCase();
         const statusRaw = String(activeRide.status || '').toLowerCase();
         const isRideDone = statusRaw === 'completed' || statusRaw === 'finalizada';
         const isRideInProgress = statusRaw === 'in_progress' || statusRaw === 'em_andamento';
@@ -1812,6 +1885,103 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           );
         }
 
+        // TELA FINALIZADA PARA CLIENTE/PASSAGEIRO: Sai na hora de "Coleta confirmada • Em entrega"
+        if (isRideDone) {
+          return (
+            <div className="bg-zinc-950 border-2 border-emerald-500 text-white rounded-3xl p-4 sm:p-5 shadow-2xl space-y-4 animate-fade-in">
+              <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-heading font-black text-base sm:text-lg text-emerald-400 uppercase tracking-wide">
+                    {isMotoRide ? 'ENTREGA FINALIZADA' : 'CORRIDA FINALIZADA'}
+                  </h3>
+                  <p className="text-xs text-zinc-400 font-semibold">
+                    {isMotoRide
+                      ? 'Sua entrega foi concluída com sucesso!'
+                      : 'Sua viagem foi concluída com sucesso!'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5 text-xs sm:text-sm">
+                <div>
+                  <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase block">
+                    {isMotoRide ? 'Endereço de entrega' : 'Destino final'}
+                  </span>
+                  <p className="text-white font-semibold break-words mt-0.5">
+                    {activeRide.destination?.address || 'Endereço informado'}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                  <span className="text-xs font-bold text-zinc-400 uppercase">Valor pago</span>
+                  <span className="font-heading font-black text-xl text-emerald-400">
+                    {formatBRL(activeRide.price)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Dados reais do condutor (nome real, foto ou inicial, placa completa sem cortar) */}
+              <div className="flex items-center gap-3 bg-zinc-900/70 border border-zinc-800 rounded-2xl p-3">
+                {driverDisplayAvatar && !driverImgError ? (
+                  <img
+                    src={driverDisplayAvatar}
+                    alt={driverDisplayName}
+                    onError={() => setDriverImgError(true)}
+                    className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500 shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-[#ff6a00] text-white border-2 border-white/20 shrink-0 flex items-center justify-center font-heading font-black text-lg">
+                    {driverInitial}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h4 className="font-heading font-black text-sm text-white truncate">
+                    {driverDisplayName}
+                  </h4>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-zinc-300">
+                    <span className="font-semibold">
+                      {isMotoRide ? 'Moto' : 'Carro'}
+                      {driverVehicleModel ? ` • ${driverVehicleModel}` : ''}
+                      {driverVehicleColor ? ` • ${driverVehicleColor}` : ''}
+                    </span>
+                    {driverVehiclePlate && (
+                      <span className="font-mono font-black text-[11px] bg-white text-slate-950 px-2 py-0.5 rounded border border-slate-300 whitespace-nowrap select-text">
+                        {driverVehiclePlate}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onReturnToHome) {
+                      onReturnToHome();
+                    } else {
+                      onCompleteRide();
+                    }
+                  }}
+                  className="w-full py-3.5 px-4 bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.99] text-white font-heading font-black text-sm uppercase tracking-wide rounded-2xl shadow-lg cursor-pointer flex items-center justify-center gap-2 transition-all"
+                >
+                  <span>VOLTAR PARA O INÍCIO</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onCompleteRide}
+                  className="w-full py-2 px-3 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                >
+                  Avaliar {isMotoRide ? 'motoboy' : 'motorista'}
+                </button>
+              </div>
+            </div>
+          );
+        }
+
         // Distância e tempo reais calculados pelas coordenadas reais salvas no banco
         const driverLat = activeRide.driver?.lat;
         const driverLng = activeRide.driver?.lng;
@@ -1833,11 +2003,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           : null;
         const realEtaMin = realDistKm !== null ? Math.max(1, Math.round((realDistKm / 28) * 60)) : null;
 
-        const stageLabel = isRideDone
-          ? isMotoRide
-            ? `ENTREGA FINALIZADA • ${formatBRL(activeRide.price)}`
-            : `CORRIDA FINALIZADA • ${formatBRL(activeRide.price)}`
-          : isRideInProgress
+        const stageLabel = isRideInProgress
           ? isMotoRide
             ? 'COLETA CONFIRMADA • A CAMINHO DA ENTREGA'
             : 'EM VIAGEM PARA O DESTINO'
@@ -1849,9 +2015,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           ? 'MOTOBOY ENTREGAS ACEITOU'
           : 'MOTORISTA ACEITOU';
 
-        const distanceText = isRideDone
-          ? formatBRL(activeRide.price)
-          : isDriverArrived
+        const distanceText = isDriverArrived
           ? isMotoRide
             ? 'Passe o código de coleta abaixo'
             : 'Aguardando no local'
@@ -1876,7 +2040,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </span>
               </div>
 
-              {!isRideInProgress && !isRideDone && (
+              {!isRideInProgress && (
                 <button
                   type="button"
                   onClick={onCancelRide}
@@ -1888,7 +2052,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
             </div>
 
             {/* Código de 4 dígitos (destacado quando chegou na coleta; oculto depois que confirmou coleta/iniciou entrega) */}
-            {activeRide.confirmationCode && !isRideInProgress && !isRideDone && (
+            {activeRide.confirmationCode && !isRideInProgress && (
               <div className={`bg-amber-300 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-slate-950 shadow ${isDriverArrived ? 'border-4 border-white ring-2 ring-amber-400 animate-pulse' : 'border-2 border-amber-500'}`}>
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-slate-950 shrink-0" />
@@ -1927,19 +2091,19 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="flex items-center gap-3 w-full sm:w-auto min-w-0">
-                {driverDisplayAvatar ? (
+                {driverDisplayAvatar && !driverImgError ? (
                   <img
                     src={driverDisplayAvatar}
                     alt={driverDisplayName}
+                    onError={() => setDriverImgError(true)}
                     className="w-14 h-14 rounded-full object-cover border-2 border-[#ff6a00] shrink-0 shadow-lg"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-full bg-[#ff6a00]/20 text-[#ff6a00] border-2 border-[#ff6a00] shrink-0 flex flex-col items-center justify-center font-heading font-black text-lg">
-                    <span>{driverDisplayName.charAt(0).toUpperCase()}</span>
-                    {isMotoRide ? <Bike className="w-3.5 h-3.5 opacity-85" /> : <User className="w-3.5 h-3.5 opacity-75" />}
+                  <div className="w-14 h-14 rounded-full bg-[#ff6a00] text-white border-2 border-white/25 shrink-0 flex items-center justify-center font-heading font-black text-xl shadow-lg">
+                    <span>{driverInitial}</span>
                   </div>
                 )}
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[11px] font-mono text-zinc-300 font-bold">
                       {distanceText}
@@ -1948,12 +2112,18 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   <h4 className="font-heading font-black text-base text-white truncate">
                     {driverDisplayName}
                   </h4>
-                  <p className="text-xs text-zinc-300 font-mono truncate">
-                    {isMotoRide ? 'Moto' : 'Carro'}
-                    {activeRide.driver?.vehicleModel ? ` • ${activeRide.driver.vehicleModel}` : ''}
-                    {activeRide.driver?.vehicleColor ? ` • ${activeRide.driver.vehicleColor}` : ''}
-                    {activeRide.driver?.vehiclePlate ? ` • ${activeRide.driver.vehiclePlate}` : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-zinc-300">
+                    <span className="font-mono">
+                      {isMotoRide ? 'Moto' : 'Carro'}
+                      {driverVehicleModel ? ` • ${driverVehicleModel}` : ''}
+                      {driverVehicleColor ? ` • ${driverVehicleColor}` : ''}
+                    </span>
+                    {driverVehiclePlate && (
+                      <span className="font-mono font-black text-[11px] bg-white text-slate-950 px-2 py-0.5 rounded border border-slate-300 whitespace-nowrap select-text">
+                        {driverVehiclePlate}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1969,24 +2139,14 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                   </button>
                 )}
 
-                {activeRide.driver?.phone && !isRideDone && (
+                {driverPhone && (
                   <a
-                    href={`tel:${activeRide.driver.phone.replace(/\D/g, '')}`}
+                    href={`tel:${driverPhone.replace(/\D/g, '')}`}
                     className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs rounded-xl flex items-center gap-1.5"
                   >
                     <Phone className="w-3.5 h-3.5" />
                     <span>{isMotoRide ? 'Ligar para motoboy' : 'Ligar para motorista'}</span>
                   </a>
-                )}
-
-                {isRideDone && (
-                  <button
-                    type="button"
-                    onClick={onCompleteRide}
-                    className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl cursor-pointer active:scale-95"
-                  >
-                    Avaliar
-                  </button>
                 )}
               </div>
             </div>

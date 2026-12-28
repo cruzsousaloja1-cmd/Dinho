@@ -217,7 +217,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
 
   useEffect(() => {
     loadMyPassengerReferrals();
-  }, [currentUser?.id, currentUser?.email, referralCode]);
+  }, [currentUser?.id, currentUser?.email, referralCode, currentDriver?.totalRides, currentDriver?.earningsToday]);
 
   useEffect(() => {
     if (!isEditingProfile && !hasPendingAvatarPreview) {
@@ -1072,7 +1072,9 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
         });
 
         const getNetEarning = (r: Ride): number =>
-          Number((Math.max(0, Number(r.originalPrice ?? r.price ?? 0)) * 0.85).toFixed(2));
+          typeof r.driverEarnings === 'number' && r.driverEarnings > 0
+            ? Number(r.driverEarnings.toFixed(2))
+            : Number((Math.max(0, Number(r.originalPrice ?? r.price ?? 0)) * 0.85).toFixed(2));
 
         let earnedToday = 0;
         let earnedWeek = 0;

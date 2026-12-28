@@ -2657,6 +2657,152 @@ async function publishPublicReferralCodeFile(
   }
 }
 
+export interface FinalizeCorridaParams {
+  rideId: string | number;
+  totalValue: number;
+  driverEarnings: number;
+  platformFee: number;
+  formaPagamento?: string;
+  cashPaid?: boolean;
+  nonPaymentReported?: boolean;
+}
+
+export interface SupabaseErrorDetails {
+  code?: string;
+  message?: string;
+  details?: string;
+  hint?: string;
+  raw?: any;
+}
+
+export interface FinalizeCorridaResult {
+  success: boolean;
+  error?: SupabaseErrorDetails;
+}
+
+/**
+ * Grava finalização de corrida na tabela corridas no Supabase com valores reais,
+ * comissão 15% e repasse 85%, retornando erro detalhado em caso de falha.
+ */
+export async function finalizeCorridaSupabase(
+  params: FinalizeCorridaParams
+): Promise<FinalizeCorridaResult> {
+  if (!params.rideId || !/^\d+$/.test(String(params.rideId))) {
+    return {
+      success: false,
+      error: {
+        code: 'INVALID_RIDE_ID',
+        message: 'ID da corrida não informado ou inválido para salvar finalização no banco de dados',
+        details: `ID fornecido: "${params.rideId}"`,
+        hint: 'Verifique se a corrida foi gravada no Supabase antes de finalizar',
+      },
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const rawPayment = String(params.formaPagamento || 'pix').toLowerCase().trim();
+  const isCash = rawPayment === 'dinheiro' || rawPayment === 'money';
+
+  const updatePayload: Record<string, any> = {
+    status: 'finalizada',
+    valor: Number(params.totalValue.toFixed(2)),
+    valor_total: Number(params.totalValue.toFixed(2)),
+    valor_motorista: Number(params.driverEarnings.toFixed(2)),
+    valor_race: Number(params.platformFee.toFixed(2)),
+    comissao_race: Number(params.platformFee.toFixed(2)),
+    finalizada_em: nowIso,
+    data_finalizacao: nowIso,
+    updated_at: nowIso,
+    forma_pagamento: isCash ? 'dinheiro' : rawPayment,
+  };
+
+  if (isCash) {
+    updatePayload.dinheiro_pago = params.cashPaid !== false;
+    updatePayload.pagamento_confirmado = params.cashPaid !== false;
+    if (params.nonPaymentReported) {
+      updatePayload.detalhe_problema = NON_PAYMENT_NOTE;
+    }
+  } else {
+    updatePayload.pagamento_confirmado = true;
+  }
+
+  const optionalCols = [
+    'finalizada_em',
+    'data_finalizacao',
+    'comissao_race',
+    'valor_race',
+    'valor_motorista',
+    'valor_total',
+    'dinheiro_pago',
+    'detalhe_problema',
+    'pagamento_confirmado',
+    'updated_at',
+  ];
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      const { error } = await supabase
+        .from('corridas')
+        .update(updatePayload)
+        .eq('id', Number(params.rideId));
+
+      if (!error) {
+        broadcastCorridaEvent('corrida_status', {
+          id: Number(params.rideId),
+          status: 'finalizada',
+          valor: params.totalValue,
+          valor_total: params.totalValue,
+          valor_motorista: params.driverEarnings,
+          valor_race: params.platformFee,
+          finalizada_em: nowIso,
+        }).catch(() => {});
+        return { success: true };
+      }
+
+      const msg = error.message || '';
+      let changed = false;
+      for (const col of optionalCols) {
+        if (col in updatePayload && (msg.includes(col) || (error.details && error.details.includes(col)))) {
+          delete updatePayload[col];
+          changed = true;
+        }
+      }
+
+      if (!changed) {
+        return {
+          success: false,
+          error: {
+            code: error.code || 'SUPABASE_ERROR',
+            message: error.message || 'Erro ao finalizar corrida no Supabase',
+            details: error.details || '',
+            hint: error.hint || '',
+            raw: error,
+          },
+        };
+      }
+    } catch (err: any) {
+      return {
+        success: false,
+        error: {
+          code: err?.code || 'FETCH_EXCEPTION',
+          message: err?.message || 'Falha de conexão ao salvar finalização no Supabase',
+          details: err?.details || String(err),
+          hint: 'Verifique sua conexão com a internet ou o status do banco',
+          raw: err,
+        },
+      };
+    }
+  }
+
+  return {
+    success: false,
+    error: {
+      code: 'RETRY_EXHAUSTED',
+      message: 'Não foi possível salvar a finalização no banco de dados após tentativas de compatibilidade',
+    },
+  };
+}
+
 async function fetchPublicReferralCodeFile(
   code: string
 ): Promise<{ referrerId?: string; email?: string; code?: string; name?: string } | null> {
@@ -7494,11 +7640,33 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
         (Number.isFinite(dLngRaw) && dLngRaw !== 0 ? dLngRaw : undefined) ??
         (isCallerPassenger && typeof cp?.lng === 'number' && cp.lng !== 0 ? cp.lng : undefined);
 
+      const isGenericDriverName = (n?: string): boolean => {
+        if (!n) return true;
+        const s = n.trim().toLowerCase();
+        return (
+          s === 'motorista' ||
+          s === 'motorista race' ||
+          s === 'condutor' ||
+          s === 'motoboy' ||
+          s === 'motoboy entregas' ||
+          s === 'driver'
+        );
+      };
+
+      const resolvedDriverName =
+        (!isGenericDriverName(r.driver?.name) ? r.driver?.name : '') ||
+        (!isGenericDriverName(dRow?.nome) ? dRow?.nome : '') ||
+        (isCallerPassenger && !isGenericDriverName(cp?.name) ? cp?.name : '') ||
+        dRow?.nome ||
+        (isCallerPassenger && cp?.name) ||
+        r.driver?.name ||
+        (normalizeRideCategory(r.category) === 'moto_entrega' ? 'Motoboy' : 'Motorista');
+
       const hydratedDriver = r.driver
         ? {
             ...r.driver,
             avatar: r.driver.avatar || dPhoto || '',
-            name: r.driver.name || dRow?.nome || (isCallerPassenger && cp?.name) || 'Motorista',
+            name: resolvedDriverName,
             phone: r.driver.phone || dRow?.celular || dRow?.whatsapp || (isCallerPassenger && cp?.phone) || '',
             vehicleModel: r.driver.vehicleModel || dRow?.modelo || (isCallerPassenger && cp?.vehicleModel) || '',
             vehiclePlate: r.driver.vehiclePlate || dRow?.placa || (isCallerPassenger && cp?.vehiclePlate) || '',

@@ -32,6 +32,7 @@ import {
   ExternalLink,
   User,
   Bike,
+  Loader2,
 } from 'lucide-react';
 import {
   INDAIATUBA_BOUNDS,
@@ -58,6 +59,8 @@ import {
   hydrateRidesWithUserPhotosSupabase,
   updateCorridaStatusSupabase,
   updateRideDriverPositionSupabase,
+  finalizeCorridaSupabase,
+  SupabaseErrorDetails,
 } from '../supabase';
 import { Driver, Ride } from '../types';
 
@@ -208,6 +211,8 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   // Fases da corrida do condutor
   const [tripPhase, setTripPhase] = useState<DriverTripPhase>(initialTripPhase);
   const [showCashCollectionModal, setShowCashCollectionModal] = useState(false);
+  const [isSavingFinalization, setIsSavingFinalization] = useState(false);
+  const [finalizationError, setFinalizationError] = useState<SupabaseErrorDetails | null>(null);
 
   // Card começa MINIMIZADO no Modo Navegação (altura flexível para nunca cortar endereços de Coleta/Entrega)
   const [cardState, setCardState] = useState<CardSizeState>('minimized');
@@ -807,8 +812,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     }
   };
 
-  const handleFinishRide = () => {
-    setTripPhase('completed');
+  const handleFinishRide = async () => {
     const isCash = effectiveRide.paymentMethod === 'money' || effectiveRide.paymentMethod === 'dinheiro';
     if (isCash) {
       setShowCashCollectionModal(true);
@@ -819,14 +823,71 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       }
       return;
     }
+
+    setIsSavingFinalization(true);
+    setFinalizationError(null);
+
+    const res = await finalizeCorridaSupabase({
+      rideId: effectiveRide.id,
+      totalValue: effectiveRide.price,
+      driverEarnings: driverNetValue,
+      platformFee: rideSplit.platformFee,
+      formaPagamento: effectiveRide.paymentMethod || 'pix',
+    });
+
+    setIsSavingFinalization(false);
+
+    if (!res.success) {
+      setFinalizationError(
+        res.error || {
+          code: 'FINALIZATION_FAILED',
+          message: 'Não foi possível salvar a finalização no Supabase',
+        }
+      );
+      return;
+    }
+
+    setTripPhase('completed');
     if (onCompleteRide) {
-      onCompleteRide(effectiveRide);
+      onCompleteRide({
+        ...effectiveRide,
+        status: 'finalizada',
+        driverEarnings: driverNetValue,
+        platformFee: rideSplit.platformFee,
+        completedAt: new Date().toISOString(),
+      });
     }
     onClose();
   };
 
-  const handleConfirmCashFinish = (didPay: boolean = true) => {
+  const handleConfirmCashFinish = async (didPay: boolean = true) => {
+    setIsSavingFinalization(true);
+    setFinalizationError(null);
+
+    const res = await finalizeCorridaSupabase({
+      rideId: effectiveRide.id,
+      totalValue: effectiveRide.price,
+      driverEarnings: driverNetValue,
+      platformFee: rideSplit.platformFee,
+      formaPagamento: 'dinheiro',
+      cashPaid: didPay,
+      nonPaymentReported: !didPay,
+    });
+
+    setIsSavingFinalization(false);
+
+    if (!res.success) {
+      setFinalizationError(
+        res.error || {
+          code: 'CASH_FINALIZATION_FAILED',
+          message: 'Erro ao registrar finalização em dinheiro no Supabase',
+        }
+      );
+      return;
+    }
+
     setShowCashCollectionModal(false);
+    setTripPhase('completed');
     if (onCompleteRide) {
       onCompleteRide({
         ...effectiveRide,
@@ -835,6 +896,9 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
         cashPaidByPassenger: didPay,
         nonPaymentReported: !didPay,
         status: 'finalizada',
+        driverEarnings: driverNetValue,
+        platformFee: rideSplit.platformFee,
+        completedAt: new Date().toISOString(),
       });
     }
     onClose();
@@ -1233,9 +1297,17 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 <button
                   type="button"
                   onClick={handleFinishRide}
-                  className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-sm uppercase shadow-md cursor-pointer flex items-center justify-center"
+                  disabled={isSavingFinalization}
+                  className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-sm uppercase shadow-md cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-75"
                 >
-                  FINALIZAR
+                  {isSavingFinalization ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>SALVANDO...</span>
+                    </>
+                  ) : (
+                    <span>FINALIZAR</span>
+                  )}
                 </button>
               )}
             </div>
@@ -1597,11 +1669,21 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 <button
                   type="button"
                   onClick={handleFinishRide}
+                  disabled={isSavingFinalization}
                   style={{ width: '100%', minHeight: '56px' }}
-                  className="w-full min-h-[56px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-emerald-500"
+                  className="w-full min-h-[56px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-emerald-500 disabled:opacity-75"
                 >
-                  <CheckCircle2 className="w-5 h-5 shrink-0" />
-                  <span>{isMotoboy ? 'FINALIZAR ENTREGA' : 'FINALIZAR CORRIDA'}</span>
+                  {isSavingFinalization ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      <span>SALVANDO NO SUPABASE...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                      <span>{isMotoboy ? 'FINALIZAR ENTREGA' : 'FINALIZAR CORRIDA'}</span>
+                    </>
+                  )}
                 </button>
               )}
 
@@ -1882,26 +1964,129 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               <button
                 type="button"
                 onClick={() => handleConfirmCashFinish(true)}
+                disabled={isSavingFinalization}
                 style={{ width: '100%', minHeight: '56px' }}
-                className="w-full min-h-[56px] py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white rounded-2xl font-heading font-black text-base sm:text-lg uppercase flex items-center justify-center gap-2 shadow-lg cursor-pointer border border-emerald-500"
+                className="w-full min-h-[56px] py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white rounded-2xl font-heading font-black text-base sm:text-lg uppercase flex items-center justify-center gap-2 shadow-lg cursor-pointer border border-emerald-500 disabled:opacity-75"
               >
-                <CheckCircle2 className="w-6 h-6 shrink-0" />
-                <span>Passageiro pagou</span>
+                {isSavingFinalization ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>SALVANDO NO SUPABASE...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-6 h-6 shrink-0" />
+                    <span>Passageiro pagou</span>
+                  </>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={() => handleConfirmCashFinish(false)}
+                disabled={isSavingFinalization}
                 style={{ width: '100%', minHeight: '52px' }}
-                className="w-full min-h-[52px] py-3 px-5 bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer border border-rose-500"
+                className="w-full min-h-[52px] py-3 px-5 bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer border border-rose-500 disabled:opacity-75"
               >
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                <span>Passageiro NÃO pagou</span>
+                {isSavingFinalization ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    <span>SALVANDO NO SUPABASE...</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <span>Passageiro NÃO pagou</span>
+                  </>
+                )}
               </button>
 
               <p className="text-[11px] text-slate-600 font-semibold leading-snug pt-1">
                 Se o passageiro NÃO pagar, a Race bloqueia novas corridas para ele até quitar via PIX Asaas e garante seu repasse (VOCÊ RECEBE: {formatBRL(driverNetValue)}) na sexta-feira mesmo assim!
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE ERRO REAL DO SUPABASE NA FINALIZAÇÃO (SEM MENSAGEM GENÉRICA) */}
+      {finalizationError && (
+        <div className="fixed inset-0 z-[1200] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-zinc-950 text-white rounded-3xl border-2 border-red-500 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-red-500/20 text-red-500 border border-red-500/40 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-7 h-7" />
+              </div>
+              <div className="text-left">
+                <h3 className="font-heading font-black text-base sm:text-lg text-white">
+                  ERRO AO SALVAR NO SUPABASE
+                </h3>
+                <p className="text-xs text-red-400 font-semibold">
+                  A corrida NÃO foi finalizada porque o banco retornou erro
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-2 text-left font-mono text-xs">
+              {finalizationError.code && (
+                <div>
+                  <span className="text-zinc-500 font-bold block text-[10px] uppercase">Código (code):</span>
+                  <span className="text-amber-400 font-black">{finalizationError.code}</span>
+                </div>
+              )}
+              {finalizationError.message && (
+                <div>
+                  <span className="text-zinc-500 font-bold block text-[10px] uppercase">Mensagem (message):</span>
+                  <span className="text-red-300 font-semibold break-words">{finalizationError.message}</span>
+                </div>
+              )}
+              {finalizationError.details && (
+                <div>
+                  <span className="text-zinc-500 font-bold block text-[10px] uppercase">Detalhes (details):</span>
+                  <span className="text-zinc-300 break-words">{finalizationError.details}</span>
+                </div>
+              )}
+              {finalizationError.hint && (
+                <div>
+                  <span className="text-zinc-500 font-bold block text-[10px] uppercase">Dica (hint):</span>
+                  <span className="text-zinc-400">{finalizationError.hint}</span>
+                </div>
+              )}
+              <div>
+                <span className="text-zinc-500 font-bold block text-[10px] uppercase">Erro completo do Supabase (JSON):</span>
+                <pre className="text-[10px] text-zinc-300 bg-black/80 p-2 rounded-lg overflow-x-auto max-h-36 whitespace-pre-wrap select-all border border-zinc-800">
+                  {JSON.stringify(finalizationError.raw || finalizationError, null, 2)}
+                </pre>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setFinalizationError(null);
+                  handleFinishRide();
+                }}
+                disabled={isSavingFinalization}
+                className="flex-1 py-3 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-xs sm:text-sm rounded-xl cursor-pointer flex items-center justify-center gap-1.5 shadow"
+              >
+                {isSavingFinalization ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Salvando...</span>
+                  </>
+                ) : (
+                  <span>Tentar Novamente</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFinalizationError(null)}
+                className="py-3 px-4 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs sm:text-sm rounded-xl cursor-pointer"
+              >
+                Fechar
+              </button>
             </div>
           </div>
         </div>

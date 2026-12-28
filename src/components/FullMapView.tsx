@@ -57,6 +57,7 @@ interface FullMapViewProps {
   driverPosition?: { lat: number; lng: number };
   onUpdateDriverPosition?: (pos: { lat: number; lng: number }) => void;
   onCompleteRide?: () => void;
+  onReturnToHome?: () => void;
   onCancelRide?: () => void;
   currentUserAvatar?: string;
   currentUserName?: string;
@@ -72,6 +73,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   driverPosition,
   onUpdateDriverPosition,
   onCompleteRide,
+  onReturnToHome,
   onCancelRide,
   currentUserAvatar,
   currentUserName,
@@ -159,32 +161,84 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
   const [hydratedDriverAvatar, setHydratedDriverAvatar] = useState<string>(
     effectiveDriver.avatar || ''
   );
+  const [hydratedDriverProfile, setHydratedDriverProfile] = useState<{
+    name?: string;
+    avatar?: string;
+    vehicleModel?: string;
+    vehiclePlate?: string;
+    vehicleColor?: string;
+    phone?: string;
+  } | null>(null);
+  const [driverImgError, setDriverImgError] = useState(false);
+
+  useEffect(() => {
+    setDriverImgError(false);
+  }, [activeRide?.id, effectiveDriver.avatar, hydratedDriverAvatar]);
 
   useEffect(() => {
     const knownDriverPhoto = effectiveDriver.avatar || activeDriver?.avatar || '';
     if (knownDriverPhoto) setHydratedDriverAvatar(knownDriverPhoto);
-    if (knownDriverPhoto) return;
+
+    const dNameLower = String(effectiveDriver.name || '').trim().toLowerCase();
+    const isGenericName =
+      !dNameLower ||
+      dNameLower === 'motorista' ||
+      dNameLower === 'motorista race' ||
+      dNameLower === 'condutor' ||
+      dNameLower === 'condutor race' ||
+      dNameLower === 'motoboy' ||
+      dNameLower === 'motoboy entregas';
+    const needsHydration =
+      !knownDriverPhoto ||
+      isGenericName ||
+      !effectiveDriver.vehiclePlate ||
+      !effectiveDriver.vehicleModel;
+
+    if (!needsHydration) return;
 
     let cancelled = false;
     const loadMissingDriverPhoto = async () => {
       if (activeRide) {
         try {
           const [hydrated] = await hydrateRidesWithUserPhotosSupabase([activeRide]);
-          if (!cancelled && hydrated?.driver?.avatar) {
-            setHydratedDriverAvatar(hydrated.driver.avatar);
+          if (!cancelled && hydrated?.driver) {
+            if (hydrated.driver.avatar) setHydratedDriverAvatar(hydrated.driver.avatar);
+            setHydratedDriverProfile({
+              name: hydrated.driver.name,
+              avatar: hydrated.driver.avatar,
+              vehicleModel: hydrated.driver.vehicleModel,
+              vehiclePlate: hydrated.driver.vehiclePlate,
+              vehicleColor: hydrated.driver.vehicleColor,
+              phone: hydrated.driver.phone,
+            });
           }
         } catch {}
       }
 
-      if (effectiveDriver.name && effectiveDriver.name !== 'Condutor RACE') {
+      if (
+        effectiveDriver.id ||
+        effectiveDriver.email ||
+        effectiveDriver.phone ||
+        (!isGenericName && effectiveDriver.name)
+      ) {
         try {
           const photo = await fetchUsuarioPhotoByIdentity({
             id: effectiveDriver.id,
             email: effectiveDriver.email,
             phone: effectiveDriver.phone,
-            name: effectiveDriver.name,
+            name: !isGenericName ? effectiveDriver.name : undefined,
           });
-          if (!cancelled && photo?.avatar) setHydratedDriverAvatar(photo.avatar);
+          if (!cancelled && photo) {
+            if (photo.avatar) setHydratedDriverAvatar(photo.avatar);
+            setHydratedDriverProfile((prev) => ({
+              name: prev?.name || photo.name,
+              avatar: prev?.avatar || photo.avatar,
+              vehicleModel: prev?.vehicleModel || photo.vehicleModel,
+              vehiclePlate: prev?.vehiclePlate || photo.vehiclePlate,
+              vehicleColor: prev?.vehicleColor || photo.vehicleColor,
+              phone: prev?.phone || photo.phone,
+            }));
+          }
         } catch {}
       }
     };
@@ -201,10 +255,35 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     effectiveDriver.phone,
     effectiveDriver.name,
     effectiveDriver.avatar,
+    effectiveDriver.vehiclePlate,
+    effectiveDriver.vehicleModel,
     activeDriver?.avatar,
   ]);
 
-  const displayDriverAvatar = effectiveDriver.avatar || hydratedDriverAvatar;
+  const isGenericDriverLabel = (val?: string) => {
+    const s = String(val || '').trim().toLowerCase();
+    return (
+      !s ||
+      s === 'motorista' ||
+      s === 'motorista race' ||
+      s === 'condutor' ||
+      s === 'condutor race' ||
+      s === 'motoboy' ||
+      s === 'motoboy entregas'
+    );
+  };
+  const displayDriverName =
+    (!isGenericDriverLabel(effectiveDriver.name) ? effectiveDriver.name : '') ||
+    (!isGenericDriverLabel(hydratedDriverProfile?.name) ? hydratedDriverProfile?.name : '') ||
+    effectiveDriver.name ||
+    hydratedDriverProfile?.name ||
+    'Condutor';
+  const displayDriverModel = effectiveDriver.vehicleModel || hydratedDriverProfile?.vehicleModel || '';
+  const displayDriverColor = effectiveDriver.vehicleColor || hydratedDriverProfile?.vehicleColor || '';
+  const displayDriverPlate = effectiveDriver.vehiclePlate || hydratedDriverProfile?.vehiclePlate || '';
+  const displayDriverPhone = effectiveDriver.phone || hydratedDriverProfile?.phone || '';
+  const displayDriverAvatar = effectiveDriver.avatar || hydratedDriverAvatar || hydratedDriverProfile?.avatar || '';
+  const displayDriverInitial = (displayDriverName.trim().charAt(0) || 'M').toUpperCase();
 
   // Rota real consultada via OSRM com ruas e esquinas de Indaiatuba
   const [routeData, setRouteData] = useState<StreetRouteResult>({
@@ -969,47 +1048,141 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
         style={{ width: '100vw', height: '100vh', background: '#ffffff', touchAction: 'none' }}
       />
 
-      {/* 3. CARD PEQUENO EMBAIXO SOMENTE DEPOIS QUE O MOTORISTA / MOTOBOY ACEITAR */}
+      {/* 3. CARD EMBAIXO SOMENTE DEPOIS QUE O MOTORISTA / MOTOBOY ACEITAR */}
       {!isSearching && (
         <div className="fixed bottom-4 left-3 right-3 max-w-md mx-auto z-[900] pointer-events-none">
-          <div className="pointer-events-auto bg-white/95 backdrop-blur-xl border-2 border-[#ff6a00] text-slate-900 rounded-2xl p-3 shadow-[0_8px_30px_rgba(0,0,0,0.22)] space-y-2.5">
-            {/* Cabeçalho de status + Cancelar pequeno e discreto no canto */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                {isMotoboy ? (
-                  <Bike className="w-4 h-4 text-[#ff6a00] shrink-0" />
-                ) : (
-                  <Car className="w-4 h-4 text-[#ff6a00] shrink-0" />
-                )}
-                <span className={`text-[11px] font-heading font-black uppercase truncate ${isDriverArrived ? 'text-amber-700' : 'text-emerald-700'}`}>
-                  {isRideFinished
-                    ? isMotoboy
-                      ? `ENTREGA FINALIZADA • ${formatBRL(activeRide?.price || 0)}`
-                      : `CORRIDA FINALIZADA • ${formatBRL(activeRide?.price || 0)}`
-                    : isRideInProgress
-                    ? isMotoboy
-                      ? 'COLETA CONFIRMADA • EM ENTREGA'
-                      : 'EM VIAGEM PARA DESTINO'
-                    : isDriverArrived
-                    ? isMotoboy
-                      ? 'MOTOBOY CHEGOU NA COLETA'
-                      : 'MOTORISTA CHEGOU NO EMBARQUE'
-                    : isMotoboy
-                    ? 'MOTOBOY ENTREGAS ACEITOU'
-                    : 'MOTORISTA ACEITOU'}
-                </span>
+          {isRideFinished ? (
+            <div className="pointer-events-auto bg-zinc-950 border-2 border-emerald-500 text-white rounded-3xl p-4 shadow-[0_12px_40px_rgba(0,0,0,0.45)] space-y-3.5">
+              <div className="flex items-center gap-3 border-b border-zinc-800 pb-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-heading font-black text-base text-emerald-400 uppercase tracking-wide">
+                    {isMotoboy ? 'ENTREGA FINALIZADA' : 'CORRIDA FINALIZADA'}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 font-semibold">
+                    {isMotoboy
+                      ? 'Sua entrega foi concluída com sucesso!'
+                      : 'Sua viagem foi concluída com sucesso!'}
+                  </p>
+                </div>
               </div>
 
-              {onCancelRide && !isRideInProgress && !isRideFinished && (
+              <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3 space-y-2 text-xs">
+                <div>
+                  <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase block">
+                    {isMotoboy ? 'Endereço de entrega' : 'Destino final'}
+                  </span>
+                  <p className="text-white font-semibold break-words mt-0.5">
+                    {activeRide?.destination?.address || destination?.address || 'Endereço informado'}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                  <span className="text-xs font-bold text-zinc-400 uppercase">Valor pago</span>
+                  <span className="font-heading font-black text-lg text-emerald-400">
+                    {formatBRL(activeRide?.price || 0)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 bg-zinc-900/70 border border-zinc-800 rounded-2xl p-2.5">
+                {displayDriverAvatar && !driverImgError ? (
+                  <img
+                    src={displayDriverAvatar}
+                    alt={displayDriverName}
+                    onError={() => setDriverImgError(true)}
+                    className="w-11 h-11 rounded-full object-cover border-2 border-emerald-500 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-[#ff6a00] text-white border-2 border-white/25 shrink-0 flex items-center justify-center font-heading font-black text-base">
+                    {displayDriverInitial}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h4 className="font-heading font-black text-sm text-white truncate">
+                    {displayDriverName}
+                  </h4>
+                  <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-zinc-300">
+                    <span className="font-semibold">
+                      {isMotoboy ? 'Moto' : 'Carro'}
+                      {displayDriverModel ? ` • ${displayDriverModel}` : ''}
+                      {displayDriverColor ? ` • ${displayDriverColor}` : ''}
+                    </span>
+                    {displayDriverPlate && (
+                      <span className="font-mono font-black text-[11px] bg-white text-slate-950 px-2 py-0.5 rounded border border-slate-300 whitespace-nowrap select-text">
+                        {displayDriverPlate}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
                 <button
                   type="button"
-                  onClick={onCancelRide}
-                  className="pointer-events-auto text-[11px] font-bold text-slate-500 hover:text-red-600 px-2 py-0.5 rounded-lg border border-slate-300 hover:border-red-300 transition-colors cursor-pointer shrink-0"
+                  onClick={() => {
+                    if (onReturnToHome) {
+                      onReturnToHome();
+                    } else if (onCompleteRide) {
+                      onCompleteRide();
+                    }
+                    onClose();
+                  }}
+                  className="pointer-events-auto w-full py-3 px-4 bg-[#ff6a00] hover:bg-[#e05e00] active:scale-[0.99] text-white font-heading font-black text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wide"
                 >
-                  Cancelar
+                  <span>VOLTAR PARA O INÍCIO</span>
                 </button>
-              )}
+                {onCompleteRide && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCompleteRide();
+                      onClose();
+                    }}
+                    className="pointer-events-auto w-full py-1.5 px-3 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-[11px] rounded-lg cursor-pointer transition-colors"
+                  >
+                    Avaliar {isMotoboy ? 'motoboy' : 'motorista'}
+                  </button>
+                )}
+              </div>
             </div>
+          ) : (
+            <div className="pointer-events-auto bg-white/95 backdrop-blur-xl border-2 border-[#ff6a00] text-slate-900 rounded-2xl p-3 shadow-[0_8px_30px_rgba(0,0,0,0.22)] space-y-2.5">
+              {/* Cabeçalho de status + Cancelar pequeno e discreto no canto */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {isMotoboy ? (
+                    <Bike className="w-4 h-4 text-[#ff6a00] shrink-0" />
+                  ) : (
+                    <Car className="w-4 h-4 text-[#ff6a00] shrink-0" />
+                  )}
+                  <span className={`text-[11px] font-heading font-black uppercase truncate ${isDriverArrived ? 'text-amber-700' : 'text-emerald-700'}`}>
+                    {isRideInProgress
+                      ? isMotoboy
+                        ? 'COLETA CONFIRMADA • EM ENTREGA'
+                        : 'EM VIAGEM PARA DESTINO'
+                      : isDriverArrived
+                      ? isMotoboy
+                        ? 'MOTOBOY CHEGOU NA COLETA'
+                        : 'MOTORISTA CHEGOU NO EMBARQUE'
+                      : isMotoboy
+                      ? 'MOTOBOY ENTREGAS ACEITOU'
+                      : 'MOTORISTA ACEITOU'}
+                  </span>
+                </div>
+
+                {onCancelRide && !isRideInProgress && (
+                  <button
+                    type="button"
+                    onClick={onCancelRide}
+                    className="pointer-events-auto text-[11px] font-bold text-slate-500 hover:text-red-600 px-2 py-0.5 rounded-lg border border-slate-300 hover:border-red-300 transition-colors cursor-pointer shrink-0"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
 
             {/* Código de 4 dígitos (destacado quando chegou na coleta; oculto após confirmar coleta/finalizar) */}
             {!isRideInProgress && !isRideFinished && (
@@ -1046,16 +1219,16 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
             <div className="flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="relative shrink-0">
-                  {displayDriverAvatar ? (
+                  {displayDriverAvatar && !driverImgError ? (
                     <img
                       src={displayDriverAvatar}
-                      alt={effectiveDriver.name}
+                      alt={displayDriverName}
+                      onError={() => setDriverImgError(true)}
                       className="w-14 h-14 rounded-full object-cover border-2 border-[#ff6a00] shadow-sm"
                     />
                   ) : (
-                    <div className="w-14 h-14 rounded-full bg-[#ff6a00]/15 text-[#ff6a00] border-2 border-[#ff6a00] flex flex-col items-center justify-center font-heading font-black text-lg shadow-sm">
-                      <span>{(effectiveDriver.name || 'M').charAt(0).toUpperCase()}</span>
-                      {isMotoboy ? <Bike className="w-3.5 h-3.5 opacity-85" /> : <User className="w-3.5 h-3.5 opacity-75" />}
+                    <div className="w-14 h-14 rounded-full bg-[#ff6a00] text-white border-2 border-white flex items-center justify-center font-heading font-black text-xl shadow-sm">
+                      <span>{displayDriverInitial}</span>
                     </div>
                   )}
                   {effectiveDriver.rating > 0 && (
@@ -1068,12 +1241,10 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <h4 className="font-heading font-black text-sm text-slate-950 truncate">
-                      {effectiveDriver.name}
+                      {displayDriverName}
                     </h4>
                     <span className="text-[10px] font-mono font-black bg-emerald-100 text-emerald-900 px-1.5 py-0.5 rounded border border-emerald-300 shrink-0">
-                      {isRideFinished
-                        ? formatBRL(activeRide?.price || 0)
-                        : hasDriverArrived
+                      {hasDriverArrived
                         ? isMotoboy
                           ? 'Na coleta'
                           : 'No embarque'
@@ -1082,21 +1253,23 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
                         : 'A caminho'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-700 font-bold truncate">
-                    {isMotoboy ? 'Moto' : 'Carro'} • {effectiveDriver.vehicleModel || (isMotoboy ? 'Motocicleta' : 'Automóvel')}
-                    {effectiveDriver.vehicleColor ? ` • ${effectiveDriver.vehicleColor}` : ''}
-                    {effectiveDriver.vehiclePlate ? ` • ${effectiveDriver.vehiclePlate}` : ''}
-                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-slate-700 font-bold">
+                    <span>
+                      {isMotoboy ? 'Moto' : 'Carro'} • {displayDriverModel || (isMotoboy ? 'Motocicleta' : 'Automóvel')}
+                      {displayDriverColor ? ` • ${displayDriverColor}` : ''}
+                    </span>
+                    {displayDriverPlate && (
+                      <span className="font-mono font-black text-[11px] bg-slate-950 text-white px-2 py-0.5 rounded whitespace-nowrap select-text">
+                        {displayDriverPlate}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className="text-right shrink-0">
                 <div className="text-xs font-heading font-black text-[#ff6a00]">
-                  {isRideFinished
-                    ? 'Finalizada'
-                    : hasDriverArrived
-                    ? '0.0 km'
-                    : `${distanceKmFormatted} km`}
+                  {hasDriverArrived ? '0.0 km' : `${distanceKmFormatted} km`}
                 </div>
               </div>
             </div>
@@ -1115,22 +1288,10 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
               </div>
             )}
 
-            {isRideFinished ? (
-              <button
-                type="button"
-                onClick={() => {
-                  if (onCompleteRide) onCompleteRide();
-                  onClose();
-                }}
-                className="pointer-events-auto w-full py-2.5 px-3 bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wide"
-              >
-                <span>{isMotoboy ? '⭐ Avaliar motoboy agora' : '⭐ Avaliar motorista agora'}</span>
-              </button>
-            ) : (
               <div className="pt-1 border-t border-slate-200">
-                {effectiveDriver.phone ? (
+                {displayDriverPhone ? (
                   <a
-                    href={`tel:${effectiveDriver.phone.replace(/\D/g, '')}`}
+                    href={`tel:${displayDriverPhone.replace(/\D/g, '')}`}
                     className="pointer-events-auto w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-heading font-black text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
                     <Phone className="w-3.5 h-3.5 shrink-0" />
@@ -1150,8 +1311,8 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
                   </button>
                 )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>
