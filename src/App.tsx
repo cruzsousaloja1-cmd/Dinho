@@ -153,6 +153,8 @@ export default function App() {
 
   const [isFullMapOpen, setIsFullMapOpen] = useState(false);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const driversRef = useRef<Driver[]>(drivers);
+  driversRef.current = drivers;
   const [currentDriver, setCurrentDriver] = useState<Driver>(
     () => initialUser?.driverData || DEFAULT_NEW_DRIVER
   );
@@ -912,6 +914,7 @@ export default function App() {
 
     const isSearching =
       curSt === 'pendente' ||
+      curSt === 'aguardando' ||
       curSt === 'searching' ||
       curSt === 'procurando' ||
       curSt === 'procurando_motorista';
@@ -929,12 +932,31 @@ export default function App() {
       return s;
     };
 
+    const isGenericDName = (n?: string) => {
+      const s = String(n || '').trim().toLowerCase();
+      return (
+        !s ||
+        s === 'motorista' ||
+        s === 'motorista race' ||
+        s === 'condutor' ||
+        s === 'condutor race' ||
+        s === 'motoboy' ||
+        s === 'motoboy entregas' ||
+        s === 'driver'
+      );
+    };
+
     const applyLatestRideUpdate = async (latestRide: Ride) => {
       if (!isMounted || !latestRide) return;
       const matchesOwnEmail =
         !latestRide.passengerEmail ||
         !currentUser?.email ||
-        normalizeEmail(latestRide.passengerEmail) === normalizeEmail(currentUser.email);
+        normalizeEmail(latestRide.passengerEmail) === normalizeEmail(currentUser.email) ||
+        Boolean(
+          currentUser?.id &&
+            latestRide.passengerId &&
+            String(latestRide.passengerId) === String(currentUser.id)
+        );
       if (!matchesOwnEmail) return;
 
       const rawSt = String(latestRide.status || '').toLowerCase();
@@ -957,143 +979,59 @@ export default function App() {
 
       if (!isPostAcceptStage) return;
 
-      let resolvedRide = latestRide;
+      // 1. Atualização imediata e síncrona de status/dados do condutor (sem bloquear em chamadas de rede antes de atualizar a tela)
       let fullDriver = latestRide.driver;
-
-      if (
-        !handledAccept ||
-        !fullDriver ||
-        !fullDriver.avatar ||
-        !fullDriver.vehiclePlate ||
-        !fullDriver.phone
-      ) {
-        const [hydratedLatest] = await hydrateRidesWithUserPhotosSupabase([latestRide]).catch(() => [latestRide]);
-        if (!isMounted) return;
-        resolvedRide = hydratedLatest || latestRide;
-        fullDriver = resolvedRide.driver;
-        if (fullDriver) {
-          let matched = drivers.find(
-            (d) =>
-              (fullDriver?.id && d.id === fullDriver.id) ||
-              (fullDriver?.email && d.email && d.email.toLowerCase() === fullDriver.email.toLowerCase())
-          );
-          if (!matched || !matched.avatar) {
-            const refreshedDrivers = await getOnlineDriversFromSupabase().catch(() => []);
-            if (!isMounted) return;
-            const foundInRefreshed = refreshedDrivers.find(
-              (d) =>
-                (fullDriver?.id && d.id === fullDriver.id) ||
-                (fullDriver?.email && d.email && d.email.toLowerCase() === fullDriver.email.toLowerCase())
-            );
-            if (foundInRefreshed) matched = foundInRefreshed;
-          }
-          const isGenericDName = (n?: string) => {
-            const s = String(n || '').trim().toLowerCase();
-            return (
-              !s ||
-              s === 'motorista' ||
-              s === 'motorista race' ||
-              s === 'condutor' ||
-              s === 'condutor race' ||
-              s === 'motoboy' ||
-              s === 'motoboy entregas'
-            );
+      if (fullDriver) {
+        const matched = driversRef.current.find(
+          (d) =>
+            (fullDriver?.id && d.id === fullDriver.id) ||
+            (fullDriver?.email && d.email && d.email.toLowerCase() === fullDriver.email.toLowerCase())
+        );
+        if (matched) {
+          fullDriver = {
+            ...matched,
+            ...fullDriver,
+            name:
+              (!isGenericDName(fullDriver.name) ? fullDriver.name : '') ||
+              (!isGenericDName(matched.name) ? matched.name : '') ||
+              fullDriver.name ||
+              matched.name ||
+              '',
+            avatar: fullDriver.avatar || matched.avatar || '',
+            vehicleModel: fullDriver.vehicleModel || matched.vehicleModel || '',
+            vehiclePlate: fullDriver.vehiclePlate || matched.vehiclePlate || '',
+            vehicleColor: fullDriver.vehicleColor || matched.vehicleColor || '',
+            vehicleYear: fullDriver.vehicleYear || matched.vehicleYear || 2023,
+            phone: fullDriver.phone || matched.phone || '',
+            rating: fullDriver.rating || matched.rating || 0,
+            lat:
+              typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
+                ? fullDriver.lat
+                : matched.lat,
+            lng:
+              typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
+                ? fullDriver.lng
+                : matched.lng,
           };
-          if (matched) {
-            fullDriver = {
-              ...matched,
-              ...fullDriver,
-              name:
-                (!isGenericDName(fullDriver.name) ? fullDriver.name : '') ||
-                (!isGenericDName(matched.name) ? matched.name : '') ||
-                fullDriver.name ||
-                matched.name ||
-                '',
-              avatar: fullDriver.avatar || matched.avatar || '',
-              vehicleModel: fullDriver.vehicleModel || matched.vehicleModel || '',
-              vehiclePlate: fullDriver.vehiclePlate || matched.vehiclePlate || '',
-              vehicleColor: fullDriver.vehicleColor || matched.vehicleColor || '',
-              vehicleYear: fullDriver.vehicleYear || matched.vehicleYear || 2023,
-              phone: fullDriver.phone || matched.phone || '',
-              rating: fullDriver.rating || matched.rating || 0,
-              lat:
-                typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
-                  ? fullDriver.lat
-                  : matched.lat,
-              lng:
-                typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
-                  ? fullDriver.lng
-                  : matched.lng,
-            };
-          }
-          const targetCorridaId = resolvedRide.id || activeRide.id;
-          if (
-            (!fullDriver.avatar ||
-              !fullDriver.phone ||
-              !fullDriver.vehiclePlate ||
-              isGenericDName(fullDriver.name)) &&
-            targetCorridaId &&
-            /^\d+$/.test(String(targetCorridaId))
-          ) {
-            const cp = await fetchRideCounterpartProfileSupabase(targetCorridaId).catch(() => null);
-            if (!isMounted) return;
-            if (cp) {
-              fullDriver = {
-                ...fullDriver,
-                avatar: fullDriver.avatar || cp.avatar || '',
-                name:
-                  (!isGenericDName(fullDriver.name) ? fullDriver.name : '') ||
-                  (!isGenericDName(cp.name) ? cp.name : '') ||
-                  cp.name ||
-                  fullDriver.name ||
-                  'Condutor',
-                vehiclePlate: fullDriver.vehiclePlate || cp.vehiclePlate || '',
-                vehicleModel: fullDriver.vehicleModel || cp.vehicleModel || '',
-                vehicleColor: fullDriver.vehicleColor || cp.vehicleColor || '',
-                vehicleYear: fullDriver.vehicleYear || cp.vehicleYear || 2023,
-                phone: fullDriver.phone || cp.phone || '',
-                rating: fullDriver.rating || cp.rating || 0,
-                lat:
-                  typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
-                    ? fullDriver.lat
-                    : typeof cp.lat === 'number' && cp.lat !== 0
-                    ? cp.lat
-                    : fullDriver.lat,
-                lng:
-                  typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
-                    ? fullDriver.lng
-                    : typeof cp.lng === 'number' && cp.lng !== 0
-                    ? cp.lng
-                    : fullDriver.lng,
-              };
-            }
-          }
         }
       }
 
       const isMotoDelivery =
-        String(resolvedRide.category || activeRide.category || '').toLowerCase() === 'moto_entrega' ||
+        String(latestRide.category || activeRide.category || '').toLowerCase() === 'moto_entrega' ||
         String(fullDriver?.category || '').toLowerCase() === 'moto_entrega';
       const acceptedDriverName =
-        (fullDriver?.name || '').trim() || (isMotoDelivery ? 'Motoboy' : 'Motorista');
+        (!isGenericDName(fullDriver?.name) ? fullDriver?.name : '')?.trim() ||
+        (fullDriver?.name || '').trim() ||
+        (isMotoDelivery ? 'Motoboy' : 'Motorista');
 
       const prevTracked = normalizeStage(trackedStage);
       const isFirstAccept = !handledAccept;
       handledAccept = true;
       trackedStage = nextStage;
 
-      const isGenericNameForMerge = (n?: string) => {
-        const s = String(n || '').trim().toLowerCase();
-        return (
-          !s ||
-          s === 'motorista' ||
-          s === 'motorista race' ||
-          s === 'condutor' ||
-          s === 'condutor race' ||
-          s === 'motoboy' ||
-          s === 'motoboy entregas'
-        );
-      };
+      const resolvedStatus = (nextStage === 'completed' ? 'finalizada' : nextStage) as Ride['status'];
+      const resolvedCompletedAt =
+        nextStage === 'completed' ? latestRide.completedAt || activeRide.completedAt || new Date().toISOString() : activeRide.completedAt;
 
       setActiveRide((curr) => {
         if (!curr) return curr;
@@ -1102,8 +1040,8 @@ export default function App() {
               ...(curr.driver || fullDriver),
               ...fullDriver,
               name:
-                (!isGenericNameForMerge(fullDriver.name) ? fullDriver.name : '') ||
-                (!isGenericNameForMerge(curr.driver?.name) ? curr.driver?.name : '') ||
+                (!isGenericDName(fullDriver.name) ? fullDriver.name : '') ||
+                (!isGenericDName(curr.driver?.name) ? curr.driver?.name : '') ||
                 fullDriver.name ||
                 curr.driver?.name ||
                 acceptedDriverName,
@@ -1123,28 +1061,37 @@ export default function App() {
             }
           : curr.driver;
 
-        const nextRideState: Ride = {
+        return {
           ...curr,
-          id: resolvedRide.id || curr.id,
-          price: resolvedRide.price || curr.price,
-          driverEarnings: resolvedRide.driverEarnings ?? curr.driverEarnings,
-          platformFee: resolvedRide.platformFee ?? curr.platformFee,
-          destination: resolvedRide.destination?.address ? resolvedRide.destination : curr.destination,
-          passengerAvatar: resolvedRide.passengerAvatar || curr.passengerAvatar || currentUser?.avatar || '',
-          status: (nextStage === 'completed' ? 'finalizada' : nextStage) as Ride['status'],
-          completedAt: nextStage === 'completed' ? curr.completedAt || new Date().toISOString() : curr.completedAt,
+          id: latestRide.id || curr.id,
+          price: latestRide.price || curr.price,
+          driverEarnings: latestRide.driverEarnings ?? curr.driverEarnings,
+          platformFee: latestRide.platformFee ?? curr.platformFee,
+          destination: latestRide.destination?.address ? latestRide.destination : curr.destination,
+          passengerAvatar: latestRide.passengerAvatar || curr.passengerAvatar || currentUser?.avatar || '',
+          status: resolvedStatus,
+          completedAt: nextStage === 'completed' ? curr.completedAt || resolvedCompletedAt : curr.completedAt,
           driver: mergedDriver,
         };
-
-        if (nextStage === 'completed') {
-          setRidesHistory((prevHist) => [
-            nextRideState,
-            ...prevHist.filter((r) => (nextRideState.id ? String(r.id) !== String(nextRideState.id) : true)),
-          ]);
-        }
-
-        return nextRideState;
       });
+
+      if (nextStage === 'completed') {
+        const targetIdForHistory = latestRide.id || activeRide.id;
+        setRidesHistory((prevHist) => {
+          const baseItem: Ride = {
+            ...activeRide,
+            ...latestRide,
+            id: targetIdForHistory,
+            status: 'finalizada',
+            completedAt: resolvedCompletedAt,
+            driver: fullDriver || activeRide.driver,
+          };
+          return [
+            baseItem,
+            ...prevHist.filter((r) => (targetIdForHistory ? String(r.id) !== String(targetIdForHistory) : true)),
+          ];
+        });
+      }
 
       if (
         fullDriver &&
@@ -1191,6 +1138,72 @@ export default function App() {
           );
         }
       }
+
+      // 2. Enriquecimento complementar em segundo plano (foto, placa, nome real) sem travar mudança de tela
+      const needsProfileEnrichment =
+        !fullDriver ||
+        !fullDriver.avatar ||
+        !fullDriver.phone ||
+        !fullDriver.vehiclePlate ||
+        isGenericDName(fullDriver.name);
+
+      if (needsProfileEnrichment) {
+        const targetCorridaId = latestRide.id || activeRide.id;
+        try {
+          const [hydratedArr, cp] = await Promise.all([
+            hydrateRidesWithUserPhotosSupabase([latestRide]).catch(() => [latestRide]),
+            targetCorridaId && /^\d+$/.test(String(targetCorridaId))
+              ? fetchRideCounterpartProfileSupabase(targetCorridaId).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          if (!isMounted) return;
+          const hydratedDriver = hydratedArr?.[0]?.driver;
+          if (hydratedDriver || cp) {
+            setActiveRide((curr) => {
+              if (!curr) return curr;
+              if (targetCorridaId && curr.id && String(curr.id) !== String(targetCorridaId)) return curr;
+              const baseDriver = curr.driver || hydratedDriver;
+              if (!baseDriver && !cp) return curr;
+              const nextName =
+                (!isGenericDName(hydratedDriver?.name) ? hydratedDriver?.name : '') ||
+                (!isGenericDName(cp?.name) ? cp?.name : '') ||
+                (!isGenericDName(baseDriver?.name) ? baseDriver?.name : '') ||
+                cp?.name ||
+                hydratedDriver?.name ||
+                baseDriver?.name ||
+                acceptedDriverName;
+              return {
+                ...curr,
+                driver: baseDriver
+                  ? {
+                      ...baseDriver,
+                      name: nextName,
+                      avatar: baseDriver.avatar || hydratedDriver?.avatar || cp?.avatar || '',
+                      vehiclePlate: baseDriver.vehiclePlate || hydratedDriver?.vehiclePlate || cp?.vehiclePlate || '',
+                      vehicleModel: baseDriver.vehicleModel || hydratedDriver?.vehicleModel || cp?.vehicleModel || '',
+                      vehicleColor: baseDriver.vehicleColor || hydratedDriver?.vehicleColor || cp?.vehicleColor || '',
+                      vehicleYear: baseDriver.vehicleYear || hydratedDriver?.vehicleYear || cp?.vehicleYear || 2023,
+                      phone: baseDriver.phone || hydratedDriver?.phone || cp?.phone || '',
+                      rating: baseDriver.rating || hydratedDriver?.rating || cp?.rating || 0,
+                      lat:
+                        typeof baseDriver.lat === 'number' && baseDriver.lat !== 0
+                          ? baseDriver.lat
+                          : typeof cp?.lat === 'number' && cp.lat !== 0
+                          ? cp.lat
+                          : hydratedDriver?.lat ?? 0,
+                      lng:
+                        typeof baseDriver.lng === 'number' && baseDriver.lng !== 0
+                          ? baseDriver.lng
+                          : typeof cp?.lng === 'number' && cp.lng !== 0
+                          ? cp.lng
+                          : hydratedDriver?.lng ?? 0,
+                    }
+                  : curr.driver,
+              };
+            });
+          }
+        } catch {}
+      }
     };
 
     const unsubscribeRealtime = subscribeToCorridasRealtime({
@@ -1232,13 +1245,14 @@ export default function App() {
       } catch {}
     };
 
+    checkAccepted();
     const interval = setInterval(checkAccepted, isSearching ? 2500 : 3000);
     return () => {
       isMounted = false;
       unsubscribeRealtime();
       clearInterval(interval);
     };
-  }, [activeRide?.id, activeRide?.status, activeRide?.confirmationCode, currentUser, drivers]);
+  }, [activeRide?.id, activeRide?.status, activeRide?.confirmationCode, currentUser?.id, currentUser?.email]);
 
   // Hidrata automaticamente fotos do motorista e passageiro direto do Supabase sempre que abrir a chamada/corrida
   useEffect(() => {

@@ -2767,6 +2767,13 @@ export async function finalizeCorridaSupabase(
           changed = true;
         }
       }
+      if (!changed) {
+        const extractedCol = extractMissingColumnFromSupabaseError(msg);
+        if (extractedCol && extractedCol !== 'status' && extractedCol in updatePayload) {
+          delete updatePayload[extractedCol];
+          changed = true;
+        }
+      }
 
       if (!changed) {
         return {
@@ -7509,7 +7516,7 @@ export async function fetchUsuarioPhotoByIdentity(params: {
 
 function isSearchingStatusValue(status?: string): boolean {
   const s = String(status || '').toLowerCase().trim();
-  return s === 'pendente' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
+  return s === 'pendente' || s === 'aguardando' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
 }
 
 export function maskUnacceptedRidePassengerData(ride: Ride): Ride {
@@ -8137,8 +8144,11 @@ export async function getCorridaByIdSupabase(rideId: string | number): Promise<R
   if (!rideId || !/^\d+$/.test(String(rideId))) return null;
   try {
     const caller = await getCallerSessionIdentity();
-    const isAdmin = await isCurrentCallerAdmin();
-    if (!caller.email && !caller.id && !isAdmin) return null;
+    let isAdmin = caller.isAdmin;
+    if (!caller.email && !caller.id && !isAdmin) {
+      isAdmin = await isCurrentCallerAdmin();
+      if (!isAdmin) return null;
+    }
 
     const { data, error } = await supabase
       .from('corridas')
@@ -8158,13 +8168,16 @@ export async function getCorridaByIdSupabase(rideId: string | number): Promise<R
         (caller.id && String(mapped.driver?.id || '') === caller.id));
 
     if (!isAdmin && !isOwnerPassenger && !isAssignedDriver) {
-      if (caller.isDriver && isSearchingStatusValue(mapped.status)) {
-        return maskUnacceptedRidePassengerData(mapped);
+      isAdmin = await isCurrentCallerAdmin();
+      if (!isAdmin) {
+        if (caller.isDriver && isSearchingStatusValue(mapped.status)) {
+          return maskUnacceptedRidePassengerData(mapped);
+        }
+        return null;
       }
-      return null;
     }
 
-    const [hydrated] = await hydrateRidesWithUserPhotosSupabase([mapped]);
+    const [hydrated] = await hydrateRidesWithUserPhotosSupabase([mapped]).catch(() => [mapped]);
     return hydrated || mapped;
   } catch {
     return null;
