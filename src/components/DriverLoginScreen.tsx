@@ -815,22 +815,22 @@ export const DriverLoginScreen: React.FC<DriverLoginScreenProps> = ({
                 </span>
               </button>
 
-              {/* 3. Cadastro de Motoboy */}
+              {/* 3. Cadastro de Motoboy Entregas */}
               <button
                 type="button"
                 onClick={() => handleStartRegister('motoboy')}
-                className="w-full p-4 rounded-2xl bg-[#121212] hover:bg-[#1a1a1a] border-2 border-cyan-500/60 hover:border-cyan-400 active:scale-[0.99] text-left transition-all cursor-pointer flex items-center justify-between group shadow-lg"
+                className="w-full p-4 rounded-2xl bg-[#121212] hover:bg-[#1a1a1a] border-2 border-cyan-500/60 hover:border-cyan-400 active:scale-[0.99] text-left transition-all cursor-pointer flex items-center justify-between gap-2 group shadow-lg"
               >
-                <div className="flex items-center gap-3.5">
+                <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 text-cyan-400 border border-cyan-500/40 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                     <Bike className="w-6 h-6" />
                   </div>
-                  <div>
-                    <h3 className="font-heading font-black text-white text-base sm:text-lg group-hover:text-cyan-300 transition-colors">
-                      Cadastro de Motoboy
+                  <div className="min-w-0">
+                    <h3 className="font-heading font-black text-white text-[15px] sm:text-base leading-tight group-hover:text-cyan-300 transition-colors">
+                      Cadastro de Motoboy Entregas
                     </h3>
                     <p className="text-xs text-zinc-400 font-medium">
-                      Entregas &bull; Aprovação ADM
+                      Aprovação ADM
                     </p>
                   </div>
                 </div>
