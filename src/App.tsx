@@ -39,7 +39,7 @@ import { AdminDriverCallSimulator } from './components/AdminDriverCallSimulator'
 import { RatingModal } from './components/RatingModal';
 import { saveDriverReview, clearReviewsCache } from './services/reviewService';
 import { AppUser } from './types';
-import { AlertTriangle, CheckCircle2, X, QrCode, XCircle, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, X, QrCode, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { WEEKLY_FEE, WEEKLY_FEE_TEXT, COMMISSION, WEEKLY_FEE_BADGE } from './config/pricing';
 import { 
@@ -165,13 +165,6 @@ export default function App() {
   const [isRatingModalOpen, setIsRatingModalOpen] = useState(false);
 
   const activeRideStatusLower = String(activeRide?.status || '').toLowerCase();
-  const isSearchingActiveRide =
-    Boolean(activeRide) &&
-    (activeRideStatusLower === '' ||
-      activeRideStatusLower === 'pendente' ||
-      activeRideStatusLower === 'procurando' ||
-      activeRideStatusLower === 'searching' ||
-      activeRideStatusLower === 'procurando_motorista');
   const isRideActivePhase =
     Boolean(activeRide) &&
     activeRideStatusLower !== 'completed' &&
@@ -893,6 +886,16 @@ export default function App() {
 
     let isMounted = true;
     let handledAccept = !isSearching;
+    let trackedStage = curSt;
+
+    const normalizeStage = (rawStatus: string): string => {
+      const s = String(rawStatus || '').toLowerCase();
+      if (s === 'chegou_coleta' || s === 'driver_arriving') return 'driver_arriving';
+      if (s === 'em_andamento' || s === 'in_progress') return 'in_progress';
+      if (s === 'finalizada' || s === 'completed') return 'completed';
+      if (s === 'accepted' || s === 'aceita' || s === 'driver_assigned') return 'aceita';
+      return s;
+    };
 
     const applyLatestRideUpdate = async (latestRide: Ride) => {
       if (!isMounted || !latestRide) return;
@@ -902,9 +905,9 @@ export default function App() {
         normalizeEmail(latestRide.passengerEmail) === normalizeEmail(currentUser.email);
       if (!matchesOwnEmail) return;
 
-      const st = String(latestRide.status || '').toLowerCase();
+      const rawSt = String(latestRide.status || '').toLowerCase();
 
-      if (st === 'cancelled' || st === 'cancelada') {
+      if (rawSt === 'cancelled' || rawSt === 'cancelada') {
         cancelVoiceSpeech();
         setActiveRide(null);
         setIsFullMapOpen(false);
@@ -913,21 +916,29 @@ export default function App() {
         return;
       }
 
+      const nextStage = normalizeStage(rawSt);
+      const isPostAcceptStage =
+        nextStage === 'aceita' ||
+        nextStage === 'driver_arriving' ||
+        nextStage === 'in_progress' ||
+        nextStage === 'completed';
+
+      if (!isPostAcceptStage) return;
+
+      let resolvedRide = latestRide;
+      let fullDriver = latestRide.driver;
+
       if (
-        isSearching &&
-        !handledAccept &&
-        (st === 'accepted' ||
-          st === 'aceita' ||
-          st === 'em_andamento' ||
-          st === 'driver_assigned' ||
-          st === 'driver_arriving' ||
-          st === 'in_progress')
+        !handledAccept ||
+        !fullDriver ||
+        !fullDriver.avatar ||
+        !fullDriver.vehiclePlate ||
+        !fullDriver.phone
       ) {
-        handledAccept = true;
         const [hydratedLatest] = await hydrateRidesWithUserPhotosSupabase([latestRide]).catch(() => [latestRide]);
         if (!isMounted) return;
-        const resolvedRide = hydratedLatest || latestRide;
-        let fullDriver = resolvedRide.driver;
+        resolvedRide = hydratedLatest || latestRide;
+        fullDriver = resolvedRide.driver;
         if (fullDriver) {
           let matched = drivers.find(
             (d) =>
@@ -955,6 +966,14 @@ export default function App() {
               vehicleYear: fullDriver.vehicleYear || matched.vehicleYear || 2023,
               phone: fullDriver.phone || matched.phone || '',
               rating: fullDriver.rating || matched.rating || 0,
+              lat:
+                typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
+                  ? fullDriver.lat
+                  : matched.lat,
+              lng:
+                typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
+                  ? fullDriver.lng
+                  : matched.lng,
             };
           }
           const targetCorridaId = resolvedRide.id || activeRide.id;
@@ -965,34 +984,118 @@ export default function App() {
               fullDriver = {
                 ...fullDriver,
                 avatar: fullDriver.avatar || cp.avatar || '',
-                name: fullDriver.name || cp.name || 'Motorista',
+                name: fullDriver.name || cp.name || 'Condutor',
                 vehiclePlate: fullDriver.vehiclePlate || cp.vehiclePlate || '',
                 vehicleModel: fullDriver.vehicleModel || cp.vehicleModel || '',
                 vehicleColor: fullDriver.vehicleColor || cp.vehicleColor || '',
                 vehicleYear: fullDriver.vehicleYear || cp.vehicleYear || 2023,
                 phone: fullDriver.phone || cp.phone || '',
                 rating: fullDriver.rating || cp.rating || 0,
+                lat:
+                  typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
+                    ? fullDriver.lat
+                    : typeof cp.lat === 'number' && cp.lat !== 0
+                    ? cp.lat
+                    : fullDriver.lat,
+                lng:
+                  typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
+                    ? fullDriver.lng
+                    : typeof cp.lng === 'number' && cp.lng !== 0
+                    ? cp.lng
+                    : fullDriver.lng,
               };
             }
           }
         }
-        const acceptedDriverName = (fullDriver?.name || '').trim() || 'Motorista';
-        setActiveRide((curr) =>
-          curr
-            ? {
-                ...curr,
-                id: resolvedRide.id || curr.id,
-                passengerAvatar: resolvedRide.passengerAvatar || curr.passengerAvatar || currentUser?.avatar || '',
-                status: 'aceita',
-                driver: fullDriver || curr.driver,
-              }
-            : curr
-        );
+      }
+
+      const isMotoDelivery =
+        String(resolvedRide.category || activeRide.category || '').toLowerCase() === 'moto_entrega' ||
+        String(fullDriver?.category || '').toLowerCase() === 'moto_entrega';
+      const acceptedDriverName =
+        (fullDriver?.name || '').trim() || (isMotoDelivery ? 'Motoboy' : 'Motorista');
+
+      const prevTracked = normalizeStage(trackedStage);
+      const isFirstAccept = !handledAccept;
+      handledAccept = true;
+      trackedStage = nextStage;
+
+      setActiveRide((curr) => {
+        if (!curr) return curr;
+        const mergedDriver = fullDriver
+          ? {
+              ...(curr.driver || fullDriver),
+              ...fullDriver,
+              name: fullDriver.name || curr.driver?.name || acceptedDriverName,
+              avatar: fullDriver.avatar || curr.driver?.avatar || '',
+              vehiclePlate: fullDriver.vehiclePlate || curr.driver?.vehiclePlate || '',
+              vehicleModel: fullDriver.vehicleModel || curr.driver?.vehicleModel || '',
+              vehicleColor: fullDriver.vehicleColor || curr.driver?.vehicleColor || '',
+              phone: fullDriver.phone || curr.driver?.phone || '',
+              lat:
+                typeof fullDriver.lat === 'number' && fullDriver.lat !== 0
+                  ? fullDriver.lat
+                  : curr.driver?.lat ?? 0,
+              lng:
+                typeof fullDriver.lng === 'number' && fullDriver.lng !== 0
+                  ? fullDriver.lng
+                  : curr.driver?.lng ?? 0,
+            }
+          : curr.driver;
+
+        return {
+          ...curr,
+          id: resolvedRide.id || curr.id,
+          passengerAvatar: resolvedRide.passengerAvatar || curr.passengerAvatar || currentUser?.avatar || '',
+          status: (nextStage === 'completed' ? 'finalizada' : nextStage) as Ride['status'],
+          driver: mergedDriver,
+        };
+      });
+
+      if (
+        fullDriver &&
+        typeof fullDriver.lat === 'number' &&
+        typeof fullDriver.lng === 'number' &&
+        fullDriver.lat !== 0 &&
+        fullDriver.lng !== 0
+      ) {
+        setDriverPosition({ lat: fullDriver.lat, lng: fullDriver.lng });
+      }
+
+      if (isFirstAccept) {
         triggerPush(
-          '🚗 Corrida Aceita!',
-          `${acceptedDriverName} aceitou sua corrida`,
+          isMotoDelivery ? '🛵 Motoboy Entregas Aceitou!' : '🚗 Corrida Aceita!',
+          isMotoDelivery
+            ? `${acceptedDriverName} aceitou sua entrega e está indo para a coleta`
+            : `${acceptedDriverName} aceitou sua corrida`,
           'ride'
         );
+      } else if (prevTracked !== nextStage) {
+        if (nextStage === 'driver_arriving') {
+          triggerPush(
+            isMotoDelivery ? '📍 Motoboy chegou na coleta!' : '📍 Motorista chegou!',
+            isMotoDelivery
+              ? `Passe o código de coleta de 4 números para ${acceptedDriverName}`
+              : `${acceptedDriverName} chegou ao local de embarque`,
+            'ride'
+          );
+        } else if (nextStage === 'in_progress') {
+          triggerPush(
+            isMotoDelivery ? '📦 Coleta Confirmada!' : '🚗 Viagem Iniciada!',
+            isMotoDelivery
+              ? `${acceptedDriverName} está a caminho do endereço de entrega`
+              : 'Em rota para o destino',
+            'ride'
+          );
+        } else if (nextStage === 'completed') {
+          triggerPush(
+            isMotoDelivery ? '🏁 Entrega Finalizada!' : '🏁 Corrida Finalizada!',
+            isMotoDelivery
+              ? `Entrega concluída • Valor total ${activeRide.price ? `R$ ${activeRide.price.toFixed(2).replace('.', ',')}` : ''}`
+              : 'Viagem concluída com sucesso!',
+            'ride'
+          );
+        }
       }
     };
 
@@ -1035,7 +1138,7 @@ export default function App() {
       } catch {}
     };
 
-    const interval = setInterval(checkAccepted, isSearching ? 2500 : 4000);
+    const interval = setInterval(checkAccepted, isSearching ? 2500 : 3000);
     return () => {
       isMounted = false;
       unsubscribeRealtime();
@@ -1095,7 +1198,7 @@ export default function App() {
     currentUser?.avatar,
   ]);
 
-  // Simulated GPS movement ONLY after ride is accepted by a driver
+  // Sincroniza o pino do condutor EXCLUSIVAMENTE com a localização real salva no banco (sem movimento simulado)
   useEffect(() => {
     const st = String(activeRide?.status || '').toLowerCase();
     const isRideAccepted =
@@ -1103,34 +1206,27 @@ export default function App() {
       st === 'aceita' ||
       st === 'driver_assigned' ||
       st === 'driver_arriving' ||
-      st === 'in_progress';
+      st === 'chegou_coleta' ||
+      st === 'in_progress' ||
+      st === 'em_andamento';
 
     if (!activeRide || !activeRide.driver || !isRideAccepted) {
       setDriverPosition(undefined);
       return;
     }
 
-    let step = 0;
-    const startLat = activeRide.driver.lat;
-    const startLng = activeRide.driver.lng;
-    const targetLat = activeRide.pickup.lat;
-    const targetLng = activeRide.pickup.lng;
-
-    const interval = setInterval(() => {
-      step += 1;
-      const progress = Math.min(step / 30, 1);
-      const curLat = startLat + (targetLat - startLat) * progress;
-      const curLng = startLng + (targetLng - startLng) * progress;
-
-      setDriverPosition({ lat: curLat, lng: curLng });
-
-      if (progress >= 1) {
-        clearInterval(interval);
-      }
-    }, 2000);
-
-    return () => clearInterval(interval);
-  }, [activeRide]);
+    if (
+      typeof activeRide.driver.lat === 'number' &&
+      typeof activeRide.driver.lng === 'number' &&
+      activeRide.driver.lat !== 0 &&
+      activeRide.driver.lng !== 0
+    ) {
+      setDriverPosition({
+        lat: activeRide.driver.lat,
+        lng: activeRide.driver.lng,
+      });
+    }
+  }, [activeRide?.id, activeRide?.status, activeRide?.driver?.lat, activeRide?.driver?.lng]);
 
   const isPassengerAccount = (user?: AppUser | null): boolean =>
     Boolean(user && !isAppUserAdmin(user) && !isAppUserDriver(user));
@@ -1696,9 +1792,7 @@ export default function App() {
     ]);
     setCurrentDriver(normalizedDriver);
 
-    const isMoto =
-      normalizedDriver.category === 'moto_passageiro' ||
-      normalizedDriver.category === 'moto_entrega';
+    const isMoto = normalizedDriver.category === 'moto_entrega';
     const userTipo = isMoto ? 'motoboy' : 'driver';
 
     // Sincroniza a conta isolada no Supabase
@@ -1770,9 +1864,7 @@ export default function App() {
     ]);
 
     if (safeUpdated.email) {
-      const isMoto =
-        safeUpdated.category === 'moto_passageiro' ||
-        safeUpdated.category === 'moto_entrega';
+      const isMoto = safeUpdated.category === 'moto_entrega';
       const userTipo = isMoto ? 'motoboy' : 'driver';
 
       saveUserAccount({
@@ -2434,9 +2526,7 @@ export default function App() {
               status: isApproved ? 'offline' : 'pending_approval',
               weeklyPlanActive: true,
             };
-            const isMoto =
-              configuredDriver.category === 'moto_passageiro' ||
-              configuredDriver.category === 'moto_entrega';
+            const isMoto = configuredDriver.category === 'moto_entrega';
             const nextTipo = isMoto ? 'motoboy' : 'driver';
             const updatedUser: AppUser = {
               ...currentUser,
@@ -2777,7 +2867,7 @@ export default function App() {
                   status: isApproved ? newDriver.status : 'pending_approval',
                 };
                 handleRegisterDriver(pendingDriver);
-                const isMoto = pendingDriver.category === 'moto_entrega' || pendingDriver.category === 'moto_passageiro';
+                const isMoto = pendingDriver.category === 'moto_entrega';
                 const updatedUser: AppUser = {
                   ...currentUser!,
                   avatar: pendingDriver.avatar || currentUser?.avatar,
@@ -3104,32 +3194,6 @@ export default function App() {
             />
           );
         })()}
-
-      {/* Botão Fixo CANCELAR CORRIDA: enquanto procura no mapa tela cheia ou fora do mapa tela cheia */}
-      {typeof document !== 'undefined' &&
-        Boolean(currentUser) &&
-        isRideActivePhase &&
-        !isRatingModalOpen &&
-        (isFullMapOpen ? isSearchingActiveRide : activeTab !== 'driver_portal') &&
-        createPortal(
-          <button
-            type="button"
-            onClick={handleRequestCancelRide}
-            style={{
-              position: 'fixed',
-              bottom: isFullMapOpen ? '20px' : '80px',
-              left: '16px',
-              right: '16px',
-              zIndex: 999,
-              height: '52px',
-            }}
-            className="bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white font-heading font-black text-base uppercase tracking-wider rounded-2xl shadow-[0_8px_24px_rgba(220,38,38,0.45)] border-2 border-red-400 flex items-center justify-center gap-2 cursor-pointer transition-all"
-          >
-            <XCircle className="w-5 h-5 shrink-0" />
-            <span>CANCELAR CORRIDA</span>
-          </button>,
-          document.body
-        )}
 
       {/* Modal de Confirmação de Cancelamento (Sim / Não) */}
       {typeof document !== 'undefined' &&

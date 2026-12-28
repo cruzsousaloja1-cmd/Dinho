@@ -146,7 +146,7 @@ export const DriverRegisterView: React.FC<DriverRegisterViewProps> = ({
         return;
       }
 
-      const isMotoReg = category === 'moto_passageiro' || category === 'moto_entrega';
+      const isMotoReg = category === 'moto_entrega';
 
       // Cria motorista com status pendente até o ADM aprovar
       const newDriver: Driver = {

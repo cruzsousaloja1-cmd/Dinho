@@ -246,7 +246,6 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               <option value="all">Todas as Categorias</option>
               <option value="economica">Motorista Econômico</option>
               <option value="confort">Motorista Confort</option>
-              <option value="moto_passageiro">Motoboy Passageiro</option>
               <option value="moto_entrega">Motoboy Entregas</option>
             </select>
           </div>
@@ -315,9 +314,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                             ? 'Motorista Confort'
                             : ride.category === 'economica'
                             ? 'Motorista Econômico'
-                            : ride.category === 'moto_entrega'
-                            ? 'Motoboy Entregas'
-                            : 'Motoboy Passageiro'}
+                            : 'Motoboy Entregas'}
                         </span>
                         {ride.id && (
                           <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
@@ -380,7 +377,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                       )}
                       <span className="text-slate-800 font-bold truncate">
                         {ride.driver.name ||
-                          (ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                          (ride.category === 'moto_entrega'
                             ? 'Motoboy RACE'
                             : 'Motorista RACE')}
                       </span>
@@ -393,10 +390,10 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                   ) : (
                     <span className="text-xs text-slate-500 font-medium">
                       {isRideInProgress(ride.status)
-                        ? ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                        ? ride.category === 'moto_entrega'
                           ? 'Aguardando motoboy aceitar...'
                           : 'Aguardando motorista aceitar...'
-                        : ride.category === 'moto_passageiro' || ride.category === 'moto_entrega'
+                        : ride.category === 'moto_entrega'
                         ? 'Motoboy não informado'
                         : 'Motorista não informado'}
                     </span>
@@ -456,7 +453,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               <span className="text-xs font-bold text-slate-600 uppercase">Status</span>
               {renderStatusBadge(
                 selectedRide.status,
-                selectedRide.category === 'moto_passageiro' || selectedRide.category === 'moto_entrega'
+                selectedRide.category === 'moto_entrega'
               )}
             </div>
 
@@ -475,8 +472,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               {selectedRide.driver?.name && (
                 <div className="flex justify-between text-slate-600">
                   <span>
-                    {selectedRide.category === 'moto_passageiro' ||
-                    selectedRide.category === 'moto_entrega'
+                    {selectedRide.category === 'moto_entrega'
                       ? 'Motoboy'
                       : 'Motorista'}
                   </span>

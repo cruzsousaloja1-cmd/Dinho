@@ -190,8 +190,7 @@ export function checkDriverObjectMissingFields(
   driver?: Partial<Driver> | null,
   fallbackAvatar?: string | null
 ): ConductorMissingCheckResult {
-  const isMoto =
-    driver?.category === 'moto_passageiro' || driver?.category === 'moto_entrega';
+  const isMoto = driver?.category === 'moto_entrega';
 
   return evaluateConductorMissingFields({
     profilePhoto: driver?.avatar || fallbackAvatar || '',

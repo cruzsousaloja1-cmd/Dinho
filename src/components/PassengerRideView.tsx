@@ -147,7 +147,7 @@ interface PassengerRideViewProps {
 export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   onStartRide,
   activeRide,
-  onCancelRide: _onCancelRide,
+  onCancelRide,
   onCompleteRide,
   onSubmitRating,
   pickup,
@@ -173,9 +173,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   onRouteSearched,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<VehicleCategory>(
-    selectedCategoryProp && selectedCategoryProp !== 'moto_passageiro'
-      ? selectedCategoryProp
-      : 'economica'
+    selectedCategoryProp || 'economica'
   );
   const [paymentMethod, setPaymentMethod] = useState<
     'pix' | 'credit_card' | 'money' | 'dinheiro' | 'race_pay'
@@ -197,9 +195,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Campos obrigatórios por modalidade
   const [passengerCount, setPassengerCount] = useState<number | null>(null);
-  const [attemptedMultiPassengerMoto, setAttemptedMultiPassengerMoto] = useState(false);
-  const [helmetConfirmed, setHelmetConfirmed] = useState(false);
-  const [noLargeLuggageConfirmed, setNoLargeLuggageConfirmed] = useState(false);
   const [deliveryDescription, setDeliveryDescription] = useState('');
   const [deliveryWeight, setDeliveryWeight] = useState<'' | 'Até 1 kg' | '1 a 5 kg' | '5 a 10 kg'>('');
   const [recipientName, setRecipientName] = useState('');
@@ -441,7 +436,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
 
   // Keep category & payment method synced from OPÇÃO tab
   useEffect(() => {
-    if (selectedCategoryProp && selectedCategoryProp !== 'moto_passageiro') {
+    if (selectedCategoryProp) {
       setSelectedCategory(selectedCategoryProp);
     }
   }, [selectedCategoryProp]);
@@ -503,28 +498,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       return { isValid: true, missingLabel: '', errorMessage: '' };
     }
 
-    if (cat === 'moto_passageiro') {
-      if (attemptedMultiPassengerMoto) {
-        return {
-          isValid: false,
-          missingLabel: 'somente 1 passageiro',
-          errorMessage: 'Motoboy leva só 1 passageiro',
-        };
-      }
-      if (!helmetConfirmed) missing.push('confirmação de capacete');
-      if (!noLargeLuggageConfirmed) missing.push('confirmação sem bagagem grande');
-      if (missing.length > 0) {
-        return {
-          isValid: false,
-          missingLabel: missing.join(', '),
-          errorMessage: !hasPickupNum || !hasDestNum
-            ? 'Complete endereço com número e confirme capacete e bagagem para continuar'
-            : 'Confirme capacete e bagagem para continuar',
-        };
-      }
-      return { isValid: true, missingLabel: '', errorMessage: '' };
-    }
-
     // moto_entrega
     if (!deliveryDescription.trim()) missing.push('descrição do que vai entregar');
     if (!deliveryWeight) missing.push('peso aproximado');
@@ -545,13 +518,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
   const modalityValidation = getModalityValidation(selectedCategory);
 
   const buildModalityDetailsPayload = (cat: VehicleCategory): RideModalityDetails => {
-    if (cat === 'moto_passageiro') {
-      return {
-        passengerCount: 1,
-        helmetConfirmed: true,
-        noLargeLuggageConfirmed: true,
-      };
-    }
     if (cat === 'moto_entrega') {
       return {
         deliveryDescription: deliveryDescription.trim(),
@@ -584,7 +550,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
         setIsPaidInApp(false);
         setAsaasConfirmedStatus('PENDING');
         setPaymentBlockedError(null);
-        setAttemptedMultiPassengerMoto(false);
         if (cat === 'confort' && onlineConfortDriversCount === 0) {
           setPassengerStep('options');
         } else {
@@ -1360,8 +1325,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     switch (cat) {
       case 'confort':
         return 'Motorista Confort';
-      case 'moto_passageiro':
-        return 'Motoboy Passageiro';
       case 'moto_entrega':
         return 'Motoboy Entregas';
       case 'economica':
@@ -1587,7 +1550,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
     }
     setSelectedCategory(cat);
     onCategoryChange?.(cat);
-    setAttemptedMultiPassengerMoto(false);
     setIsPaidInApp(false);
     setAsaasConfirmedStatus('PENDING');
     setPaymentBlockedError(null);
@@ -1786,21 +1748,21 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       {/* 2. Mini Card de Corrida Ativa: MODO PROCURANDO vs MODO A CAMINHO */}
       {activeRide && (() => {
         const isMotoRide =
-          activeRide.driver?.category === 'moto_passageiro' ||
           activeRide.driver?.category === 'moto_entrega' ||
-          activeRide.category === 'moto_passageiro' ||
           activeRide.category === 'moto_entrega';
         const driverDisplayName =
-          activeRide.driver?.name || (isMotoRide ? 'Motoboy RACE' : 'Motorista RACE');
+          activeRide.driver?.name || (isMotoRide ? 'Motoboy Entregas' : 'Motorista RACE');
         const driverDisplayAvatar = activeRide.driver?.avatar || liveDriverAvatar || '';
-        const isRideDone =
-          activeRide.status === 'completed' || (activeRide.status as string) === 'finalizada';
+        const statusRaw = String(activeRide.status || '').toLowerCase();
+        const isRideDone = statusRaw === 'completed' || statusRaw === 'finalizada';
+        const isRideInProgress = statusRaw === 'in_progress' || statusRaw === 'em_andamento';
+        const isDriverArrived = statusRaw === 'driver_arriving' || statusRaw === 'chegou_coleta';
         const isRideAccepted =
-          activeRide.status === 'accepted' ||
-          (activeRide.status as string) === 'aceita' ||
-          activeRide.status === 'driver_assigned' ||
-          activeRide.status === 'driver_arriving' ||
-          activeRide.status === 'in_progress' ||
+          statusRaw === 'accepted' ||
+          statusRaw === 'aceita' ||
+          statusRaw === 'driver_assigned' ||
+          isDriverArrived ||
+          isRideInProgress ||
           isRideDone;
 
         if (!isRideAccepted) {
@@ -1808,8 +1770,6 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           const searchingText =
             rideNormCat === 'moto_entrega'
               ? 'Procurando motoboy entregas...'
-              : rideNormCat === 'moto_passageiro'
-              ? 'Procurando motoboy passageiro...'
               : rideNormCat === 'confort'
               ? 'Procurando motorista confort...'
               : 'Procurando motorista econômico...';
@@ -1821,19 +1781,28 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
               normalizeRideCategory(d.category) === rideNormCat
           ).length;
           return (
-            <div className="bg-zinc-950 border-2 border-[#ff6a00] text-white rounded-2xl px-3.5 py-2.5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Loader2 className="w-4 h-4 text-[#ff6a00] animate-spin shrink-0" />
-                <span className="font-heading font-black text-xs sm:text-sm text-white truncate">
-                  🔍 {searchingText} {matchingOnlineCount} online
-                </span>
+            <div className="bg-zinc-950 border-2 border-[#ff6a00] text-white rounded-2xl px-3.5 py-2.5 shadow-xl flex flex-col gap-2 animate-fade-in">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Loader2 className="w-4 h-4 text-[#ff6a00] animate-spin shrink-0" />
+                  <span className="font-heading font-black text-xs sm:text-sm text-white truncate">
+                    🔍 {searchingText} {matchingOnlineCount} online
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelRide}
+                  className="text-[11px] font-bold text-zinc-400 hover:text-red-400 px-2 py-0.5 rounded-lg border border-zinc-700 hover:border-red-500/50 transition-colors cursor-pointer shrink-0"
+                >
+                  Cancelar
+                </button>
               </div>
 
               {onOpenFullMap && (
                 <button
                   type="button"
                   onClick={onOpenFullMap}
-                  className="w-full sm:w-auto px-4 py-2 bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-xs rounded-xl transition-all cursor-pointer shadow flex items-center justify-center gap-1.5 active:scale-95 shrink-0"
+                  className="w-full px-4 py-2 bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-xs rounded-xl transition-all cursor-pointer shadow flex items-center justify-center gap-1.5 active:scale-95"
                 >
                   <Maximize2 className="w-3.5 h-3.5 shrink-0" />
                   <span>VER O MAPA TELA INTEIRA</span>
@@ -1843,16 +1812,89 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
           );
         }
 
+        // Distância e tempo reais calculados pelas coordenadas reais salvas no banco
+        const driverLat = activeRide.driver?.lat;
+        const driverLng = activeRide.driver?.lng;
+        const targetPoint =
+          isRideInProgress && activeRide.destination?.lat && activeRide.destination?.lng
+            ? activeRide.destination
+            : activeRide.pickup;
+        const hasRealCoords =
+          typeof driverLat === 'number' &&
+          typeof driverLng === 'number' &&
+          driverLat !== 0 &&
+          driverLng !== 0 &&
+          typeof targetPoint?.lat === 'number' &&
+          typeof targetPoint?.lng === 'number' &&
+          targetPoint.lat !== 0;
+
+        const realDistKm = hasRealCoords
+          ? calculateDistanceKm(driverLat!, driverLng!, targetPoint.lat, targetPoint.lng)
+          : null;
+        const realEtaMin = realDistKm !== null ? Math.max(1, Math.round((realDistKm / 28) * 60)) : null;
+
+        const stageLabel = isRideDone
+          ? isMotoRide
+            ? `ENTREGA FINALIZADA • ${formatBRL(activeRide.price)}`
+            : `CORRIDA FINALIZADA • ${formatBRL(activeRide.price)}`
+          : isRideInProgress
+          ? isMotoRide
+            ? 'COLETA CONFIRMADA • A CAMINHO DA ENTREGA'
+            : 'EM VIAGEM PARA O DESTINO'
+          : isDriverArrived
+          ? isMotoRide
+            ? 'MOTOBOY CHEGOU NA COLETA'
+            : 'MOTORISTA CHEGOU NO EMBARQUE'
+          : isMotoRide
+          ? 'MOTOBOY ENTREGAS ACEITOU'
+          : 'MOTORISTA ACEITOU';
+
+        const distanceText = isRideDone
+          ? formatBRL(activeRide.price)
+          : isDriverArrived
+          ? isMotoRide
+            ? 'Passe o código de coleta abaixo'
+            : 'Aguardando no local'
+          : realDistKm !== null
+          ? `${realDistKm.toFixed(1)} km • ~${realEtaMin} min ${isRideInProgress ? (isMotoRide ? 'até entrega' : 'até destino') : isMotoRide ? 'até coleta' : 'até embarque'}`
+          : isMotoRide
+          ? 'A caminho da coleta'
+          : 'A caminho do embarque';
+
         return (
           <div className="bg-zinc-950 border-2 border-[#ff6a00] text-white rounded-3xl p-4 shadow-2xl space-y-3 animate-fade-in">
-            {/* Código de 4 dígitos (somente após aceite) */}
-            {activeRide.confirmationCode && (
-              <div className="bg-amber-300 border-2 border-amber-500 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-slate-950 shadow">
+            {/* Cabeçalho limpo de status + cancelar pequeno e discreto no canto */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {isMotoRide ? (
+                  <Bike className="w-4 h-4 text-[#ff6a00] shrink-0" />
+                ) : (
+                  <Car className="w-4 h-4 text-[#ff6a00] shrink-0" />
+                )}
+                <span className={`text-[11px] font-heading font-black uppercase tracking-wide truncate ${isDriverArrived ? 'text-amber-300' : 'text-emerald-400'}`}>
+                  {stageLabel}
+                </span>
+              </div>
+
+              {!isRideInProgress && !isRideDone && (
+                <button
+                  type="button"
+                  onClick={onCancelRide}
+                  className="text-[11px] font-bold text-zinc-400 hover:text-red-400 px-2 py-0.5 rounded-lg border border-zinc-700 hover:border-red-500/50 transition-colors cursor-pointer shrink-0"
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+
+            {/* Código de 4 dígitos (destacado quando chegou na coleta; oculto depois que confirmou coleta/iniciou entrega) */}
+            {activeRide.confirmationCode && !isRideInProgress && !isRideDone && (
+              <div className={`bg-amber-300 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-slate-950 shadow ${isDriverArrived ? 'border-4 border-white ring-2 ring-amber-400 animate-pulse' : 'border-2 border-amber-500'}`}>
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-slate-950 shrink-0" />
                   <div>
                     <span className="text-[10px] font-heading font-black uppercase block">
-                      Código para iniciar corrida
+                      {isMotoRide ? 'CÓDIGO DE COLETA' : 'Código para iniciar corrida'}
                     </span>
                     <span className="font-mono font-black text-2xl tracking-[0.2em] select-text">
                       {activeRide.confirmationCode}
@@ -1894,13 +1936,13 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 ) : (
                   <div className="w-14 h-14 rounded-full bg-[#ff6a00]/20 text-[#ff6a00] border-2 border-[#ff6a00] shrink-0 flex flex-col items-center justify-center font-heading font-black text-lg">
                     <span>{driverDisplayName.charAt(0).toUpperCase()}</span>
-                    <User className="w-3.5 h-3.5 opacity-75" />
+                    {isMotoRide ? <Bike className="w-3.5 h-3.5 opacity-85" /> : <User className="w-3.5 h-3.5 opacity-75" />}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-mono text-emerald-400 font-black uppercase">
-                      {isRideDone ? 'Viagem Finalizada' : 'Chega em 3 min'}
+                    <span className="text-[11px] font-mono text-zinc-300 font-bold">
+                      {distanceText}
                     </span>
                   </div>
                   <h4 className="font-heading font-black text-base text-white truncate">
@@ -1933,7 +1975,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs rounded-xl flex items-center gap-1.5"
                   >
                     <Phone className="w-3.5 h-3.5" />
-                    <span>Ligar para motorista</span>
+                    <span>{isMotoRide ? 'Ligar para motoboy' : 'Ligar para motorista'}</span>
                   </a>
                 )}
 
@@ -3213,7 +3255,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       {/* ETAPA 3 (PASSO 2 e 3): CAMPOS OBRIGATÓRIOS EXCLUSIVOS DA MODALIDADE ESCOLHIDA */}
       {!hasOpenDebt && passengerStep === 'details' && (() => {
         const creditInfo = getCategoryCreditPricing(selectedCategory);
-        const isMoto = selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega';
+        const isMoto = selectedCategory === 'moto_entrega';
         const isValid = modalityValidation.isValid;
 
         return (
@@ -3315,97 +3357,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                 </div>
               )}
 
-              {/* 3. MOTOBOY PASSAGEIRO */}
-              {selectedCategory === 'moto_passageiro' && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs sm:text-sm font-heading font-black text-slate-900 uppercase tracking-wider flex items-center gap-2 mb-2.5">
-                      <Users className="w-4 h-4 text-cyan-600" />
-                      <span>Passageiros na Moto (Obrigatório: SOMENTE 1)</span>
-                    </label>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAttemptedMultiPassengerMoto(false);
-                          setPassengerCount(1);
-                          setPaymentBlockedError(null);
-                        }}
-                        className={`py-3 px-3 rounded-2xl border-2 font-heading font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                          !attemptedMultiPassengerMoto
-                            ? 'bg-cyan-600 border-cyan-600 text-white shadow-md'
-                            : 'bg-slate-50 border-slate-300 text-slate-800'
-                        }`}
-                      >
-                        <User className="w-4 h-4" />
-                        <span>1 Passageiro</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttemptedMultiPassengerMoto(true)}
-                        className={`py-3 px-3 rounded-2xl border-2 font-heading font-black text-xs sm:text-sm transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                          attemptedMultiPassengerMoto
-                            ? 'bg-rose-600 border-rose-600 text-white shadow-md'
-                            : 'bg-slate-50 border-slate-300 text-slate-600 hover:border-rose-400'
-                        }`}
-                      >
-                        <Users className="w-4 h-4" />
-                        <span>2+ Passageiros</span>
-                      </button>
-                    </div>
-                    {attemptedMultiPassengerMoto && (
-                      <div className="mt-2.5 p-3 bg-rose-50 border-2 border-rose-500 rounded-xl flex items-center gap-2 text-xs sm:text-sm font-black text-rose-900">
-                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                        <span>Motoboy leva só 1 passageiro. Selecione "1 Passageiro" para continuar.</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <span className="text-xs sm:text-sm font-heading font-black text-slate-900 uppercase tracking-wider block">
-                      Confirmações Obrigatórias de Segurança
-                    </span>
-
-                    <label
-                      className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
-                        helmetConfirmed
-                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
-                          : 'bg-slate-50 border-slate-300 text-slate-800 hover:border-cyan-400'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={helmetConfirmed}
-                        onChange={(e) => setHelmetConfirmed(e.target.checked)}
-                        className="w-5 h-5 accent-emerald-600 rounded shrink-0 cursor-pointer"
-                      />
-                      <span className="text-xs sm:text-sm font-black">
-                        Vou de moto, vou usar capacete
-                      </span>
-                    </label>
-
-                    <label
-                      className={`flex items-center gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
-                        noLargeLuggageConfirmed
-                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950'
-                          : 'bg-slate-50 border-slate-300 text-slate-800 hover:border-cyan-400'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={noLargeLuggageConfirmed}
-                        onChange={(e) => setNoLargeLuggageConfirmed(e.target.checked)}
-                        className="w-5 h-5 accent-emerald-600 rounded shrink-0 cursor-pointer"
-                      />
-                      <span className="text-xs sm:text-sm font-black">
-                        Estou sem bagagem grande / mala
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              )}
-
-              {/* 4. MOTOBOY ENTREGAS */}
+              {/* 3. MOTOBOY ENTREGAS */}
               {selectedCategory === 'moto_entrega' && (
                 <div className="space-y-4">
                   <div>
@@ -3574,7 +3526,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
       {!hasOpenDebt && passengerStep === 'payment' && (() => {
         const creditInfo = getCategoryCreditPricing(selectedCategory);
         const isFullyCoveredByCredit = creditInfo.creditUsed > 0 && creditInfo.finalPayable <= 0;
-        const isMoto = selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega';
+        const isMoto = selectedCategory === 'moto_entrega';
         // Código PIX completo retornado pelo Asaas (sem nenhum corte por slice ou substring)
         const pixPayloadCompleto = (
           asaasPayment?.pixQrCode?.payload ||
@@ -4156,7 +4108,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">Pagamento em Espécie</span>
                         <span className="font-heading font-black text-slate-900 text-sm flex items-center gap-1.5">
                           <Wallet className="w-4 h-4 text-blue-600" />{' '}
-                          {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                          {selectedCategory === 'moto_entrega'
                             ? 'Dinheiro direto ao motoboy'
                             : 'Dinheiro direto ao motorista'}
                         </span>
@@ -4167,7 +4119,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                     </div>
 
                     <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 text-xs sm:text-sm text-blue-950 font-bold">
-                      {selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                      {selectedCategory === 'moto_entrega'
                         ? `Você vai pagar em dinheiro para o motoboy - Motoboy vai confirmar recebimento no final (${formatBRL(creditInfo.finalPayable)}).`
                         : `Você vai pagar em dinheiro para o motorista - Motorista vai confirmar recebimento no final (${formatBRL(creditInfo.finalPayable)}).`}
                     </div>
@@ -4187,7 +4139,7 @@ export const PassengerRideView: React.FC<PassengerRideViewProps> = ({
                         <span>
                           {isSubmittingRide
                             ? 'Registrando corrida...'
-                            : selectedCategory === 'moto_passageiro' || selectedCategory === 'moto_entrega'
+                            : selectedCategory === 'moto_entrega'
                             ? 'Confirmar e chamar motoboy (Dinheiro)'
                             : 'Confirmar e chamar motorista (Dinheiro)'}
                         </span>

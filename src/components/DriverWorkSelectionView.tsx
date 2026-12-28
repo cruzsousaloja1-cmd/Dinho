@@ -52,7 +52,6 @@ import { evaluateConductorMissingFields } from '../services/conductorRegistratio
 export type WorkCategoryKey =
   | 'motorista_economico'
   | 'motorista_confort'
-  | 'motoboy_passageiro'
   | 'motoboy_entregas';
 
 export interface CategoryWorkInfo {
@@ -156,40 +155,6 @@ export const WORK_CATEGORIES: Record<WorkCategoryKey, CategoryWorkInfo> = {
     cnhPhotoLabel: 'Foto CNH',
     crlvPhotoLabel: 'Foto CRLV',
   },
-  motoboy_passageiro: {
-    key: 'motoboy_passageiro',
-    title: 'Motoboy Passageiro',
-    requirementsTitle: 'Motoboy Passageiro - Requisitos',
-    subtitle: 'Levar passageiro de moto',
-    tagline: 'Moto a partir de 2018 e mínimo 150cc',
-    badge: 'R$ 1,80/km • Moto Táxi',
-    pricePerKm: 'R$ 1,80',
-    icon: <Bike className="w-8 h-8 text-cyan-500" />,
-    vehicleCategory: 'moto_passageiro',
-    role: 'motoboy',
-    userTipo: 'motoboy_passageiro',
-    modelLabel: 'MODELO DA MOTO (MÍN. 150CC)',
-    modelPlaceholder: 'Ex: Honda CG 160, Yamaha Fazer 250, Honda CB 300',
-    hasYear: true,
-    minYear: 2018,
-    yearAlertMessage:
-      'Sua moto não atende aos requisitos de Motoboy Passageiro (mínimo 2018, 150cc+). Você pode escolher Motoboy Entregas ou cadastrar outra moto.',
-    hasTrunkType: false,
-    defaultModel: 'Honda CG 160',
-    defaultYear: '2022',
-    requirementsList: [
-      'Moto a partir de 2018 (até 8 anos de uso), mínimo 150cc - ex: Honda CG 160, Yamaha Fazer 250, Honda CB 300',
-      'Capacete extra para passageiro, limpo, com viseira',
-      'Baú ou alça para passageiro segurar',
-      'CNH A válida',
-      'CRLV da moto em dia',
-      'Seguro obrigatório',
-      'Jaqueta, luvas e capa de chuva',
-    ],
-    vehiclePhotoLabel: 'Foto da moto',
-    cnhPhotoLabel: 'Foto CNH A',
-    crlvPhotoLabel: 'Foto CRLV',
-  },
   motoboy_entregas: {
     key: 'motoboy_entregas',
     title: 'Motoboy Entregas',
@@ -226,7 +191,7 @@ export const WORK_CATEGORIES: Record<WorkCategoryKey, CategoryWorkInfo> = {
 
 export function mapVehicleCategoryToWorkKey(cat?: VehicleCategory): WorkCategoryKey {
   if (cat === 'confort') return 'motorista_confort';
-  if (cat === 'moto_entrega' || cat === 'moto_passageiro') return 'motoboy_entregas';
+  if (cat === 'moto_entrega') return 'motoboy_entregas';
   return 'motorista_economico';
 }
 
@@ -281,7 +246,6 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     hideCurrentModality || (!isMandatorySetup && hasExistingVehicleSetup)
   );
   const selectableCategoryKeys: WorkCategoryKey[] = (Object.keys(WORK_CATEGORIES) as WorkCategoryKey[])
-    .filter((catKey) => catKey !== 'motoboy_passageiro')
     .filter((catKey) => !(isSwitchingModality && catKey === currentWorkKey));
 
   const tipoAsWorkKey: WorkCategoryKey | null =
@@ -289,12 +253,10 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
     currentUser.tipo === 'motorista_confort' ||
     currentUser.tipo === 'motoboy_entregas'
       ? currentUser.tipo
-      : currentUser.tipo === 'motoboy_passageiro'
-      ? 'motoboy_entregas'
       : null;
 
   const initialKey: WorkCategoryKey =
-    initialWorkKey && initialWorkKey !== 'motoboy_passageiro'
+    initialWorkKey
       ? initialWorkKey
       : hasExistingVehicleSetup
       ? currentWorkKey
@@ -785,8 +747,6 @@ export const DriverWorkSelectionView: React.FC<DriverWorkSelectionViewProps> = (
       if (!trunkType || trunkType === 'Não' || trunkType.includes('80')) {
         setTrunkType('Baú 90 Litros');
       }
-    } else if (key === 'motoboy_passageiro') {
-      setHasTrunk('Não');
     }
     setAcceptedContract(false);
     setAcceptedTerms(false);

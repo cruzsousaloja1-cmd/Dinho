@@ -88,14 +88,6 @@ const MODALITY_VISUALS: Record<
     ),
     shortDesc: 'SUV, Sedã ou Hatch Premium (2020+) com mais conforto',
   },
-  motoboy_passageiro: {
-    border: 'border-cyan-400 hover:border-cyan-600',
-    bg: 'bg-gradient-to-br from-[#f2fbff] to-white',
-    iconBox: 'bg-cyan-100 text-cyan-700 border-cyan-300',
-    badgeBg: 'bg-cyan-700 text-white',
-    icon: <Bike className="w-7 h-7" />,
-    shortDesc: 'Levar passageiro de moto (2018+, mín. 150cc)',
-  },
   motoboy_entregas: {
     border: 'border-amber-400 hover:border-amber-600',
     bg: 'bg-gradient-to-br from-[#fffaf0] to-white',

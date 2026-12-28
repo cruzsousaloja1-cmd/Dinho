@@ -31,6 +31,7 @@ import {
   Delete,
   ExternalLink,
   User,
+  Bike,
 } from 'lucide-react';
 import {
   INDAIATUBA_BOUNDS,
@@ -45,13 +46,19 @@ import {
   INDAIATUBA_REAL_STEPS,
 } from '../services/osrmRoutingService';
 import { formatBRL, generateUniqueRideConfirmationCode } from '../services/pricingService';
+import { calculateDistanceKm } from '../services/addressSearchService';
 import { calculateRideSplitForDriver } from '../services/promoService';
 import {
   isAudioEnabled,
   setAudioEnabled,
   speakNavigationInstruction,
 } from '../services/audioNotificationService';
-import { fetchUsuarioPhotoByIdentity, hydrateRidesWithUserPhotosSupabase } from '../supabase';
+import {
+  fetchUsuarioPhotoByIdentity,
+  hydrateRidesWithUserPhotosSupabase,
+  updateCorridaStatusSupabase,
+  updateRideDriverPositionSupabase,
+} from '../supabase';
 import { Driver, Ride } from '../types';
 
 type DriverTripPhase = 'to_pickup' | 'arrived_pickup' | 'to_destination' | 'completed';
@@ -88,10 +95,11 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const touchStartYRef = useRef<number | null>(null);
 
   const isMotoboy =
-    driver.category === 'moto_passageiro' ||
     driver.category === 'moto_entrega' ||
-    ride?.category === 'moto_passageiro' ||
     ride?.category === 'moto_entrega';
+  const personLabel = isMotoboy ? 'Cliente' : 'Passageiro';
+  const pickupLabel = isMotoboy ? 'Coleta' : 'Embarque';
+  const destLabel = isMotoboy ? 'Entrega' : 'Destino';
 
   const [hydratedRide, setHydratedRide] = useState<Ride | null>(ride || null);
   const [hydratedDriverAvatar, setHydratedDriverAvatar] = useState<string>(
@@ -187,20 +195,31 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const destLat = effectiveRide.destination?.lat || -23.0805;
   const destLng = effectiveRide.destination?.lng || -47.2050;
 
-  // Fases da corrida do motorista
-  const [tripPhase, setTripPhase] = useState<DriverTripPhase>('to_pickup');
+  const initialRideSt = String(effectiveRide.status || '').toLowerCase();
+  const initialTripPhase: DriverTripPhase =
+    initialRideSt === 'completed' || initialRideSt === 'finalizada'
+      ? 'completed'
+      : initialRideSt === 'in_progress' || initialRideSt === 'em_andamento'
+      ? 'to_destination'
+      : initialRideSt === 'driver_arriving' || initialRideSt === 'chegou_coleta'
+      ? 'arrived_pickup'
+      : 'to_pickup';
+
+  // Fases da corrida do condutor
+  const [tripPhase, setTripPhase] = useState<DriverTripPhase>(initialTripPhase);
   const [showCashCollectionModal, setShowCashCollectionModal] = useState(false);
 
-  // Card começa MINIMIZADO no Modo Navegação para não cobrir o mapa enquanto dirige (arrasta para cima para expandir)
+  // Card começa MINIMIZADO no Modo Navegação (altura flexível para nunca cortar endereços de Coleta/Entrega)
   const [cardState, setCardState] = useState<CardSizeState>('minimized');
   const [isFollowingCar, setIsFollowingCar] = useState(true);
   const [showExternalNavMenu, setShowExternalNavMenu] = useState(false);
+  const [isCancelRideConfirmOpen, setIsCancelRideConfirmOpen] = useState(false);
 
   const [pickupRoute, setPickupRoute] = useState<StreetRouteResult>({
     coordinates: INDAIATUBA_REAL_STREET_COORDINATES,
     steps: INDAIATUBA_REAL_STEPS,
-    totalDistanceMeters: 1800,
-    totalDurationSeconds: 240,
+    totalDistanceMeters: Math.max(Math.round(calculateDistanceKm(startCarLat, startCarLng, pickupLat, pickupLng) * 1000), 100),
+    totalDurationSeconds: Math.max(Math.round((calculateDistanceKm(startCarLat, startCarLng, pickupLat, pickupLng) / 0.5) * 60), 60),
   });
 
   const [destRoute, setDestRoute] = useState<StreetRouteResult>({
@@ -210,27 +229,32 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       [destLat, destLng],
     ],
     steps: INDAIATUBA_REAL_STEPS,
-    totalDistanceMeters: Math.round((effectiveRide.distanceKm || 3.2) * 1000),
-    totalDurationSeconds: (effectiveRide.durationMinutes || 7) * 60,
+    totalDistanceMeters: Math.max(Math.round((effectiveRide.distanceKm || calculateDistanceKm(pickupLat, pickupLng, destLat, destLng)) * 1000), 100),
+    totalDurationSeconds: Math.max((effectiveRide.durationMinutes || 5) * 60, 60),
   });
 
   const activeRoute = tripPhase === 'to_destination' ? destRoute : pickupRoute;
 
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
-  const [carHeading, setCarHeading] = useState(209);
+  const [carHeading, setCarHeading] = useState(0);
   const [carPos, setCarPos] = useState<[number, number]>([startCarLat, startCarLng]);
-  const [speedKmh, setSpeedKmh] = useState(42);
-  const [distanceRemainingMeters, setDistanceRemainingMeters] = useState(1800);
-  const [secondsRemaining, setSecondsRemaining] = useState(240);
+  const [speedKmh, setSpeedKmh] = useState(0);
+  const [distanceRemainingMeters, setDistanceRemainingMeters] = useState(() =>
+    Math.max(Math.round(calculateDistanceKm(startCarLat, startCarLng, initialTripPhase === 'to_destination' ? destLat : pickupLat, initialTripPhase === 'to_destination' ? destLng : pickupLng) * 1000), 0)
+  );
+  const [secondsRemaining, setSecondsRemaining] = useState(() =>
+    Math.max(Math.round((calculateDistanceKm(startCarLat, startCarLng, initialTripPhase === 'to_destination' ? destLat : pickupLat, initialTripPhase === 'to_destination' ? destLng : pickupLng) / 0.5) * 60), 60)
+  );
   const [isVoiceMuted, setIsVoiceMuted] = useState<boolean>(() => !isAudioEnabled());
-  const [showCancelProblemMenu, setShowCancelProblemMenu] = useState(false);
   const [showManeuverPill, setShowManeuverPill] = useState(true);
   const lastSpokenManeuverRef = useRef<string>('');
+  const lastGpsSampleRef = useRef<{ lat: number; lng: number; time: number } | null>(null);
+  const lastDbSyncRef = useRef<number>(0);
 
-  // Confirmação por código de 4 números do passageiro
+  // Confirmação por código de 4 números
   const [fallbackRideCode] = useState<string>(() => generateUniqueRideConfirmationCode());
   const expectedConfirmationCode = effectiveRide.confirmationCode || fallbackRideCode;
-  const [isCodeConfirmed, setIsCodeConfirmed] = useState(false);
+  const [isCodeConfirmed, setIsCodeConfirmed] = useState(initialTripPhase === 'to_destination' || initialTripPhase === 'completed');
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [codeDigits, setCodeDigits] = useState<[string, string, string, string]>(['', '', '', '']);
   const codeInputRefs = useRef<(HTMLInputElement | null)[]>([null, null, null, null]);
@@ -239,7 +263,6 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const [secondsLeftToUnlock, setSecondsLeftToUnlock] = useState(0);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [codeSuccessMessage, setCodeSuccessMessage] = useState<string | null>(null);
-  const [showNoCodeOptions, setShowNoCodeOptions] = useState(false);
 
   useEffect(() => {
     if (!lockedUntil) {
@@ -262,21 +285,26 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     return () => clearInterval(timer);
   }, [lockedUntil]);
 
-  // Busca as duas rotas reais pelas ruas de Indaiatuba via OSRM
+  // Busca as duas rotas reais pelas ruas de Indaiatuba via OSRM (sem mover o pino do condutor do GPS real)
   useEffect(() => {
     let isMounted = true;
     fetchRealStreetRoute(startCarLat, startCarLng, pickupLat, pickupLng).then((res) => {
       if (isMounted && res.coordinates.length > 0) {
         setPickupRoute(res);
-        setDistanceRemainingMeters(res.totalDistanceMeters);
-        setSecondsRemaining(res.totalDurationSeconds);
-        setCarPos(res.coordinates[0]);
+        if (tripPhase !== 'to_destination') {
+          setDistanceRemainingMeters(res.totalDistanceMeters);
+          setSecondsRemaining(res.totalDurationSeconds);
+        }
       }
     });
 
     fetchRealStreetRoute(pickupLat, pickupLng, destLat, destLng).then((res) => {
       if (isMounted && res.coordinates.length > 0) {
         setDestRoute(res);
+        if (tripPhase === 'to_destination') {
+          setDistanceRemainingMeters(res.totalDistanceMeters);
+          setSecondsRemaining(res.totalDurationSeconds);
+        }
       }
     });
 
@@ -394,7 +422,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       nextLegPolylineRef.current = null;
     }
 
-    // Pino do Passageiro (Coleta)
+    // Pino da Coleta / Embarque
     const passengerPinHtml = `
       <div style="filter: drop-shadow(0 4px 6px rgba(0,0,0,0.35)); display: flex; flex-direction: column; align-items: center; transform: rotate(var(--nav-counter-rot, 0deg)); transition: transform 0.65s linear;">
         <svg width="30" height="38" viewBox="0 0 32 40" fill="none">
@@ -402,27 +430,28 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
           <path d="M16 8C13.8 8 12 9.8 12 12C12 14.2 13.8 16 16 16C18.2 16 20 14.2 20 12C20 9.8 18.2 8 16 8ZM16 18C13 18 10 19.5 10 22.5V24H22V22.5C22 19.5 19 18 16 18Z" fill="#ffffff" />
         </svg>
         <div style="background: #065f46; color: #ffffff; font-family: sans-serif; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: -2px; white-space: nowrap;">
-          👤 ${effectiveRide.passengerName.split(' ')[0]} (Coleta)
+          ${isMotoboy ? '📦' : '👤'} ${effectiveRide.passengerName.split(' ')[0]} (${pickupLabel})
         </div>
       </div>
     `;
     const passengerIcon = L.divIcon({
       className: 'driver-pickup-pin',
       html: passengerPinHtml,
-      iconSize: [110, 48],
-      iconAnchor: [55, 38],
+      iconSize: [120, 48],
+      iconAnchor: [60, 38],
     });
     if (pickupMarkerRef.current) {
       pickupMarkerRef.current.setLatLng([pickupLat, pickupLng]);
+      pickupMarkerRef.current.setIcon(passengerIcon);
     } else {
       pickupMarkerRef.current = L.marker([pickupLat, pickupLng], { icon: passengerIcon }).addTo(map);
     }
 
-    // Pino do Destino
+    // Pino da Entrega / Destino
     const destPinHtml = `
       <div style="filter: drop-shadow(0 4px 6px rgba(0,0,0,0.35)); display: flex; flex-direction: column; align-items: center; transform: rotate(var(--nav-counter-rot, 0deg)); transition: transform 0.65s linear;">
         <div style="background: #ff6a00; color: #ffffff; font-family: sans-serif; font-size: 10px; font-weight: 900; padding: 3px 8px; border-radius: 9999px; border: 2px solid #ffffff; white-space: nowrap;">
-          🏁 Destino Final
+          🏁 ${isMotoboy ? 'Entrega' : 'Destino Final'}
         </div>
       </div>
     `;
@@ -434,16 +463,17 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     });
     if (destMarkerRef.current) {
       destMarkerRef.current.setLatLng([destLat, destLng]);
+      destMarkerRef.current.setIcon(destIcon);
     } else {
       destMarkerRef.current = L.marker([destLat, destLng], { icon: destIcon }).addTo(map);
     }
 
-    // Centraliza no carro em zoom de navegação ao abrir pela 1ª vez
+    // Centraliza no veículo em zoom de navegação ao abrir pela 1ª vez
     if (!hasInitialFitBoundsRef.current) {
       hasInitialFitBoundsRef.current = true;
       map.setView([startCarLat, startCarLng], 17, { animate: false });
     }
-  }, [activeRoute, pickupRoute, destRoute, tripPhase, currentStepIndex, pickupLat, pickupLng, destLat, destLng, startCarLat, startCarLng, effectiveRide.passengerName]);
+  }, [activeRoute, pickupRoute, destRoute, tripPhase, currentStepIndex, pickupLat, pickupLng, destLat, destLng, startCarLat, startCarLng, effectiveRide.passengerName, isMotoboy, pickupLabel]);
 
   // 3. Marcador do veículo REAL (sem bolinha) em movimento — compensa rotação do mapa quando em Modo Navegação
   useEffect(() => {
@@ -473,7 +503,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
           </svg>
         </div>
         <div style="transform: rotate(${badgeCounterRotation}deg); transition: transform 0.6s linear; background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
-          ${driver.vehiclePlate || 'RACE-2026'} • ${speedKmh} km/h
+          ${driver.vehiclePlate || 'RACE-2026'}${speedKmh > 5 ? ` • ${speedKmh} km/h` : ''}
         </div>
       </div>
       `
@@ -500,7 +530,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
           </svg>
         </div>
         <div style="transform: rotate(${badgeCounterRotation}deg); transition: transform 0.6s linear; background: #09090b; color: #ff6a00; font-family: monospace; font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 9999px; border: 1.5px solid #ffffff; margin-top: 2px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); white-space: nowrap;">
-          ${driver.vehiclePlate || 'RACE-2026'} • ${speedKmh} km/h
+          ${driver.vehiclePlate || 'RACE-2026'}${speedKmh > 5 ? ` • ${speedKmh} km/h` : ''}
         </div>
       </div>
       `;
@@ -520,54 +550,79 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     }
   }, [carPos, carHeading, speedKmh, driver.vehiclePlate, isMotoboy, isFollowingCar]);
 
-  // 4. Simulação de condução pelas ruas em tempo real
+  // 4. Rastreamento EXCLUSIVAMENTE por GPS REAL (sem movimento nem velocidade simulados) + envio para o Supabase
   useEffect(() => {
-    if (tripPhase === 'arrived_pickup' || tripPhase === 'completed') return;
+    if (tripPhase === 'completed') return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setSpeedKmh(0);
+      return;
+    }
 
-    const coords = activeRoute.coordinates;
-    if (coords.length < 2) return;
+    const syncRealPosition = (pos: GeolocationPosition) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const now = Date.now();
 
-    const interval = setInterval(() => {
-      const prev = stepRef.current;
-      const next = prev + 1;
-
-      if (next >= coords.length) {
-        stepRef.current = coords.length - 1;
-        setDistanceRemainingMeters(0);
-        setSecondsRemaining(0);
-        setSpeedKmh(0);
-        if (tripPhase === 'to_pickup') {
-          setTripPhase('arrived_pickup');
+      let realKmh = 0;
+      if (typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed) && pos.coords.speed >= 0) {
+        realKmh = pos.coords.speed * 3.6;
+      } else if (lastGpsSampleRef.current) {
+        const dtHours = (now - lastGpsSampleRef.current.time) / 3600000;
+        const deltaKm = calculateDistanceKm(lastGpsSampleRef.current.lat, lastGpsSampleRef.current.lng, lat, lng);
+        if (dtHours > 0.0002 && deltaKm >= 0.008) {
+          realKmh = deltaKm / dtHours;
         }
-        clearInterval(interval);
-        return;
       }
 
-      stepRef.current = next;
-      setCurrentStepIndex(next);
+      const finalSpeed = realKmh > 5 ? Math.min(Math.round(realKmh), 160) : 0;
+      setSpeedKmh(finalSpeed);
 
-      const currentPoint = coords[prev];
-      const nextPoint = coords[next];
-      setCarPos(nextPoint);
+      if (lastGpsSampleRef.current) {
+        const movedKm = calculateDistanceKm(lastGpsSampleRef.current.lat, lastGpsSampleRef.current.lng, lat, lng);
+        if (movedKm >= 0.006) {
+          const heading =
+            typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading) && pos.coords.heading >= 0
+              ? pos.coords.heading
+              : calculateBearing(lastGpsSampleRef.current.lat, lastGpsSampleRef.current.lng, lat, lng);
+          setCarHeading(heading);
+        }
+      }
+      lastGpsSampleRef.current = { lat, lng, time: now };
+      setCarPos([lat, lng]);
 
-      const heading = calculateBearing(currentPoint[0], currentPoint[1], nextPoint[0], nextPoint[1]);
-      setCarHeading(heading);
+      const tLat = tripPhase === 'to_destination' ? destLat : pickupLat;
+      const tLng = tripPhase === 'to_destination' ? destLng : pickupLng;
+      const distKm = calculateDistanceKm(lat, lng, tLat, tLng);
+      setDistanceRemainingMeters(Math.max(Math.round(distKm * 1000), 0));
+      setSecondsRemaining(Math.max(Math.round((distKm / 0.5) * 60), 60));
 
-      const isCornerTurn = Math.abs(heading - carHeading) > 30;
-      const targetSpeed = isCornerTurn ? 22 : Math.floor(40 + Math.random() * 8);
-      setSpeedKmh(targetSpeed);
+      if (now - lastDbSyncRef.current >= 3500) {
+        lastDbSyncRef.current = now;
+        updateRideDriverPositionSupabase({
+          rideId: effectiveRide.id,
+          driverId: driver.id,
+          driverEmail: driver.email,
+          lat,
+          lng,
+        }).catch(() => {});
+      }
+    };
 
-      const pct = (coords.length - 1 - next) / (coords.length - 1);
-      setDistanceRemainingMeters(Math.max(Math.round(pct * activeRoute.totalDistanceMeters), 0));
-      setSecondsRemaining(Math.max(Math.round(pct * activeRoute.totalDurationSeconds), 0));
-    }, 1000);
+    const watchId = navigator.geolocation.watchPosition(
+      syncRealPosition,
+      () => {
+        setSpeedKmh(0);
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    );
 
-    return () => clearInterval(interval);
-  }, [activeRoute, carHeading, tripPhase]);
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [tripPhase, effectiveRide.id, driver.id, driver.email, pickupLat, pickupLng, destLat, destLng]);
 
-  // Ações da Corrida do Motorista
+  // Ações da Corrida do Condutor
   const handleOpenCodeModal = () => {
-    setShowNoCodeOptions(false);
     setIsCodeModalOpen(true);
     setTimeout(() => {
       codeInputRefs.current[0]?.focus();
@@ -576,11 +631,16 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
   const handleArrivedAtPickup = () => {
     setTripPhase('arrived_pickup');
-    const pickupPoint: [number, number] = [pickupLat, pickupLng];
-    setCarPos(pickupPoint);
-    setSpeedKmh(0);
-    setDistanceRemainingMeters(0);
-    setSecondsRemaining(0);
+    if (effectiveRide.id) {
+      updateCorridaStatusSupabase(effectiveRide.id, 'driver_arriving').catch(() => {});
+    }
+    if (!isVoiceMuted) {
+      speakNavigationInstruction(
+        isMotoboy
+          ? 'Você chegou na coleta. Peça o código de coleta ao cliente.'
+          : 'Você chegou ao local de embarque. Peça o código do passageiro.'
+      );
+    }
     if (!isCodeConfirmed) {
       handleOpenCodeModal();
     }
@@ -658,19 +718,42 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
     const entered = codeDigits.join('');
     if (entered.length < 4) {
-      setCodeError('Digite os 4 números do código do passageiro.');
+      setCodeError(
+        isMotoboy
+          ? 'Digite os 4 números do código de coleta do cliente.'
+          : 'Digite os 4 números do código do passageiro.'
+      );
       return;
     }
 
     if (entered === expectedConfirmationCode) {
       setIsCodeConfirmed(true);
       setCodeError(null);
-      setCodeSuccessMessage('Passageiro confirmado!');
+      setCodeSuccessMessage(isMotoboy ? 'Coleta confirmada!' : 'Passageiro confirmado!');
       setWrongAttempts(0);
       setIsCodeModalOpen(false);
-      setTripPhase('arrived_pickup');
+      setTripPhase('to_destination');
+      setIsFollowingCar(true);
+      setCardState('minimized');
+      stepRef.current = 0;
+      setCurrentStepIndex(0);
+      const distDestKm = calculateDistanceKm(carPos[0], carPos[1], destLat, destLng);
+      setDistanceRemainingMeters(Math.max(Math.round(distDestKm * 1000), destRoute.totalDistanceMeters || 0));
+      setSecondsRemaining(Math.max(Math.round((distDestKm / 0.5) * 60), destRoute.totalDurationSeconds || 60));
+
+      if (effectiveRide.id) {
+        updateCorridaStatusSupabase(effectiveRide.id, 'in_progress').catch(() => {});
+      }
+
       if (!isVoiceMuted) {
-        speakNavigationInstruction('Passageiro confirmado. Toque em iniciar corrida.');
+        speakNavigationInstruction(
+          isMotoboy
+            ? 'Coleta confirmada. Siga para o endereço de entrega.'
+            : 'Código confirmado. Siga para o destino.'
+        );
+      }
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.setView(carPos, 17, { animate: true });
       }
       return;
     }
@@ -687,7 +770,11 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       setCodeError('Aguarde 1 minuto para tentar novamente');
     } else {
       setWrongAttempts(nextWrong);
-      setCodeError('Código incorreto, peça novamente para o passageiro');
+      setCodeError(
+        isMotoboy
+          ? 'Código incorreto, peça novamente para o cliente'
+          : 'Código incorreto, peça novamente para o passageiro'
+      );
     }
   };
 
@@ -701,17 +788,22 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     setCardState('minimized');
     stepRef.current = 0;
     setCurrentStepIndex(0);
-    const startPt = destRoute.coordinates[0] || [pickupLat, pickupLng];
-    setCarPos(startPt);
-    setDistanceRemainingMeters(destRoute.totalDistanceMeters);
-    setSecondsRemaining(destRoute.totalDurationSeconds);
+    const distDestKm = calculateDistanceKm(carPos[0], carPos[1], destLat, destLng);
+    setDistanceRemainingMeters(Math.max(Math.round(distDestKm * 1000), destRoute.totalDistanceMeters || 0));
+    setSecondsRemaining(Math.max(Math.round((distDestKm / 0.5) * 60), destRoute.totalDurationSeconds || 60));
+
+    if (effectiveRide.id) {
+      updateCorridaStatusSupabase(effectiveRide.id, 'in_progress').catch(() => {});
+    }
 
     if (!isVoiceMuted) {
-      speakNavigationInstruction('Corrida iniciada. Siga para o destino.');
+      speakNavigationInstruction(
+        isMotoboy ? 'Coleta confirmada. Siga para a entrega.' : 'Corrida iniciada. Siga para o destino.'
+      );
     }
 
     if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView(startPt, 17, { animate: true });
+      mapInstanceRef.current.setView(carPos, 17, { animate: true });
     }
   };
 
@@ -800,17 +892,19 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const currentManeuver = (() => {
     if (tripPhase === 'arrived_pickup') {
       return {
-        headline: 'CHEGOU AO EMBARQUE',
+        headline: isMotoboy ? 'CHEGOU NA COLETA' : 'CHEGOU AO EMBARQUE',
         street: effectiveRide.pickup.address,
-        spoken: 'Você chegou ao local de embarque. Peça o código do passageiro.',
+        spoken: isMotoboy
+          ? 'Você chegou na coleta. Peça o código de coleta ao cliente.'
+          : 'Você chegou ao local de embarque. Peça o código do passageiro.',
         modifier: 'arrive',
       };
     }
     if (tripPhase === 'completed') {
       return {
-        headline: 'DESTINO ALCANÇADO',
+        headline: isMotoboy ? 'ENTREGA FINALIZADA' : 'DESTINO ALCANÇADO',
         street: effectiveRide.destination.address,
-        spoken: 'Você chegou ao destino final.',
+        spoken: isMotoboy ? 'Você chegou ao endereço de entrega.' : 'Você chegou ao destino final.',
         modifier: 'arrive',
       };
     }
@@ -905,13 +999,23 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
   const statusText =
     tripPhase === 'completed'
-      ? 'CORRIDA FINALIZADA'
+      ? isMotoboy
+        ? 'ENTREGA FINALIZADA'
+        : 'CORRIDA FINALIZADA'
       : isCodeConfirmed
       ? tripPhase === 'to_destination'
-        ? 'CORRIDA INICIADA • EM ROTA'
+        ? isMotoboy
+          ? 'COLETA CONFIRMADA • EM ROTA DE ENTREGA'
+          : 'CORRIDA INICIADA • EM ROTA'
+        : isMotoboy
+        ? 'COLETA CONFIRMADA'
         : 'CÓDIGO OK • PODE INICIAR'
       : tripPhase === 'arrived_pickup'
-      ? 'NO LOCAL • DIGITE O CÓDIGO'
+      ? isMotoboy
+        ? 'NA COLETA • DIGITE O CÓDIGO'
+        : 'NO LOCAL • DIGITE O CÓDIGO'
+      : isMotoboy
+      ? 'INDO PARA A COLETA'
       : 'MODO NAVEGAÇÃO • A CAMINHO';
 
   const statusBadgeColor =
@@ -921,10 +1025,10 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       ? 'bg-blue-600 text-white border-blue-400'
       : 'bg-[#ff6a00] text-white border-[#ff8533]';
 
-  // Alturas exatas dos 3 estados: 90px fino enquanto dirige / 55% / 88%
+  // Altura flexível quando minimizado (mostra Coleta/Entrega completas sem cortar) e 55% / 88% nos expandidos
   const cardHeightStyle: React.CSSProperties =
     cardState === 'minimized'
-      ? { height: '90px' }
+      ? {}
       : cardState === 'medium'
       ? { height: '55%' }
       : { height: '88%' };
@@ -981,96 +1085,155 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
         className="absolute bottom-0 left-0 right-0 z-50 bg-white text-slate-950 rounded-t-3xl shadow-[0_-8px_30px_rgba(0,0,0,0.18)] border-t border-slate-200 flex flex-col transition-[height] duration-200 ease-out"
       >
         {cardState === 'minimized' ? (
-          /* ESTADO MINIMIZADO (EXATAMENTE 90px): Foto + Nome + Valor + Coleta em 1 linha + 1 BOTÃO VERDE ÚNICO */
+          /* CARTÃO LIMPO MINIMIZADO: Cliente + VOCÊ RECEBE (líquido) + Coleta completa sem cortar + Entrega completa + Waze + Cancelar discreto + CHEGUEI verde */
           <div
             onTouchStart={handleCardTouchStart}
             onTouchEnd={handleCardTouchEnd}
-            className="h-[90px] px-3.5 pt-1.5 pb-2 flex flex-col justify-between bg-white rounded-t-3xl"
+            className="px-3.5 pt-2 pb-2.5 flex flex-col gap-2 bg-white rounded-t-3xl"
           >
-            {/* Alça discreta para arrastar para cima */}
-            <div
-              onClick={() => setCardState('medium')}
-              className="w-10 h-1 rounded-full bg-slate-300 mx-auto shrink-0 cursor-pointer"
-              title="Arraste para cima para ver detalhes"
-            />
+            {/* Topo: Alça + Cancelar pequeno discreto no canto */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {isMotoboy ? (
+                  <Bike className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
+                ) : (
+                  <Navigation className="w-3.5 h-3.5 text-[#ff6a00] shrink-0" />
+                )}
+                <span className="text-[10px] font-mono font-black uppercase text-slate-600 truncate">
+                  {statusText}
+                </span>
+              </div>
 
-            <div className="flex items-center justify-between gap-2.5 flex-1 min-h-0">
-              {/* Esquerda: Linha 1 (Foto pequena + Nome + Valor) / Linha 2 (Coleta: Rua X, 123 em 1 linha) */}
+              <div
+                onClick={() => setCardState('medium')}
+                className="w-10 h-1 rounded-full bg-slate-300 cursor-pointer shrink-0"
+                title="Arraste para cima para ver detalhes"
+              />
+
+              {tripPhase !== 'to_destination' && tripPhase !== 'completed' && onCancelRide ? (
+                <button
+                  type="button"
+                  onClick={() => setIsCancelRideConfirmOpen(true)}
+                  className="text-[11px] font-heading font-bold text-rose-600 hover:bg-rose-50 px-2 py-0.5 rounded-lg cursor-pointer shrink-0"
+                >
+                  Cancelar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCardState('medium')}
+                  className="text-[11px] font-heading font-bold text-slate-500 hover:text-slate-900 px-1.5 py-0.5 rounded-lg cursor-pointer shrink-0"
+                >
+                  Detalhes
+                </button>
+              )}
+            </div>
+
+            {/* Linha 1: Cliente + VOCÊ RECEBE (líquido 85%) */}
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setCardState('medium')}
-                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                title="Toque ou arraste para cima para ver detalhes completos"
+                className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
               >
                 {effectiveRide.passengerAvatar ? (
                   <img
                     src={effectiveRide.passengerAvatar}
                     alt={effectiveRide.passengerName}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500 shrink-0 shadow-sm"
+                    className="w-10 h-10 rounded-full object-cover border-2 border-emerald-500 shrink-0 shadow-xs"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-800 border-2 border-emerald-500 shrink-0 flex items-center justify-center font-heading font-black text-base gap-0.5 shadow-sm">
-                    <span>{(effectiveRide.passengerName || 'P').charAt(0).toUpperCase()}</span>
-                    <User className="w-3.5 h-3.5 opacity-70" />
+                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 border-2 border-emerald-500 shrink-0 flex items-center justify-center font-heading font-black text-sm shadow-xs">
+                    {(effectiveRide.passengerName || 'C').charAt(0).toUpperCase()}
                   </div>
                 )}
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-heading font-black text-sm text-slate-950 truncate">
-                      {effectiveRide.passengerName}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {isCashPayment && (
-                        <span className="bg-emerald-600 text-white text-[10px] font-heading font-black px-2 py-0.5 rounded-full uppercase">
-                          DINHEIRO
-                        </span>
-                      )}
-                      <span className="font-heading font-black text-xs sm:text-sm text-emerald-700">
-                        VOCÊ RECEBE: {formatBRL(driverNetValue)}
-                      </span>
-                    </div>
-                  </div>
-                  <p className="text-xs font-semibold text-slate-600 truncate">
-                    {tripPhase === 'to_destination' ? 'Destino: ' : 'Coleta: '}
-                    {activeTargetAddress}
-                  </p>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block leading-none">
+                    {personLabel}
+                  </span>
+                  <span className="font-heading font-black text-sm text-slate-950 block truncate">
+                    {effectiveRide.passengerName}
+                  </span>
                 </div>
               </button>
 
-              {/* Direita: APENAS 1 BOTÃO VERDE GRANDE ("CHEGUEI" -> "INICIAR" -> "FINALIZAR") */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isCashPayment && (
+                  <span className="bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-heading font-black px-2 py-0.5 rounded-md uppercase">
+                    DINHEIRO
+                  </span>
+                )}
+                <div className="bg-emerald-50 border border-emerald-300 rounded-xl px-2.5 py-1 text-right">
+                  <span className="text-[9px] font-mono font-black text-emerald-800 uppercase block leading-none">
+                    VOCÊ RECEBE
+                  </span>
+                  <span className="font-heading font-black text-sm text-emerald-700 leading-tight">
+                    {formatBRL(driverNetValue)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Endereços completos SEM CORTAR */}
+            <div
+              onClick={() => setCardState('medium')}
+              className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 space-y-1 cursor-pointer"
+            >
+              <p className="text-xs font-bold text-slate-900 whitespace-normal break-words leading-snug">
+                <span className="text-emerald-700 uppercase font-mono text-[10px] font-black">{pickupLabel}: </span>
+                {effectiveRide.pickup.address}
+              </p>
+              <p className="text-xs font-semibold text-slate-700 whitespace-normal break-words leading-snug border-t border-slate-200 pt-1">
+                <span className="text-[#ff6a00] uppercase font-mono text-[10px] font-black">{destLabel}: </span>
+                {effectiveRide.destination.address}
+              </p>
+            </div>
+
+            {/* Ação principal verde (CHEGUEI / DIGITAR CÓDIGO / FINALIZAR) + ABRIR NO WAZE */}
+            <div className="flex items-center gap-2">
+              <a
+                href={wazeNavUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-[46px] px-3 bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 rounded-xl font-heading font-black text-xs uppercase shadow-xs flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Navigation className="w-3.5 h-3.5 shrink-0" />
+                <span>WAZE</span>
+              </a>
+
               {tripPhase === 'to_pickup' ? (
                 <button
                   type="button"
                   onClick={handleArrivedAtPickup}
-                  className="h-[54px] px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase shadow-md cursor-pointer shrink-0 flex items-center justify-center"
+                  className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-sm uppercase shadow-md cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  CHEGUEI
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>CHEGUEI</span>
                 </button>
               ) : tripPhase === 'arrived_pickup' ? (
                 !isCodeConfirmed ? (
                   <button
                     type="button"
                     onClick={handleOpenCodeModal}
-                    className="h-[54px] px-4 bg-slate-300 hover:bg-slate-400/80 text-slate-700 rounded-2xl font-heading font-black text-xs sm:text-sm uppercase cursor-pointer shrink-0 flex items-center justify-center gap-1.5 border border-slate-400"
-                    title="Digite o código de 4 números para liberar INICIAR"
+                    className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-xs sm:text-sm uppercase cursor-pointer flex items-center justify-center gap-1.5 shadow-md"
                   >
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <span>INICIAR</span>
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    <span>{isMotoboy ? 'DIGITAR CÓDIGO DE COLETA' : 'DIGITAR CÓDIGO'}</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={handleStartTripToDestination}
-                    className="h-[54px] px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase shadow-md cursor-pointer shrink-0 flex items-center justify-center"
+                    className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-sm uppercase shadow-md cursor-pointer flex items-center justify-center"
                   >
-                    INICIAR
+                    {isMotoboy ? 'IR PARA ENTREGA' : 'INICIAR'}
                   </button>
                 )
               ) : (
                 <button
                   type="button"
                   onClick={handleFinishRide}
-                  className="h-[54px] px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase shadow-md cursor-pointer shrink-0 flex items-center justify-center"
+                  className="flex-1 h-[46px] px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-xl font-heading font-black text-sm uppercase shadow-md cursor-pointer flex items-center justify-center"
                 >
                   FINALIZAR
                 </button>
@@ -1192,7 +1355,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] font-mono font-bold text-slate-500 uppercase block">
-                    Passageiro
+                    {personLabel}
                   </span>
                   <h3 className="font-heading font-black text-sm sm:text-base text-slate-950 truncate">
                     {effectiveRide.passengerName}
@@ -1207,14 +1370,14 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 <a
                   href={`tel:+55${cleanPhone}`}
                   className="px-2.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-heading font-bold text-xs flex items-center gap-1 shadow-xs active:scale-95"
-                  title="Ligar para passageiro"
+                  title={`Ligar para ${personLabel.toLowerCase()}`}
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span>Ligar</span>
                 </a>
                 <a
                   href={`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(
-                    `Olá ${effectiveRide.passengerName}! Sou ${driver.name}, seu motorista RACE. Estou a caminho!`
+                    `Olá ${effectiveRide.passengerName}! Sou ${driver.name}, seu ${isMotoboy ? 'motoboy' : 'motorista'} RACE. Estou a caminho!`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -1227,7 +1390,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </div>
             </div>
 
-            {/* Motorista / Veículo na chamada */}
+            {/* Condutor / Veículo na chamada */}
             <div className="flex items-center gap-3 bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3">
               {effectiveDriverAvatar ? (
                 <img
@@ -1238,7 +1401,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               ) : (
                 <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-emerald-100 text-emerald-900 border-2 border-emerald-600 shadow-sm shrink-0 flex flex-col items-center justify-center font-heading font-black text-lg">
                   <span>{(driver.name || 'M').charAt(0).toUpperCase()}</span>
-                  <User className="w-3.5 h-3.5 opacity-70" />
+                  {isMotoboy ? <Bike className="w-4 h-4 opacity-70" /> : <User className="w-3.5 h-3.5 opacity-70" />}
                 </div>
               )}
               <div className="min-w-0 flex-1">
@@ -1249,35 +1412,34 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                   {driver.name}
                 </p>
                 <p className="text-xs font-mono font-bold text-slate-700 truncate">
-                  {driver.vehicleModel || 'Veículo'} {driver.vehiclePlate ? `• Placa ${driver.vehiclePlate}` : ''}
+                  {driver.vehicleModel || (isMotoboy ? 'Moto' : 'Veículo')} {driver.vehiclePlate ? `• Placa ${driver.vehiclePlate}` : ''}
                 </p>
               </div>
             </div>
 
-            {/* 2. Endereço completo de coleta com número + botão Navegar e 3. Endereço de destino com número */}
+            {/* 2. Endereço completo de coleta/embarque e entrega/destino (sem cortar) */}
             <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-2xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2 min-w-0">
                   <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <span className="text-[10px] font-mono font-black text-emerald-700 uppercase block">
-                      Coleta (Embarque com número)
+                      {isMotoboy ? 'Endereço de Coleta (completo)' : 'Embarque (completo)'}
                     </span>
-                    <p className="text-xs sm:text-sm font-bold text-slate-950 leading-snug break-words">
+                    <p className="text-xs sm:text-sm font-bold text-slate-950 leading-snug whitespace-normal break-words">
                       {effectiveRide.pickup.address}
                     </p>
                   </div>
                 </div>
 
                 <a
-                  href={externalNavUrl}
+                  href={wazeNavUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => handleCenterRoute()}
-                  className="px-3 py-2 bg-[#ff6a00] hover:bg-[#e05e00] text-white font-heading font-black text-xs rounded-xl flex items-center gap-1 shrink-0 shadow-xs active:scale-95"
+                  className="px-3 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-heading font-black text-xs rounded-xl flex items-center gap-1 shrink-0 shadow-xs active:scale-95"
                 >
                   <Navigation className="w-3.5 h-3.5" />
-                  <span>Navegar</span>
+                  <span>ABRIR NO WAZE</span>
                 </a>
               </div>
 
@@ -1287,9 +1449,9 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 <Flag className="w-4 h-4 text-[#ff6a00] shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <span className="text-[10px] font-mono font-black text-[#ff6a00] uppercase block">
-                    Destino Final (com número)
+                    {isMotoboy ? 'Endereço de Entrega (completo)' : 'Destino Final (completo)'}
                   </span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-950 leading-snug break-words">
+                  <p className="text-xs sm:text-sm font-bold text-slate-950 leading-snug whitespace-normal break-words">
                     {effectiveRide.destination.address}
                   </p>
                 </div>
@@ -1348,16 +1510,18 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </div>
             </div>
 
-            {/* BANNER DE PASSAGEIRO CONFIRMADO OU AVISO DE CÓDIGO NECESSÁRIO */}
+            {/* BANNER DE CÓDIGO CONFIRMADO OU AVISO DE CÓDIGO NECESSÁRIO */}
             {isCodeConfirmed ? (
               <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3 flex items-center gap-2.5 shadow-xs">
                 <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                 <div>
                   <span className="font-heading font-black text-sm text-emerald-900 block">
-                    {codeSuccessMessage || 'Passageiro confirmado!'}
+                    {codeSuccessMessage || (isMotoboy ? 'Coleta confirmada!' : 'Passageiro confirmado!')}
                   </span>
                   <span className="text-xs font-bold text-emerald-700">
-                    Código verificado. Você já pode iniciar e seguir para o destino.
+                    {isMotoboy
+                      ? 'Código de coleta verificado. Siga para o endereço de entrega.'
+                      : 'Código verificado. Você já pode seguir para o destino.'}
                   </span>
                 </div>
               </div>
@@ -1366,7 +1530,9 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
                 <div className="flex items-center gap-2 min-w-0">
                   <KeyRound className="w-4 h-4 text-[#ff6a00] shrink-0" />
                   <span className="text-xs font-bold text-amber-950 leading-snug">
-                    Confirme o código de 4 números do passageiro para liberar "INICIAR CORRIDA".
+                    {isMotoboy
+                      ? 'Peça o CÓDIGO DE COLETA (4 números) ao cliente ao chegar.'
+                      : 'Confirme o código de 4 números do passageiro para iniciar.'}
                   </span>
                 </div>
                 <button
@@ -1379,133 +1545,86 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </div>
             )}
 
-            {/* BOTÕES EXTRA DE SEGURANÇA E NAVEGAÇÃO EXTERNA NO CARD EXPANDIDO */}
+            {/* BOTÕES DE NAVEGAÇÃO NO WAZE E CONTATO */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowExternalNavMenu(true)}
-                className="w-full min-h-[56px] px-4 py-3 bg-slate-950 hover:bg-slate-800 text-white rounded-2xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer shadow-md border border-slate-700"
+              <a
+                href={wazeNavUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[52px] px-4 py-3 bg-sky-500 hover:bg-sky-400 text-slate-950 rounded-2xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer shadow-md"
               >
-                <Navigation className="w-5 h-5 text-emerald-400 shrink-0" />
-                <span>NAVEGAR NO GOOGLE MAPS / WAZE</span>
-              </button>
+                <Navigation className="w-5 h-5 shrink-0" />
+                <span>ABRIR NO WAZE</span>
+              </a>
 
               <a
                 href={`tel:+55${cleanPhone}`}
-                className="w-full min-h-[56px] px-4 py-3 bg-blue-700 hover:bg-blue-600 text-white rounded-2xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 shadow-md border border-blue-500"
+                className="w-full min-h-[52px] px-4 py-3 bg-blue-700 hover:bg-blue-600 text-white rounded-2xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 shadow-md border border-blue-500"
               >
                 <Phone className="w-5 h-5 shrink-0" />
-                <span>LIGAR PARA O PASSAGEIRO</span>
+                <span>{isMotoboy ? 'LIGAR PARA O CLIENTE' : 'LIGAR PARA O PASSAGEIRO'}</span>
               </a>
             </div>
 
-            {/* 7. PILHA DOS BOTÕES INTEIROS EM COLUNA (z-index: 60): 1. AZUL, (INICIAR BLOQUEADO CINZA se sem código), 2. VERDE, 3. VERMELHO */}
+            {/* AÇÕES PRINCIPAIS: VERDE (CHEGUEI / FINALIZAR) + CANCELAR PEQUENO DISCRETO */}
             <div
               className="relative z-[60] flex flex-col gap-3 w-full pt-1"
               style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 30px)' }}
             >
-              {/* 1. BOTÃO AZUL EM CIMA: CHEGUEI NO LOCAL -> ABRE TELA DE CÓDIGO -> DEPOIS INICIAR CORRIDA */}
               {!isCodeConfirmed ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (tripPhase === 'to_pickup') {
-                        handleArrivedAtPickup();
-                      } else {
-                        handleOpenCodeModal();
-                      }
-                    }}
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border bg-blue-600 hover:bg-blue-500 text-white border-blue-500"
-                  >
-                    <KeyRound className="w-5 h-5 shrink-0" />
-                    <span>
-                      {tripPhase === 'to_pickup' ? 'CHEGUEI NO LOCAL' : 'DIGITAR CÓDIGO DO PASSAGEIRO'}
-                    </span>
-                  </button>
-
-                  {/* Botão INICIAR CORRIDA BLOQUEADO E CINZA até confirmar código */}
-                  <button
-                    type="button"
-                    disabled
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 border border-slate-300 bg-slate-300 text-slate-600 cursor-not-allowed"
-                    title="Confirme o código de 4 dígitos do passageiro para desbloquear"
-                  >
-                    <Lock className="w-5 h-5 shrink-0" />
-                    <span>Digite o código para iniciar</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (tripPhase === 'to_pickup') {
+                      handleArrivedAtPickup();
+                    } else {
+                      handleOpenCodeModal();
+                    }
+                  }}
+                  style={{ width: '100%', minHeight: '56px' }}
+                  className="w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500"
+                >
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                  <span>
+                    {tripPhase === 'to_pickup'
+                      ? 'CHEGUEI'
+                      : isMotoboy
+                      ? 'DIGITAR CÓDIGO DE COLETA'
+                      : 'DIGITAR CÓDIGO DO PASSAGEIRO'}
+                  </span>
+                </button>
               ) : (
                 <button
                   type="button"
-                  onClick={handleStartTripToDestination}
-                  disabled={tripPhase === 'to_destination' || tripPhase === 'completed'}
+                  onClick={handleFinishRide}
                   style={{ width: '100%', minHeight: '56px' }}
-                  className={`w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all border ${
-                    tripPhase === 'to_destination' || tripPhase === 'completed'
-                      ? 'bg-blue-100 text-blue-900 border-2 border-blue-500 cursor-default'
-                      : 'bg-blue-600 hover:bg-blue-500 text-white border-blue-500 cursor-pointer active:scale-[0.99]'
-                  }`}
+                  className="w-full min-h-[56px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-emerald-500"
                 >
-                  <Play className="w-5 h-5 shrink-0 fill-current" />
-                  <span>
-                    {tripPhase === 'to_destination' ? 'CORRIDA INICIADA • EM ROTA' : 'INICIAR CORRIDA'}
-                  </span>
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                  <span>{isMotoboy ? 'FINALIZAR ENTREGA' : 'FINALIZAR CORRIDA'}</span>
                 </button>
               )}
 
-              {/* 2. BOTÃO VERDE NO MEIO: FINALIZAR CORRIDA */}
-              <button
-                type="button"
-                onClick={handleFinishRide}
-                style={{ width: '100%', minHeight: '56px' }}
-                className="w-full min-h-[56px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-emerald-500"
-              >
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <span>FINALIZAR CORRIDA</span>
-              </button>
-
-              {/* 3. BOTÃO VERMELHO EMBAIXO: EMERGÊNCIA / PROBLEMA */}
-              <button
-                type="button"
-                onClick={() => setShowCancelProblemMenu((prev) => !prev)}
-                style={{ width: '100%', minHeight: '56px' }}
-                className="w-full min-h-[56px] py-3.5 px-4 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-red-500"
-              >
-                <XCircle className="w-5 h-5 shrink-0" />
-                <span>EMERGÊNCIA / PROBLEMA</span>
-              </button>
-
-              {showCancelProblemMenu && (
-                <div className="w-full bg-rose-50 border-2 border-red-300 rounded-2xl p-3 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2 pt-1">
+                {onOpenSupport && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onCancelRide) onCancelRide();
-                      onClose();
-                    }}
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3 px-4 bg-red-700 hover:bg-red-600 text-white rounded-xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                    onClick={onOpenSupport}
+                    className="text-xs font-bold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
                   >
-                    <XCircle className="w-4 h-4 shrink-0" />
-                    <span>CONFIRMAR CANCELAMENTO</span>
+                    Suporte 24h
                   </button>
+                )}
+                {tripPhase !== 'to_destination' && tripPhase !== 'completed' && onCancelRide && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowCancelProblemMenu(false);
-                      if (onOpenSupport) onOpenSupport();
-                    }}
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                    onClick={() => setIsCancelRideConfirmOpen(true)}
+                    className="text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg cursor-pointer ml-auto"
                   >
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>ABRIR SUPORTE 24H / EMERGÊNCIA</span>
+                    Cancelar
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
           </>
@@ -1560,16 +1679,26 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
         </div>
       )}
 
-      {/* TELA DE CONFIRMAÇÃO DO CÓDIGO DE 4 NÚMEROS DO PASSAGEIRO */}
+      {/* TELA DE CONFIRMAÇÃO DO CÓDIGO DE 4 NÚMEROS (SEM CANCELAR DUPLICADO) */}
       {isCodeModalOpen && (
         <div className="fixed inset-0 z-[1100] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-md bg-white text-slate-950 rounded-3xl border-2 border-[#ff6a00] p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
-            <div className="text-center space-y-1">
-              <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 border border-blue-300 flex items-center justify-center mx-auto">
+          <div className="w-full max-w-md bg-white text-slate-950 rounded-3xl border-2 border-[#ff6a00] p-5 sm:p-6 shadow-2xl space-y-4 my-auto relative">
+            {onCancelRide && (
+              <button
+                type="button"
+                onClick={() => setIsCancelRideConfirmOpen(true)}
+                className="absolute top-3.5 right-3.5 text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg cursor-pointer"
+              >
+                Cancelar
+              </button>
+            )}
+
+            <div className="text-center space-y-1 pt-1">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center mx-auto">
                 <ShieldCheck className="w-7 h-7" />
               </div>
               <h3 className="font-heading font-black text-lg sm:text-xl text-slate-950 uppercase tracking-wide">
-                DIGITE O CÓDIGO DO PASSAGEIRO
+                {isMotoboy ? 'CÓDIGO DE COLETA' : 'DIGITE O CÓDIGO DO PASSAGEIRO'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 font-medium">
                 Peça o código de 4 números exibido na caixa amarela do celular de{' '}
@@ -1606,7 +1735,7 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               ))}
             </div>
 
-            {/* TECLADO NUMÉRICO INTEGRADO PARA FACILITAR NO CELULAR */}
+            {/* TECLADO NUMÉRICO INTEGRADO */}
             <div className="grid grid-cols-3 gap-2">
               {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
                 <button
@@ -1645,7 +1774,6 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </button>
             </div>
 
-            {/* MENSAGEM DE ERRO / BLOQUEIO DE 1 MINUTO */}
             {codeError && (
               <div className="bg-rose-50 border-2 border-red-400 rounded-2xl p-3 text-center space-y-1">
                 <p className="text-xs sm:text-sm font-heading font-black text-red-700">
@@ -1659,58 +1787,66 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
               </div>
             )}
 
-            {/* BOTÕES DA TELA DE CÓDIGO EM COLUNA */}
-            <div className="flex flex-col gap-3 w-full">
+            <button
+              type="button"
+              disabled={Boolean(lockedUntil && secondsLeftToUnlock > 0)}
+              onClick={handleConfirmCode}
+              style={{ width: '100%', minHeight: '56px' }}
+              className={`w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all ${
+                lockedUntil && secondsLeftToUnlock > 0
+                  ? 'bg-slate-300 text-slate-500 cursor-not-allowed border border-slate-300'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 cursor-pointer active:scale-[0.99]'
+              }`}
+            >
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span>{isMotoboy ? 'CONFIRMAR COLETA' : 'CONFIRMAR CÓDIGO'}</span>
+            </button>
+
+            {cleanPhone && (
+              <div className="text-center">
+                <a
+                  href={`tel:+55${cleanPhone}`}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Ligar para {personLabel.toLowerCase()}</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMAÇÃO ANTES DE CANCELAR */}
+      {isCancelRideConfirmOpen && (
+        <div className="fixed inset-0 z-[1200] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white text-slate-950 rounded-3xl border border-slate-200 p-5 shadow-2xl space-y-4">
+            <h4 className="font-heading font-black text-base text-slate-950">
+              {isMotoboy ? 'Cancelar entrega?' : 'Cancelar corrida?'}
+            </h4>
+            <p className="text-xs sm:text-sm text-slate-600 font-medium">
+              Tem certeza que deseja cancelar este atendimento agora?
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                disabled={Boolean(lockedUntil && secondsLeftToUnlock > 0)}
-                onClick={handleConfirmCode}
-                style={{ width: '100%', minHeight: '56px' }}
-                className={`w-full min-h-[56px] py-3.5 px-4 rounded-2xl font-heading font-black text-sm sm:text-base uppercase flex items-center justify-center gap-2 shadow-md transition-all ${
-                  lockedUntil && secondsLeftToUnlock > 0
-                    ? 'bg-slate-300 text-slate-500 cursor-not-allowed border border-slate-300'
-                    : 'bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 cursor-pointer active:scale-[0.99]'
-                }`}
+                onClick={() => setIsCancelRideConfirmOpen(false)}
+                className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-bold text-xs cursor-pointer"
               >
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <span>CONFIRMAR CÓDIGO</span>
+                Voltar
               </button>
-
               <button
                 type="button"
-                onClick={() => setShowNoCodeOptions((prev) => !prev)}
-                style={{ width: '100%', minHeight: '56px' }}
-                className="w-full min-h-[56px] py-3.5 px-4 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-heading font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-[0.99] border border-red-500"
+                onClick={() => {
+                  setIsCancelRideConfirmOpen(false);
+                  setIsCodeModalOpen(false);
+                  if (onCancelRide) onCancelRide();
+                  onClose();
+                }}
+                className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-heading font-black text-xs cursor-pointer"
               >
-                <XCircle className="w-5 h-5 shrink-0" />
-                <span>CANCELAR / PASSAGEIRO NÃO TEM CÓDIGO</span>
+                Sim, cancelar
               </button>
-
-              {showNoCodeOptions && (
-                <div className="bg-rose-50 border-2 border-red-300 rounded-2xl p-3 flex flex-col gap-2.5">
-                  <a
-                    href={`tel:+55${cleanPhone}`}
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span>Ligar para o passageiro</span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCodeModalOpen(false);
-                      if (onCancelRide) onCancelRide();
-                      onClose();
-                    }}
-                    style={{ width: '100%', minHeight: '56px' }}
-                    className="w-full min-h-[56px] py-3 px-4 bg-red-700 hover:bg-red-600 text-white rounded-xl font-heading font-black text-sm uppercase flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-                  >
-                    <XCircle className="w-4 h-4 shrink-0" />
-                    <span>Cancelar corrida</span>
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

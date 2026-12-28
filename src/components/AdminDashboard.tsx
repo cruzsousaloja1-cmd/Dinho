@@ -1046,8 +1046,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         isPrimaryAdmEmail(editingAdminUser.email);
 
       const normalizedCat = normalizeRideCategory(editUserCategory || 'economica');
-      const editIsMoto =
-        normalizedCat === 'moto_passageiro' || normalizedCat === 'moto_entrega';
+      const editIsMoto = normalizedCat === 'moto_entrega';
       const resolvedConductorTipo = editIsMoto ? 'motoboy' : 'driver';
 
       const res = await saveUsuarioSupabase({
@@ -1609,9 +1608,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       categoryLabel = 'Administrador';
     } else if (u.categoria === 'confort' || u.tipo === 'motorista_confort') {
       categoryLabel = 'Confort';
-    } else if (u.categoria === 'moto_passageiro' || u.tipo === 'motoboy_passageiro') {
-      categoryLabel = 'Motoboy Passageiro';
-    } else if (u.categoria === 'moto_entrega' || u.tipo === 'motoboy_entregas') {
+    } else if (u.categoria === 'moto_entrega' || String(u.tipo || '').includes('motoboy')) {
       categoryLabel = 'Motoboy Entregas';
     } else if (isPassenger) {
       categoryLabel = 'Passageiro';
@@ -3269,15 +3266,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   { label: '4. CRLV', url: app.crlvPhoto },
                   {
                     label:
-                      app.category === 'moto_passageiro' || app.category === 'moto_entrega'
+                      app.category === 'moto_entrega'
                         ? '5. Foto da moto'
                         : '5. Foto do carro (Frente)',
                     url: app.vehiclePhoto,
                   },
                 ];
                 const hasAll5Photos = docItems.every((d) => Boolean(String(d.url || '').trim()));
-                const isMotoApp =
-                  app.category === 'moto_passageiro' || app.category === 'moto_entrega';
+                const isMotoApp = app.category === 'moto_entrega';
                 const missingCheck = evaluateConductorMissingFields({
                   profilePhoto: app.avatar,
                   cnhFrontPhoto: app.cnhFrontPhoto,

@@ -1753,6 +1753,13 @@ export interface SupabaseCorridaRow {
   id_motorista?: number | string | null;
   email_motorista?: string;
   nome_motorista?: string;
+  foto_motorista?: string;
+  motorista_foto?: string;
+  placa_motorista?: string;
+  modelo_motorista?: string;
+  cor_motorista?: string;
+  motorista_lat?: number | null;
+  motorista_lng?: number | null;
   origem: any;
   destino: any;
   origem_texto?: string;
@@ -5323,7 +5330,6 @@ export function isDriverCategoryConfiguredRow(u: any): boolean {
 export function getWorkCategoryFullTitle(rawCat?: string): string {
   const norm = normalizeRideCategory(rawCat);
   if (norm === 'confort') return 'Motorista Confort';
-  if (norm === 'moto_passageiro') return 'Motoboy Passageiro';
   if (norm === 'moto_entrega') return 'Motoboy Entregas';
   return 'Motorista Econômico';
 }
@@ -5601,8 +5607,7 @@ export async function saveDriverApplicationSupabase(params: {
   }
   const localMap = cleanEmail ? getLocalDriverApprovalsMap() : {};
   const prevLocal = cleanEmail ? localMap[cleanEmail] : undefined;
-  const isMotoApp =
-    params.category === 'moto_passageiro' || params.category === 'moto_entrega';
+  const isMotoApp = params.category === 'moto_entrega';
 
   const uploadDocIfNeeded = async (raw: string | undefined, prevVal: string | undefined, docType: ConductorPhotoType) => {
     const src = raw || prevVal || '';
@@ -6435,8 +6440,7 @@ export async function approveOrRejectDriverSupabase(params: {
 
   // 5. Atualiza também o manifest na nuvem (avatars/driver-docs/<email>.json) para sincronização imediata entre dispositivos
   try {
-    const isMotoSnapshot =
-      updatedRecord.category === 'moto_passageiro' || updatedRecord.category === 'moto_entrega';
+    const isMotoSnapshot = updatedRecord.category === 'moto_entrega';
     await saveDriverDocsManifestCloud({
       email: cleanEmail,
       nome: updatedRecord.name,
@@ -6472,7 +6476,6 @@ export function mapSupabaseRowToDriver(u: any): Driver {
   const rawCatLower = String(u.categoria || '').toLowerCase().trim();
   const isMoto =
     tipoLower === 'motoboy' ||
-    tipoLower === 'motoboy_passageiro' ||
     tipoLower === 'motoboy_entregas' ||
     rawCatLower.includes('moto');
   const categoryConfigured = isDriverCategoryConfiguredRow(u);
@@ -6593,7 +6596,6 @@ function isSupabaseDriverRow(u: any): boolean {
     tipo === 'motorista_economico' ||
     tipo === 'motorista_confort' ||
     tipo === 'motoboy' ||
-    tipo === 'motoboy_passageiro' ||
     tipo === 'motoboy_entregas'
   );
 }
@@ -6992,7 +6994,7 @@ export function getCategoryMatchValues(rawCat?: string): string[] {
     return ['Motorista Confort', 'Confort', 'motorista_confort', 'confort'];
   }
   if (norm === 'moto_entrega') {
-    return ['Motoboy Entregas', 'motoboy_entregas', 'moto_entrega', 'Motoboy Entrega', 'Motoboy Passageiro', 'motoboy_passageiro', 'moto_passageiro', 'moto'];
+    return ['Motoboy Entregas', 'motoboy_entregas', 'moto_entrega', 'Motoboy Entrega', 'moto'];
   }
   return [
     'Motorista Econômico',
@@ -7085,12 +7087,12 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
           email: row.email_motorista || '',
           phone: '',
           category: normCategory,
-          avatar: '',
+          avatar: row.foto_motorista || row.motorista_foto || '',
           rating: Number(row.rating_dado || 0),
           totalRides: 0,
-          vehicleModel: '',
-          vehiclePlate: '',
-          vehicleColor: '',
+          vehicleModel: row.modelo_motorista || '',
+          vehiclePlate: row.placa_motorista || '',
+          vehicleColor: row.cor_motorista || '',
           vehicleYear: 2023,
           cpf: '',
           cnh: '',
@@ -7102,8 +7104,14 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
           cnhVerified: true,
           vehicleVerified: true,
           criminalRecordClear: true,
-          lat: -23.0842,
-          lng: -47.2118,
+          lat:
+            typeof row.motorista_lat === 'number' && Number.isFinite(row.motorista_lat) && row.motorista_lat !== 0
+              ? row.motorista_lat
+              : -23.0842,
+          lng:
+            typeof row.motorista_lng === 'number' && Number.isFinite(row.motorista_lng) && row.motorista_lng !== 0
+              ? row.motorista_lng
+              : -47.2118,
           registrationDate: createdTime,
         }
       : undefined,
@@ -7223,7 +7231,7 @@ async function getUsuariosHydrationLookupMap(forceRefresh: boolean = false): Pro
   if (
     !forceRefresh &&
     userProfileHydrationCache &&
-    Date.now() - userProfileHydrationCacheAt < 8000
+    Date.now() - userProfileHydrationCacheAt < 2500
   ) {
     return userProfileHydrationCache;
   }
@@ -7267,6 +7275,8 @@ export async function fetchRideCounterpartProfileSupabase(corridaId: string | nu
   vehicleYear?: number;
   vehicleColor?: string;
   rating?: number;
+  lat?: number;
+  lng?: number;
 } | null> {
   if (!corridaId || !/^\d+$/.test(String(corridaId))) return null;
   try {
@@ -7275,6 +7285,8 @@ export async function fetchRideCounterpartProfileSupabase(corridaId: string | nu
     });
     if (!res.error && res.data && typeof res.data === 'object') {
       const d = res.data as any;
+      const latNum = Number(d.lat ?? d.latitude);
+      const lngNum = Number(d.lng ?? d.longitude);
       return {
         avatar: extractPhotoFromRow(d),
         name: d.nome || undefined,
@@ -7284,6 +7296,8 @@ export async function fetchRideCounterpartProfileSupabase(corridaId: string | nu
         vehicleYear: d.ano ? Number(d.ano) : undefined,
         vehicleColor: d.cor || undefined,
         rating: typeof d.rating === 'number' ? d.rating : undefined,
+        lat: Number.isFinite(latNum) && latNum !== 0 ? latNum : undefined,
+        lng: Number.isFinite(lngNum) && lngNum !== 0 ? lngNum : undefined,
       };
     }
   } catch {}
@@ -7377,9 +7391,11 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
 
   const needsHydration = rides.some((r) => {
     if (isSearchingStatusValue(r.status)) return false;
+    const st = String(r.status || '').toLowerCase();
+    const isActiveTrip = st !== 'completed' && st !== 'finalizada' && st !== 'cancelled' && st !== 'cancelada';
     const missingPassenger = !r.passengerAvatar || !r.passengerPhone;
     const missingDriver = Boolean(
-      r.driver && (!r.driver.avatar || !r.driver.vehiclePlate || !r.driver.vehicleModel || !r.driver.phone)
+      r.driver && (!r.driver.avatar || !r.driver.vehiclePlate || !r.driver.vehicleModel || !r.driver.phone || isActiveTrip)
     );
     return missingPassenger || missingDriver;
   });
@@ -7389,7 +7405,7 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
   try {
     const caller = await getCallerSessionIdentity();
     const isAdmin = await isCurrentCallerAdmin();
-    const lookupMap = await getUsuariosHydrationLookupMap(false);
+    const lookupMap = await getUsuariosHydrationLookupMap(true);
 
     const counterpartResults = new Map<string, Awaited<ReturnType<typeof fetchRideCounterpartProfileSupabase>>>();
     const fetches: Promise<void>[] = [];
@@ -7469,6 +7485,15 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
       const pPhoto = (pRow ? extractPhotoFromRow(pRow) : '') || (isCallerDriver && cp ? cp.avatar : '');
       const dPhoto = (dRow ? extractPhotoFromRow(dRow) : '') || (isCallerPassenger && cp ? cp.avatar : '');
 
+      const dLatRaw = Number(dRow?.lat ?? dRow?.latitude);
+      const dLngRaw = Number(dRow?.lng ?? dRow?.longitude);
+      const liveDriverLat =
+        (Number.isFinite(dLatRaw) && dLatRaw !== 0 ? dLatRaw : undefined) ??
+        (isCallerPassenger && typeof cp?.lat === 'number' && cp.lat !== 0 ? cp.lat : undefined);
+      const liveDriverLng =
+        (Number.isFinite(dLngRaw) && dLngRaw !== 0 ? dLngRaw : undefined) ??
+        (isCallerPassenger && typeof cp?.lng === 'number' && cp.lng !== 0 ? cp.lng : undefined);
+
       const hydratedDriver = r.driver
         ? {
             ...r.driver,
@@ -7480,6 +7505,8 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
             vehicleColor: r.driver.vehicleColor || dRow?.cor || (isCallerPassenger && cp?.vehicleColor) || '',
             vehicleYear: r.driver.vehicleYear || Number(dRow?.ano) || (isCallerPassenger && cp?.vehicleYear) || 2023,
             rating: r.driver.rating || (typeof dRow?.rating === 'number' ? dRow.rating : 0) || (isCallerPassenger && cp?.rating) || 0,
+            lat: liveDriverLat ?? r.driver.lat,
+            lng: liveDriverLng ?? r.driver.lng,
           }
         : undefined;
 
@@ -7573,6 +7600,35 @@ function ensureSharedCorridasChannel() {
       if (!row) return;
       const ride = row.pickup && row.destination ? (row as Ride) : mapSupabaseCorridaToRide(row as SupabaseCorridaRow);
       notifyHydratedUpdate(ride, row);
+    })
+    .on('broadcast', { event: 'corrida_status' }, (msg: any) => {
+      const row = msg?.payload;
+      if (!row) return;
+      const ride = row.pickup && row.destination ? (row as Ride) : mapSupabaseCorridaToRide(row as SupabaseCorridaRow);
+      notifyHydratedUpdate(ride, row);
+    })
+    .on('broadcast', { event: 'corrida_localizacao' }, (msg: any) => {
+      const p = msg?.payload;
+      if (!p) return;
+      corridasRealtimeListeners.forEach((l) => {
+        try {
+          if (p.id) {
+            l.onUpdate?.(
+              {
+                id: String(p.id),
+                status: p.status || 'aceita',
+                driver: p.driver || {
+                  id: String(p.driverId || ''),
+                  email: p.driverEmail || '',
+                  lat: Number(p.lat),
+                  lng: Number(p.lng),
+                },
+              } as any,
+              p
+            );
+          }
+        } catch {}
+      });
     });
 
   sharedCorridasChannel.subscribe((status: string) => {
@@ -7591,7 +7647,7 @@ export function subscribeToCorridasRealtime(listener: CorridaRealtimeListener): 
 }
 
 export async function broadcastCorridaEvent(
-  eventName: 'nova_corrida' | 'corrida_aceita' | 'corrida_cancelada',
+  eventName: 'nova_corrida' | 'corrida_aceita' | 'corrida_cancelada' | 'corrida_status' | 'corrida_localizacao',
   payload: any
 ): Promise<void> {
   try {
@@ -7952,29 +8008,56 @@ export async function acceptCorridaSupabase(
   driver: Driver
 ): Promise<{ success: boolean; error?: string }> {
   let resolvedDriver = driver;
-  if (!resolvedDriver.avatar && (resolvedDriver.email || resolvedDriver.id)) {
+  if (
+    (!resolvedDriver.avatar || !resolvedDriver.vehiclePlate || !resolvedDriver.vehicleModel) &&
+    (resolvedDriver.email || resolvedDriver.id)
+  ) {
     const profile = await fetchUsuarioPhotoByIdentity({
       id: resolvedDriver.id,
       email: resolvedDriver.email,
     }).catch(() => null);
-    if (profile?.avatar) {
+    if (profile) {
       resolvedDriver = {
         ...resolvedDriver,
-        avatar: profile.avatar,
+        avatar: resolvedDriver.avatar || profile.avatar || '',
         vehiclePlate: resolvedDriver.vehiclePlate || profile.vehiclePlate || '',
         vehicleModel: resolvedDriver.vehicleModel || profile.vehicleModel || '',
+        vehicleColor: resolvedDriver.vehicleColor || profile.vehicleColor || '',
         phone: resolvedDriver.phone || profile.phone || '',
       };
     }
   }
 
-  // Envia broadcast em tempo real para o passageiro imediatamente (incluindo foto do motorista)
+  // Garante localização real do condutor salva no banco ao aceitar
+  if (
+    typeof resolvedDriver.lat === 'number' &&
+    typeof resolvedDriver.lng === 'number' &&
+    resolvedDriver.lat !== 0 &&
+    resolvedDriver.lng !== 0
+  ) {
+    updateDriverOnlineStatusDetailedSupabase({
+      id: resolvedDriver.id,
+      email: resolvedDriver.email,
+      status: 'online',
+      lat: resolvedDriver.lat,
+      lng: resolvedDriver.lng,
+      approvalStatus: resolvedDriver.approvalStatus,
+      documentosAceitos: resolvedDriver.documentosAceitos,
+    }).catch(() => {});
+  }
+
+  // Envia broadcast em tempo real para o passageiro imediatamente (incluindo foto, placa e localização real)
   broadcastCorridaEvent('corrida_aceita', {
     id: String(rideId || ''),
     status: 'aceita',
     motorista_id: resolvedDriver.id,
     nome_motorista: resolvedDriver.name,
     email_motorista: resolvedDriver.email,
+    foto_motorista: resolvedDriver.avatar || '',
+    placa_motorista: resolvedDriver.vehiclePlate || '',
+    modelo_motorista: resolvedDriver.vehicleModel || '',
+    motorista_lat: resolvedDriver.lat,
+    motorista_lng: resolvedDriver.lng,
     driver: resolvedDriver,
   });
 
@@ -7984,16 +8067,44 @@ export async function acceptCorridaSupabase(
   try {
     const updatePayload: any = {
       status: 'aceita',
-      email_motorista: (driver.email || '').toLowerCase().trim(),
-      nome_motorista: driver.name || '',
+      email_motorista: (resolvedDriver.email || '').toLowerCase().trim(),
+      nome_motorista: resolvedDriver.name || '',
+      foto_motorista: resolvedDriver.avatar || '',
+      motorista_foto: resolvedDriver.avatar || '',
+      placa_motorista: resolvedDriver.vehiclePlate || '',
+      modelo_motorista: resolvedDriver.vehicleModel || '',
+      cor_motorista: resolvedDriver.vehicleColor || '',
     };
-    if (/^\d+$/.test(String(driver.id || ''))) {
-      updatePayload.id_motorista = Number(driver.id);
-      updatePayload.motorista_id = Number(driver.id);
+    if (
+      typeof resolvedDriver.lat === 'number' &&
+      typeof resolvedDriver.lng === 'number' &&
+      Number.isFinite(resolvedDriver.lat) &&
+      Number.isFinite(resolvedDriver.lng) &&
+      resolvedDriver.lat !== 0 &&
+      resolvedDriver.lng !== 0
+    ) {
+      updatePayload.motorista_lat = resolvedDriver.lat;
+      updatePayload.motorista_lng = resolvedDriver.lng;
+    }
+    if (/^\d+$/.test(String(resolvedDriver.id || ''))) {
+      updatePayload.id_motorista = Number(resolvedDriver.id);
+      updatePayload.motorista_id = Number(resolvedDriver.id);
     }
 
-    const optionalCols = ['id_motorista', 'motorista_id', 'email_motorista', 'nome_motorista'];
-    for (let attempt = 0; attempt < 6; attempt++) {
+    const optionalCols = [
+      'id_motorista',
+      'motorista_id',
+      'email_motorista',
+      'nome_motorista',
+      'foto_motorista',
+      'motorista_foto',
+      'placa_motorista',
+      'modelo_motorista',
+      'cor_motorista',
+      'motorista_lat',
+      'motorista_lng',
+    ];
+    for (let attempt = 0; attempt < 12; attempt++) {
       const { error } = await supabase
         .from('corridas')
         .update(updatePayload)
@@ -8021,6 +8132,46 @@ export async function acceptCorridaSupabase(
   }
 }
 
+export async function updateRideDriverPositionSupabase(params: {
+  rideId?: string | number;
+  driverId?: string | number;
+  driverEmail?: string;
+  lat: number;
+  lng: number;
+  status?: string;
+}): Promise<void> {
+  if (!Number.isFinite(params.lat) || !Number.isFinite(params.lng) || params.lat === 0 || params.lng === 0) {
+    return;
+  }
+  broadcastCorridaEvent('corrida_localizacao', {
+    id: params.rideId ? String(params.rideId) : '',
+    status: params.status || 'aceita',
+    driverId: params.driverId ? String(params.driverId) : '',
+    driverEmail: (params.driverEmail || '').toLowerCase().trim(),
+    lat: params.lat,
+    lng: params.lng,
+  }).catch(() => {});
+
+  updateDriverOnlineStatusDetailedSupabase({
+    id: params.driverId,
+    email: params.driverEmail,
+    status: 'online',
+    lat: params.lat,
+    lng: params.lng,
+    approvalStatus: 'aprovado',
+    documentosAceitos: true,
+  }).catch(() => {});
+
+  if (params.rideId && /^\d+$/.test(String(params.rideId))) {
+    try {
+      await supabase
+        .from('corridas')
+        .update({ motorista_lat: params.lat, motorista_lng: params.lng } as any)
+        .eq('id', Number(params.rideId));
+    } catch {}
+  }
+}
+
 export async function updateCorridaStatusSupabase(
   rideId: string | number,
   status: string,
@@ -8045,11 +8196,18 @@ export async function updateCorridaStatusSupabase(
       .from('corridas')
       .update(updatePayload)
       .eq('id', Number(rideId));
-    if (!error && (status === 'cancelada' || status === 'cancelled')) {
-      broadcastCorridaEvent('corrida_cancelada', {
-        id: Number(rideId),
-        status,
-      }).catch(() => {});
+    if (!error) {
+      if (status === 'cancelada' || status === 'cancelled') {
+        broadcastCorridaEvent('corrida_cancelada', {
+          id: Number(rideId),
+          status,
+        }).catch(() => {});
+      } else {
+        broadcastCorridaEvent('corrida_status', {
+          id: Number(rideId),
+          status,
+        }).catch(() => {});
+      }
     }
     return !error;
   } catch {

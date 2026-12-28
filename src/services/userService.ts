@@ -63,7 +63,7 @@ export function isMotoCategoryValue(rawCat?: unknown): boolean {
   if (!normalized) return false;
   if (normalized.includes('moto')) return true;
   const norm = normalizeRideCategory(normalized);
-  return norm === 'moto_passageiro' || norm === 'moto_entrega';
+  return norm === 'moto_entrega';
 }
 
 export function isMotoTipoValue(rawTipo?: unknown): boolean {
@@ -373,7 +373,6 @@ export function mapSupabaseRowToAppUser(cloudUser: any): { user: AppUser; driver
   const rawCatNorm = cloudUser.categoria ? normalizeRideCategory(cloudUser.categoria) : null;
   const isMoto =
     isMotoTipoValue(tipoLower) ||
-    rawCatNorm === 'moto_passageiro' ||
     rawCatNorm === 'moto_entrega';
 
   const isDriver = isDriverTipoValue(tipoLower) || isMoto;
@@ -437,7 +436,6 @@ export async function saveUserAccount(
   const isMotoRoleOrCat =
     account.role === 'motoboy' ||
     normalizedTipo.includes('moto') ||
-    account.driverData?.category === 'moto_passageiro' ||
     account.driverData?.category === 'moto_entrega';
   const dbTipo = isAdminAccount
     ? 'ADM'
@@ -501,7 +499,6 @@ export async function saveUserAccount(
         account.role === 'passenger' || isAdminAccount
           ? undefined
           : (account.role === 'motoboy' ||
-              account.driverData?.category === 'moto_passageiro' ||
               account.driverData?.category === 'moto_entrega')
           ? (account.driverData?.vehiclePhoto || undefined)
           : undefined,
@@ -509,7 +506,6 @@ export async function saveUserAccount(
         account.role === 'passenger' || isAdminAccount
           ? undefined
           : account.role === 'driver' &&
-            account.driverData?.category !== 'moto_passageiro' &&
             account.driverData?.category !== 'moto_entrega'
           ? (account.driverData?.vehiclePhoto || undefined)
           : undefined,

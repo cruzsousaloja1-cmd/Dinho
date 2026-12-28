@@ -146,34 +146,6 @@ const CATEGORY_GUIDES: Record<VehicleCategory, CategoryGuideInfo> = {
       'Ar-condicionado, vidro elétrico e direção hidráulica em perfeito estado',
     ],
   },
-  moto_passageiro: {
-    id: 'moto_passageiro',
-    title: 'Motoboy Passageiro',
-    tagline: 'Moto a partir de 2018 (até 8 anos de uso), mínimo 150cc',
-    badge: 'R$ 1,80/km • Velocidade no Trânsito',
-    badgeColor: 'bg-cyan-100 text-cyan-900 border-cyan-300',
-    pricePerKm: 'R$ 1,80',
-    earningsDescription: 'Você recebe 85% de cada corrida via PIX toda sexta-feira.',
-    activitiesList: [
-      'Transporte individual ágil de passageiros em Indaiatuba.',
-      'Agilidade no trânsito nos horários de pico.',
-      'Repasse toda sexta-feira de 85% na sua chave PIX.',
-    ],
-    driverRequirements: [
-      'CNH A válida',
-      'CRLV da moto em dia',
-      'Seguro obrigatório',
-    ],
-    vehicleRequirements: [
-      'Moto a partir de 2018 (até 8 anos de uso), mínimo 150cc - ex: Honda CG 160, Yamaha Fazer 250, Honda CB 300',
-      'Baú ou alça para passageiro segurar',
-    ],
-    mandatoryEquipment: [
-      'Capacete extra para passageiro, limpo, com viseira',
-      'Jaqueta, luvas e capa de chuva',
-      'Foto da moto, Foto CNH A e Foto CRLV',
-    ],
-  },
   moto_entrega: {
     id: 'moto_entrega',
     title: 'Motoboy Entregas',
@@ -219,11 +191,6 @@ const CATEGORY_PRESETS: Record<VehicleCategory, { name: string; year: string; hi
     { name: 'VW Nivus', year: '2022', highlight: 'SUV 2020+' },
     { name: 'VW Virtus', year: '2021', highlight: 'Sedã 2020+' },
     { name: 'Chevrolet Onix Plus', year: '2022', highlight: 'Sedã 2020+' },
-  ],
-  moto_passageiro: [
-    { name: 'Honda CG 160', year: '2022', highlight: '160cc 2018+' },
-    { name: 'Yamaha Fazer 250', year: '2023', highlight: '250cc 2018+' },
-    { name: 'Honda CB 300', year: '2023', highlight: '300cc 2018+' },
   ],
   moto_entrega: [
     { name: 'Honda CG 160 Start', year: '2021', highlight: '160cc • Baú 90L+' },
@@ -354,6 +321,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const [simulatedRideCode] = useState<string>(() => generateUniqueRideConfirmationCode());
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [isEditingCategory, setIsEditingCategory] = useState(false);
+  const [isPortalCancelConfirmOpen, setIsPortalCancelConfirmOpen] = useState(false);
 
   const approvalStatus = currentDriver.approvalStatus || 'pendente';
   const isApprovedDriver = approvalStatus === 'aprovado';
@@ -377,6 +345,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       if (driverWaitingMapInstanceRef.current) {
         driverWaitingMapInstanceRef.current.remove();
         driverWaitingMapInstanceRef.current = null;
+        driverMarkerRef.current = null;
       }
       return;
     }
@@ -399,16 +368,30 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
     const updateMarker = (lat: number, lng: number) => {
       if (!map) return;
+      const markerHtml = isMotoboy
+        ? `<div style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.45));">
+            <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
+              <rect x="22" y="3" width="4" height="9" rx="2" fill="#18181b" stroke="#ffffff" stroke-width="0.8" />
+              <line x1="12" y1="12" x2="36" y2="12" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />
+              <path d="M21 14C21 13 22 12.5 24 12.5C26 12.5 27 13 27 14L28 20C28 21 26.5 22 24 22C21.5 22 20 21 20 20L21 14Z" fill="#ff6a00" stroke="#ffffff" stroke-width="1" />
+              <circle cx="24" cy="25" r="5" fill="#18181b" stroke="#ffffff" stroke-width="1.2" />
+              <rect x="21" y="29" width="6" height="8" rx="3" fill="#27272a" />
+            </svg>
+          </div>`
+        : `<div style="background:#ff6a00;color:white;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(0,0,0,0.3);font-weight:900;font-size:14px;border:2px solid white;">🚗</div>`;
+
+      const icon = L.divIcon({
+        className: 'custom-driver-marker',
+        html: markerHtml,
+        iconSize: isMotoboy ? [40, 40] : [32, 32],
+        iconAnchor: isMotoboy ? [20, 20] : [16, 16],
+      });
+
       if (!driverMarkerRef.current) {
-        const icon = L.divIcon({
-          className: 'custom-driver-marker',
-          html: `<div style="background:#ff6a00;color:white;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(0,0,0,0.3);font-weight:900;font-size:14px;border:2px solid white;">🚗</div>`,
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
-        });
         driverMarkerRef.current = L.marker([lat, lng], { icon }).addTo(map);
       } else {
         driverMarkerRef.current.setLatLng([lat, lng]);
+        driverMarkerRef.current.setIcon(icon);
       }
     };
 
@@ -434,7 +417,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         navigator.geolocation.clearWatch(watchId);
       }
     };
-  }, [isOnline, acceptedDriverRide]);
+  }, [isOnline, acceptedDriverRide, isMotoboy]);
 
   useEffect(() => {
     if (!isOnline) return;
@@ -1785,7 +1768,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     }
     if (!regVehiclePhoto) {
       setRegError(
-        regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+        regCategory === 'moto_entrega'
           ? 'Faltando: Foto da moto. Envie a foto da moto para continuar.'
           : 'Faltando: Foto do carro. Envie a foto do carro para continuar.'
       );
@@ -1842,10 +1825,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         return;
       }
     }
-    if (regCategory === 'moto_passageiro' && yearNum < 2018) {
-      setRegError('Sua moto não atende aos requisitos de Motoboy Passageiro (mínimo 2018, 150cc+). Escolha outra modalidade ou cadastre outra moto.');
-      return;
-    }
     if (regCategory === 'moto_entrega' && yearNum < 2015) {
       setRegError('Sua moto não atende aos requisitos de Motoboy Entregas (mínimo 2015, 125cc+). Cadastre uma moto a partir de 2015.');
       return;
@@ -1879,7 +1858,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       const finalCategory = regCategory;
       const comfortEligible = finalCategory === 'confort';
       const reason = comfortEligible ? 'Aprovado para Confort (2020+).' : '';
-      const isMotoReg = finalCategory === 'moto_passageiro' || finalCategory === 'moto_entrega';
+      const isMotoReg = finalCategory === 'moto_entrega';
 
       const ensureRegRemoteUrl = async (raw: string, docType: ConductorPhotoType) => {
         if (!raw) return '';
@@ -2137,6 +2116,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     let driverForRide: Driver = {
       ...currentDriver,
       avatar: currentDriver.avatar || currentUser?.avatar || '',
+      lat: driverCurrentLat || currentDriver.lat,
+      lng: driverCurrentLng || currentDriver.lng,
     };
     if (!driverForRide.avatar && (driverForRide.email || driverForRide.id)) {
       const prof = await fetchUsuarioPhotoByIdentity({
@@ -2215,12 +2196,13 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* TELA CHEIA DE CHAMADA PISCANDO: NOVA CORRIDA! (SEM PARAR SOM/VIBRAÇÃO ATÉ ACEITAR OU RECUSAR) */}
+      {/* TELA CHEIA DE CHAMADA PISCANDO: NOVA CORRIDA / NOVA ENTREGA! */}
       {openIncomingRide && (() => {
         const alertPrice = openIncomingRide.price || 0;
         const alertGrossFare = openIncomingRide.originalPrice ?? alertPrice;
         const alertSplit = calculateRideSplitForDriver(alertGrossFare, currentDriver, openIncomingRide.createdAt);
         const driverNetAlert = alertSplit.driverEarnings;
+        const isMotoIncoming = normalizeRideCategory(openIncomingRide.category) === 'moto_entrega' || isMotoboy;
         const isCashAlert =
           openIncomingRide.paymentMethod === 'money' ||
           openIncomingRide.paymentMethod === 'dinheiro';
@@ -2237,11 +2219,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-800 pb-3.5">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center animate-bounce shrink-0 shadow-lg">
-                    <PhoneIncoming className="w-7 h-7" />
+                    {isMotoIncoming ? <Bike className="w-7 h-7" /> : <PhoneIncoming className="w-7 h-7" />}
                   </div>
                   <div>
                     <span className="text-2xl sm:text-3xl font-heading font-black text-emerald-400 tracking-wide block leading-none animate-pulse">
-                      NOVA CORRIDA!
+                      {isMotoIncoming ? 'NOVA ENTREGA!' : 'NOVA CORRIDA!'}
                     </span>
                     <span className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider mt-1 block">
                       {isRingingCall ? 'Chamando... toque para responder' : 'Chamada recebida'}
@@ -2284,7 +2266,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               )}
 
               <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 text-sm space-y-3">
-                {/* Dados pessoais do passageiro ficam ocultos até o motorista ACEITAR a corrida */}
+                {/* Dados pessoais do cliente ficam ocultos até aceitar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-300 border-2 border-emerald-400 shadow-lg shrink-0 flex items-center justify-center font-heading font-black">
@@ -2295,7 +2277,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         Novo Chamado Próximo
                       </span>
                       <p className="font-heading font-black text-lg text-amber-400 truncate">
-                        Passageiro RACE
+                        {isMotoIncoming ? 'Cliente RACE' : 'Passageiro RACE'}
                       </p>
                       <p className="text-xs text-zinc-400 font-mono truncate">
                         Nome e contato liberados após aceitar
@@ -2326,11 +2308,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   </div>
                 </div>
 
-                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug">
-                  <strong className="text-emerald-400">Origem:</strong> {openIncomingRide.pickup?.address}
+                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug whitespace-normal break-words">
+                  <strong className="text-emerald-400">{isMotoIncoming ? 'Coleta:' : 'Origem:'}</strong> {openIncomingRide.pickup?.address}
                 </p>
-                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug">
-                  <strong className="text-[#ff6a00]">Destino:</strong> {openIncomingRide.destination?.address}
+                <p className="text-zinc-100 font-semibold text-sm sm:text-base leading-snug whitespace-normal break-words">
+                  <strong className="text-[#ff6a00]">{isMotoIncoming ? 'Entrega:' : 'Destino:'}</strong> {openIncomingRide.destination?.address}
                 </p>
 
                 {openIncomingRide.modalityDetails && (
@@ -2350,10 +2332,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                           {openIncomingRide.modalityDetails.whoPays === 'destinatario' ? 'Quem recebe (Destinatário)' : 'Quem envia (Remetente)'}
                         </p>
                       </>
-                    ) : normalizeRideCategory(openIncomingRide.category) === 'moto_passageiro' ? (
-                      <p className="text-cyan-300 font-bold">
-                        1 passageiro • Capacete e sem bagagem grande confirmados
-                      </p>
                     ) : openIncomingRide.modalityDetails.passengerCount ? (
                       <p className="text-emerald-300 font-bold">
                         Passageiros: {openIncomingRide.modalityDetails.passengerCount}{' '}
@@ -2620,14 +2598,9 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                             <Sparkles className="w-3.5 h-3.5" /> Motorista Confort
                           </span>
                         )}
-                        {currentDriver.category === 'moto_passageiro' && (
-                          <span className="bg-cyan-100 text-cyan-800 text-xs font-black px-2 py-0.5 rounded-md border border-cyan-200 flex items-center gap-1">
-                            <Bike className="w-3.5 h-3.5" /> Motoboy Passageiro
-                          </span>
-                        )}
                         {currentDriver.category === 'moto_entrega' && (
                           <span className="bg-amber-100 text-amber-900 text-xs font-black px-2 py-0.5 rounded-md border border-amber-200 flex items-center gap-1">
-                            <Package className="w-3.5 h-3.5" /> Motoboy Entregas {currentDriver.trunkType ? `(${currentDriver.trunkType})` : ''}
+                            <Bike className="w-3.5 h-3.5" /> Motoboy Entregas {currentDriver.trunkType ? `(${currentDriver.trunkType})` : ''}
                           </span>
                         )}
                       </>
@@ -2939,7 +2912,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   email: currentDriver.email,
                   phone: currentDriver.phone,
                   role:
-                    currentDriver.category === 'moto_passageiro' ||
                     currentDriver.category === 'moto_entrega'
                       ? 'motoboy'
                       : 'driver',
@@ -2985,8 +2957,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <h4 className="font-heading font-black text-slate-950 text-lg mt-0.5">
                     {currentDriver.category === 'confort'
                       ? 'Motorista Confort'
-                      : currentDriver.category === 'moto_passageiro'
-                      ? 'Motoboy Passageiro'
                       : currentDriver.category === 'moto_entrega'
                       ? 'Motoboy Entregas'
                       : 'Motorista Econômico'}
@@ -3110,8 +3080,12 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     (() => {
                       const incomingRideSnapshot: Ride = (acceptedDriverRide || openIncomingRide)!;
                       const isAcceptedCall = Boolean(acceptedDriverRide);
+                      const isMotoSnapshot = normalizeRideCategory(incomingRideSnapshot.category) === 'moto_entrega' || isMotoboy;
+                      const clientTerm = isMotoSnapshot ? 'Cliente' : 'Passageiro';
+                      const pickupTerm = isMotoSnapshot ? 'Coleta' : 'Embarque';
+                      const destTerm = isMotoSnapshot ? 'Entrega' : 'Destino';
                       const incomingPassengerAvatar = isAcceptedCall ? (incomingRideSnapshot.passengerAvatar || '') : '';
-                      const incomingPassengerName = isAcceptedCall ? (incomingRideSnapshot.passengerName || 'Passageiro') : 'Passageiro RACE';
+                      const incomingPassengerName = isAcceptedCall ? (incomingRideSnapshot.passengerName || clientTerm) : `${clientTerm} RACE`;
                       const incomingPassengerPhone = isAcceptedCall ? (incomingRideSnapshot.passengerPhone || '') : '';
                       const incomingPickupAddress = incomingRideSnapshot.pickup?.address || '';
                       const incomingDestAddress = incomingRideSnapshot.destination?.address || '';
@@ -3122,71 +3096,85 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       const isCashCall =
                         incomingRideSnapshot.paymentMethod === 'money' ||
                         incomingRideSnapshot.paymentMethod === 'dinheiro';
+                      const wazeTargetUrl = `https://waze.com/ul?ll=${incomingRideSnapshot.pickup?.lat || -23.0902},${incomingRideSnapshot.pickup?.lng || -47.2182}&navigate=yes`;
 
                       return (
-                        <div className="bg-gradient-to-b from-white via-slate-50 to-slate-100 p-5 sm:p-6 rounded-3xl border-2 border-[#ff6a00] shadow-xl space-y-4">
-                          {/* Banner Destacado para Corrida em DINHEIRO */}
+                        <div className="bg-gradient-to-b from-white via-slate-50 to-slate-100 p-4 sm:p-5 rounded-3xl border-2 border-[#ff6a00] shadow-xl space-y-4 relative">
+                          {/* Banner Destacado para Dinheiro */}
                           {isCashCall && (
-                            <div className="bg-emerald-600 text-white border-2 border-emerald-400 rounded-2xl p-4 text-center shadow-lg space-y-1">
-                              <div className="text-lg sm:text-2xl font-heading font-black uppercase tracking-wider">
+                            <div className="bg-emerald-600 text-white border-2 border-emerald-400 rounded-2xl p-3.5 text-center shadow-lg space-y-0.5">
+                              <div className="text-base sm:text-xl font-heading font-black uppercase tracking-wider">
                                 PAGAMENTO EM DINHEIRO • VOCÊ RECEBE: {formatBRL(incomingDriverEarns)}
                               </div>
-                              <p className="text-sm sm:text-base font-extrabold text-emerald-50">
-                                Confirme o recebimento em espécie no final da corrida
+                              <p className="text-xs sm:text-sm font-extrabold text-emerald-50">
+                                Confirme o recebimento em espécie no final
                               </p>
                             </div>
                           )}
 
-                          {/* Header da Chamada */}
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+                          {/* Header da Chamada com Cancelar pequeno discreto no canto */}
+                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
                             <div className="flex items-center gap-2.5">
-                              <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 radar-pulse" />
+                              <span className="w-3 h-3 rounded-full bg-emerald-500 radar-pulse shrink-0" />
                               <div>
                                 <span className="bg-emerald-600 text-white font-heading font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider shadow-sm">
-                                  {isAcceptedCall ? 'Corrida Aceita! ' : 'Nova corrida! '}
+                                  {isAcceptedCall
+                                    ? isMotoSnapshot ? 'Entrega Aceita! ' : 'Corrida Aceita! '
+                                    : isMotoSnapshot ? 'Nova entrega! ' : 'Nova corrida! '}
                                   VOCÊ RECEBE: {formatBRL(incomingDriverEarns)}
                                 </span>
                                 <p className="text-xs text-slate-500 font-mono font-bold mt-0.5">
-                                  {isCashCall ? 'PAGAMENTO: DINHEIRO • Chamado em tempo real' : 'Chamado em tempo real'}
+                                  {isCashCall ? 'PAGAMENTO: DINHEIRO • Tempo real' : 'Chamado em tempo real'}
                                 </p>
                               </div>
                             </div>
-                            <div className="text-right self-end sm:self-auto space-y-0.5">
-                              <span className="text-[11px] font-heading font-black uppercase text-emerald-700 block">
-                                VOCÊ RECEBE:
-                              </span>
-                              <span className="text-2xl sm:text-3xl font-heading font-black text-[#ff6a00] block">
-                                {formatBRL(incomingDriverEarns)}
-                              </span>
+                            <div className="flex items-center gap-3 self-end sm:self-auto">
+                              <div className="text-right space-y-0.5">
+                                <span className="text-[11px] font-heading font-black uppercase text-emerald-700 block">
+                                  VOCÊ RECEBE:
+                                </span>
+                                <span className="text-xl sm:text-2xl font-heading font-black text-[#ff6a00] block">
+                                  {formatBRL(incomingDriverEarns)}
+                                </span>
+                              </div>
+                              {isAcceptedCall && (
+                                <button
+                                  type="button"
+                                  onClick={() => setIsPortalCancelConfirmOpen(true)}
+                                  className="text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg cursor-pointer shrink-0"
+                                >
+                                  Cancelar
+                                </button>
+                              )}
                             </div>
                           </div>
 
-                          {/* Card do Passageiro (dados pessoais só após aceitar) + Motorista na Chamada */}
-                          <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                            <div className="flex items-center gap-3.5 min-w-0">
+                          {/* Card do Cliente + Condutor */}
+                          <div className="bg-white rounded-2xl p-3.5 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                            <div className="flex items-center gap-3 min-w-0">
                               <div className="relative shrink-0">
                                 {incomingPassengerAvatar ? (
                                   <img
                                     src={incomingPassengerAvatar}
                                     alt={incomingPassengerName}
-                                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-3 border-emerald-500 shadow-md"
+                                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-emerald-500 shadow-md"
                                   />
                                 ) : (
-                                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-emerald-100 text-emerald-800 flex flex-col items-center justify-center font-heading font-black border-3 border-emerald-500 shadow-md">
+                                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-emerald-100 text-emerald-800 flex flex-col items-center justify-center font-heading font-black border-2 border-emerald-500 shadow-md">
                                     {isAcceptedCall ? (
-                                      <span className="text-2xl leading-none">
+                                      <span className="text-xl leading-none">
                                         {incomingPassengerName.trim().charAt(0).toUpperCase()}
                                       </span>
                                     ) : null}
-                                    <User className="w-6 h-6 opacity-80" />
+                                    <User className="w-5 h-5 opacity-80" />
                                   </div>
                                 )}
                               </div>
                               <div className="min-w-0">
                                 <span className="text-[10px] font-mono font-bold text-emerald-700 uppercase tracking-wider block">
-                                  {isAcceptedCall ? 'Passageiro da Corrida' : 'Chamado na Região'}
+                                  {isAcceptedCall ? `${clientTerm} da ${isMotoSnapshot ? 'Entrega' : 'Corrida'}` : 'Chamado na Região'}
                                 </span>
-                                <h5 className="font-heading font-black text-slate-950 text-base sm:text-xl truncate">
+                                <h5 className="font-heading font-black text-slate-950 text-base sm:text-lg truncate">
                                   {incomingPassengerName}
                                 </h5>
                                 {isAcceptedCall && incomingPassengerPhone ? (
@@ -3201,17 +3189,16 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between sm:justify-end gap-3">
-                              {/* Foto redonda do Motorista + Placa do Veículo */}
-                              <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2">
+                            <div className="flex items-center justify-between sm:justify-end gap-2.5">
+                              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-3 py-1.5">
                                 {(currentDriver.avatar || currentUser?.avatar) ? (
                                   <img
                                     src={currentDriver.avatar || currentUser?.avatar}
                                     alt={currentDriver.name}
-                                    className="w-12 h-12 rounded-full object-cover border-2 border-[#ff6a00] shrink-0"
+                                    className="w-10 h-10 rounded-full object-cover border-2 border-[#ff6a00] shrink-0"
                                   />
                                 ) : (
-                                  <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-800 border-2 border-[#ff6a00] shrink-0 flex items-center justify-center font-heading font-black text-lg">
+                                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 border-2 border-[#ff6a00] shrink-0 flex items-center justify-center font-heading font-black text-base">
                                     {(currentDriver.name || 'M').trim().charAt(0).toUpperCase()}
                                   </div>
                                 )}
@@ -3228,12 +3215,12 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               {isAcceptedCall && incomingPassengerPhone && (
                                 <a
                                   href={`https://wa.me/55${incomingPassengerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                    `Olá ${incomingPassengerName}! Sou seu ${conductorLabel.toLowerCase()} da RACE. Recebi sua chamada de corrida e estou a caminho!`
+                                    `Olá ${incomingPassengerName}! Sou seu ${conductorLabel.toLowerCase()} da RACE e estou a caminho!`
                                   )}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="p-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-2xl border border-emerald-300 shadow-sm transition-all active:scale-95 shrink-0"
-                                  title="Ligar ou conversar no WhatsApp com o passageiro"
+                                  className="p-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-2xl border border-emerald-300 shadow-sm transition-all active:scale-95 shrink-0"
+                                  title={`Ligar ou conversar no WhatsApp com o ${clientTerm.toLowerCase()}`}
                                 >
                                   <Phone className="w-5 h-5" />
                                 </a>
@@ -3241,17 +3228,17 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                             </div>
                           </div>
 
-                          {/* Endereço de Início e Chegada */}
+                          {/* Endereço completo de Coleta e Entrega (sem cortar) */}
                           <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3 shadow-xs">
                             <div className="flex items-start gap-3">
                               <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5 border border-emerald-300 shadow-xs">
                                 <MapPin className="w-4 h-4 text-emerald-600" />
                               </div>
-                              <div className="space-y-0.5">
-                                <span className="text-[11px] font-mono font-bold uppercase text-emerald-800 tracking-wider">
-                                  Ponto de Início (Embarque):
+                              <div className="space-y-0.5 min-w-0 flex-1">
+                                <span className="text-[11px] font-mono font-bold uppercase text-emerald-800 tracking-wider block">
+                                  {pickupTerm} (endereço completo):
                                 </span>
-                                <p className="font-heading font-bold text-slate-900 text-sm sm:text-base leading-snug">
+                                <p className="font-heading font-bold text-slate-900 text-sm sm:text-base leading-snug whitespace-normal break-words">
                                   {incomingPickupAddress}
                                 </p>
                               </div>
@@ -3263,11 +3250,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5 border border-amber-300 shadow-xs">
                                 <Navigation className="w-4 h-4 text-[#ff6a00]" />
                               </div>
-                              <div className="space-y-0.5">
-                                <span className="text-[11px] font-mono font-bold uppercase text-amber-800 tracking-wider">
-                                  Ponto de Chegada (Destino):
+                              <div className="space-y-0.5 min-w-0 flex-1">
+                                <span className="text-[11px] font-mono font-bold uppercase text-amber-800 tracking-wider block">
+                                  {destTerm} (endereço completo):
                                 </span>
-                                <p className="font-heading font-bold text-slate-900 text-sm sm:text-base leading-snug">
+                                <p className="font-heading font-bold text-slate-900 text-sm sm:text-base leading-snug whitespace-normal break-words">
                                   {incomingDestAddress}
                                 </p>
                               </div>
@@ -3278,7 +3265,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                           {incomingRideSnapshot.modalityDetails && (
                             <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs sm:text-sm text-slate-900 space-y-1.5 shadow-xs">
                               <span className="text-[11px] font-mono font-black uppercase text-amber-900 block">
-                                Requisitos Confirmados pelo Passageiro
+                                {isMotoSnapshot ? 'Detalhes da Entrega' : 'Requisitos Confirmados'}
                               </span>
                               {normalizeRideCategory(incomingRideSnapshot.category) === 'moto_entrega' ? (
                                 <div className="space-y-1 font-medium">
@@ -3299,10 +3286,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                                     {incomingRideSnapshot.modalityDetails.whoPays === 'destinatario' ? 'Quem recebe' : 'Quem envia'}
                                   </p>
                                 </div>
-                              ) : normalizeRideCategory(incomingRideSnapshot.category) === 'moto_passageiro' ? (
-                                <p className="font-bold text-cyan-900">
-                                  • 1 passageiro • Capacete confirmado • Sem bagagem grande/mala
-                                </p>
                               ) : incomingRideSnapshot.modalityDetails.passengerCount ? (
                                 <p className="font-bold text-slate-900">
                                   • Quantidade de passageiros: {incomingRideSnapshot.modalityDetails.passengerCount}{' '}
@@ -3321,10 +3304,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                               <div className="flex items-center gap-2">
                                 <button
                                   onClick={() => setIsDriverGpsOpen(true)}
-                                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-heading font-black cursor-pointer flex items-center gap-1 shadow-xs"
+                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-heading font-black cursor-pointer flex items-center gap-1 shadow-xs"
                                 >
                                   <Navigation className="w-3.5 h-3.5" />
-                                  <span>Abrir GPS</span>
+                                  <span>Abrir GPS / CHEGUEI</span>
                                 </button>
                                 <button
                                   onClick={() => setAcceptedRideNotice(null)}
@@ -3336,57 +3319,103 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                             </div>
                           )}
 
-                          <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-2">
-                            <button
-                              onClick={() => acceptIncomingRideHandler(incomingRideSnapshot)}
-                              className="w-full sm:flex-1 min-h-[60px] bg-emerald-600 hover:bg-emerald-500 border-2 border-emerald-400 text-white font-heading font-black py-4 rounded-2xl text-base sm:text-lg transition-all cursor-pointer shadow-xl active:scale-95 text-center flex items-center justify-center gap-2 uppercase tracking-wider"
-                            >
-                              <CheckCircle2 className="w-6 h-6 shrink-0" />
-                              <span>
-                                {isCashCall
-                                  ? `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)} • DINHEIRO)`
-                                  : `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)})`}
-                              </span>
-                            </button>
-
-                            {!acceptedDriverRide && (
-                              <button
-                                type="button"
-                                onClick={() => rejectIncomingRideHandler(incomingRideSnapshot)}
-                                className="w-full sm:w-auto min-h-[60px] px-5 py-4 bg-rose-600 hover:bg-rose-500 text-white rounded-2xl text-sm font-heading font-black cursor-pointer border-2 border-rose-400 flex items-center justify-center gap-2 shadow-md uppercase"
-                              >
-                                <XCircle className="w-5 h-5" />
-                                <span>Recusar</span>
-                              </button>
+                          <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+                            {isAcceptedCall ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsDriverGpsOpen(true)}
+                                  className="w-full sm:flex-1 min-h-[54px] bg-emerald-600 hover:bg-emerald-500 border-2 border-emerald-400 text-white font-heading font-black py-3.5 rounded-2xl text-base transition-all cursor-pointer shadow-lg active:scale-95 flex items-center justify-center gap-2 uppercase tracking-wider"
+                                >
+                                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                  <span>ABRIR MAPA E CHEGUEI</span>
+                                </button>
+                                <a
+                                  href={wazeTargetUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full sm:w-auto min-h-[54px] px-5 py-3.5 bg-sky-500 hover:bg-sky-400 text-slate-950 rounded-2xl text-sm font-heading font-black flex items-center justify-center gap-2 shadow-md uppercase"
+                                >
+                                  <Navigation className="w-4 h-4" />
+                                  <span>ABRIR NO WAZE</span>
+                                </a>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => acceptIncomingRideHandler(incomingRideSnapshot)}
+                                  className="w-full sm:flex-1 min-h-[56px] bg-emerald-600 hover:bg-emerald-500 border-2 border-emerald-400 text-white font-heading font-black py-3.5 rounded-2xl text-base sm:text-lg transition-all cursor-pointer shadow-xl active:scale-95 text-center flex items-center justify-center gap-2 uppercase tracking-wider"
+                                >
+                                  <CheckCircle2 className="w-6 h-6 shrink-0" />
+                                  <span>
+                                    {isCashCall
+                                      ? `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)} • DINHEIRO)`
+                                      : `Aceitar (VOCÊ RECEBE: ${formatBRL(incomingDriverEarns)})`}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => rejectIncomingRideHandler(incomingRideSnapshot)}
+                                  className="w-full sm:w-auto min-h-[56px] px-5 py-3.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-2xl text-sm font-heading font-black cursor-pointer flex items-center justify-center gap-2"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                  <span>Recusar</span>
+                                </button>
+                              </>
                             )}
-
-                            <button
-                              type="button"
-                              onClick={() => acceptIncomingRideHandler(incomingRideSnapshot)}
-                              className="w-full sm:w-auto px-4 py-4 bg-slate-950 hover:bg-zinc-800 text-white rounded-2xl text-xs sm:text-sm font-heading font-bold cursor-pointer border border-zinc-800 flex items-center justify-center gap-2 shadow-xs"
-                            >
-                              <Navigation className="w-4 h-4 text-emerald-400" />
-                              <span>GPS</span>
-                            </button>
-
-                            <button
-                              onClick={onOpenSupport}
-                              className="w-full sm:w-auto px-3.5 py-4 bg-white hover:bg-slate-100 text-slate-800 rounded-2xl text-xs sm:text-sm font-bold cursor-pointer border border-slate-300"
-                            >
-                              Suporte RACE
-                            </button>
                           </div>
+
+                          {isPortalCancelConfirmOpen && isAcceptedCall && (
+                            <div className="fixed inset-0 z-[1600] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+                              <div className="w-full max-w-sm bg-white text-slate-950 rounded-3xl border border-slate-200 p-5 shadow-2xl space-y-4">
+                                <h4 className="font-heading font-black text-base text-slate-950">
+                                  {isMotoSnapshot ? 'Cancelar entrega?' : 'Cancelar corrida?'}
+                                </h4>
+                                <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                                  Tem certeza que deseja cancelar este atendimento?
+                                </p>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setIsPortalCancelConfirmOpen(false)}
+                                    className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-bold text-xs cursor-pointer"
+                                  >
+                                    Voltar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setIsPortalCancelConfirmOpen(false);
+                                      if (incomingRideSnapshot.id) {
+                                        updateCorridaStatusSupabase(incomingRideSnapshot.id, 'cancelada').catch(() => {});
+                                      }
+                                      setAcceptedDriverRide(null);
+                                      setIsDriverGpsOpen(false);
+                                      setAcceptedRideNotice('Atendimento cancelado.');
+                                    }}
+                                    className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-heading font-black text-xs cursor-pointer"
+                                  >
+                                    Sim, cancelar
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })()
                   ) : (
                     <div className="text-center py-10 bg-slate-50 rounded-2xl border border-dashed border-slate-300 space-y-2">
-                      <Car className="w-10 h-10 text-emerald-600 mx-auto" />
+                      {isMotoboy ? (
+                        <Bike className="w-10 h-10 text-emerald-600 mx-auto" />
+                      ) : (
+                        <Car className="w-10 h-10 text-emerald-600 mx-auto" />
+                      )}
                       <p className="text-sm font-heading font-black text-slate-800">
-                        Nenhuma corrida ainda
+                        {isMotoboy ? 'Nenhuma entrega ainda' : 'Nenhuma corrida ainda'}
                       </p>
                       <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                        Você está ONLINE e pronto para atender. Assim que um passageiro confirmar uma corrida real no Supabase, o chamado aparecerá aqui.
+                        Você está ONLINE e pronto para atender. Assim que um {isMotoboy ? 'cliente' : 'passageiro'} confirmar no Supabase, o chamado aparecerá aqui.
                       </p>
                     </div>
                   )
@@ -4262,8 +4291,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                           ? 'Motorista Econômico'
                           : currentDriver.category === 'confort'
                           ? 'Motorista Confort'
-                          : currentDriver.category === 'moto_passageiro'
-                          ? 'Motoboy Passageiro'
                           : currentDriver.category === 'moto_entrega'
                           ? 'Motoboy Entregas'
                           : String(currentDriver.category || '').replace('_', ' ')}
@@ -4828,7 +4855,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                     className="bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl transition-all cursor-pointer border border-slate-300"
                   >
                     Ir para Meu Painel{' '}
-                    {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' || isMotoboy
+                    {regCategory === 'moto_entrega' || isMotoboy
                       ? 'Motoboy'
                       : 'Motorista'}
                   </button>
@@ -4990,7 +5017,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         value={regCnh}
                         onChange={(e) => setRegCnh(e.target.value)}
                         placeholder={
-                          regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+                          regCategory === 'moto_entrega'
                             ? 'Ex: 01234567890 - Categoria A (EAR Ativo)'
                             : 'Ex: 01234567890 - Categoria B (EAR Ativo)'
                         }
@@ -5017,7 +5044,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <div className="flex items-center gap-2">
-                      <Car className="w-5 h-5 text-amber-700" />
+                      {regCategory === 'moto_entrega' ? <Bike className="w-5 h-5 text-amber-700" /> : <Car className="w-5 h-5 text-amber-700" />}
                       <h4 className="font-heading font-black text-slate-950 text-base">
                         3. Dados do Veículo & Equipamentos de {selectedGuide.title}
                       </h4>
@@ -5055,7 +5082,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                     <div className="sm:col-span-2">
                       <label className="text-xs sm:text-sm font-bold text-slate-700 mb-1 block">
-                        {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+                        {regCategory === 'moto_entrega'
                           ? 'Modelo da Motocicleta (ex: Honda CG 160 Titan) *'
                           : 'Modelo do Veículo (ex: Toyota Corolla / Onix / Argo) *'}
                       </label>
@@ -5210,7 +5237,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         onChange={(e) =>
                           handleRegDocPhotoUpload(
                             e,
-                            regCategory === 'moto_passageiro' || regCategory === 'moto_entrega'
+                            regCategory === 'moto_entrega'
                               ? 'foto_moto'
                               : 'foto_carro',
                             setRegVehiclePhoto
@@ -5223,14 +5250,14 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         <>
                           <img src={regVehiclePhoto} alt="Veículo" className="w-full h-24 object-cover rounded-xl" />
                           <span className="text-xs font-bold text-emerald-700">
-                            {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' ? 'Foto da Moto ✓' : 'Foto do Carro ✓'}
+                            {regCategory === 'moto_entrega' ? 'Foto da Moto ✓' : 'Foto do Carro ✓'}
                           </span>
                         </>
                       ) : (
                         <>
                           <Camera className="w-5 h-5 text-amber-600" />
                           <span className="text-xs font-bold text-slate-800">
-                            {regCategory === 'moto_passageiro' || regCategory === 'moto_entrega' ? 'Foto da Moto *' : 'Foto do Carro (Frente) *'}
+                            {regCategory === 'moto_entrega' ? 'Foto da Moto *' : 'Foto do Carro (Frente) *'}
                           </span>
                           <span className="text-[11px] text-rose-600 font-bold">Obrigatória</span>
                         </>
@@ -5247,14 +5274,6 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         <div className="bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs sm:text-sm p-3.5 rounded-2xl font-bold flex items-center gap-2">
                           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
                           <span>Seu veículo não atende aos requisitos de Motorista Econômico (mínimo 2015). Escolha outra modalidade ou cadastre outro veículo.</span>
-                        </div>
-                      );
-                    }
-                    if (regCategory === 'moto_passageiro' && y < 2018) {
-                      return (
-                        <div className="bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs sm:text-sm p-3.5 rounded-2xl font-bold flex items-center gap-2">
-                          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
-                          <span>Sua moto não atende aos requisitos de Motoboy Passageiro (mínimo 2018, 150cc+). Escolha outra modalidade ou cadastre outra moto.</span>
                         </div>
                       );
                     }

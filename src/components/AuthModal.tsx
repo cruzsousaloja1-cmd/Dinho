@@ -332,8 +332,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         }
 
         const confirmedAt = new Date().toISOString();
-        const isMotoAuth =
-          createdDriver?.category === 'moto_passageiro' || createdDriver?.category === 'moto_entrega';
+        const isMotoAuth = createdDriver?.category === 'moto_entrega';
         const userTipo = role === 'driver' ? (isMotoAuth ? 'motoboy' : 'driver') : 'passenger';
         const appUser: AppUser = {
           id: '',

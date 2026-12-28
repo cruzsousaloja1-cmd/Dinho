@@ -24,7 +24,6 @@ import confetti from 'canvas-confetti';
 export type CategoryRegisterKey = 
   | 'motorista_economico' 
   | 'motorista_confort' 
-  | 'motoboy_passageiro' 
   | 'motoboy_entregas';
 
 interface CategoryConfig {
@@ -75,21 +74,6 @@ const CATEGORY_CONFIGS: Record<CategoryRegisterKey, CategoryConfig> = {
     modelPlaceholder: 'Ex: Toyota Corolla, Honda Civic, Jeep Compass, VW T-Cross',
     hasYear: true,
     minYear: 2020, // Só aceita 2020+
-    hasTrunkType: false,
-  },
-  motoboy_passageiro: {
-    key: 'motoboy_passageiro',
-    title: 'Motoboy Passageiro',
-    subtitle: 'Moto para levar passageiro rápido',
-    badge: 'R$ 1,80/km • Moto Táxi',
-    badgeColor: 'bg-cyan-950/70 text-cyan-400 border-cyan-800',
-    icon: <Bike className="w-8 h-8 text-cyan-400" />,
-    vehicleCategory: 'moto_passageiro',
-    role: 'motoboy',
-    userTipo: 'motoboy_passageiro',
-    modelLabel: 'MODELO DA MOTO',
-    modelPlaceholder: 'Ex: Honda CG 160 Titan, Yamaha Fazer 250, Honda Bros',
-    hasYear: false,
     hasTrunkType: false,
   },
   motoboy_entregas: {

@@ -25,9 +25,7 @@ export const RatingModal: React.FC<RatingModalProps> = ({
   if (!isOpen || !ride) return null;
 
   const isMoto =
-    ride.category === 'moto_passageiro' ||
     ride.category === 'moto_entrega' ||
-    ride.driver?.category === 'moto_passageiro' ||
     ride.driver?.category === 'moto_entrega';
 
   const driverName = ride.driver?.name || (isMoto ? 'Motoboy RACE' : 'Motorista RACE');
