@@ -254,7 +254,20 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   const [showManeuverPill, setShowManeuverPill] = useState(true);
   const lastSpokenManeuverRef = useRef<string>('');
   const lastGpsSampleRef = useRef<{ lat: number; lng: number; time: number } | null>(null);
+  const latestRealGpsRef = useRef<{ lat: number; lng: number; time: number } | null>(null);
   const lastDbSyncRef = useRef<number>(0);
+  const tripPhaseRef = useRef<DriverTripPhase>(tripPhase);
+  tripPhaseRef.current = tripPhase;
+  const lastDriverCarHtmlRef = useRef<string>('');
+  const lastDriverPickupHtmlRef = useRef<string>('');
+  const lastDriverDestHtmlRef = useRef<string>('');
+
+  const getRideStatusForPhase = (phase: DriverTripPhase): string => {
+    if (phase === 'to_destination') return 'in_progress';
+    if (phase === 'arrived_pickup') return 'driver_arriving';
+    if (phase === 'completed') return 'finalizada';
+    return 'aceita';
+  };
 
   // Confirmação por código de 4 números
   const [fallbackRideCode] = useState<string>(() => generateUniqueRideConfirmationCode());
@@ -322,6 +335,9 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
+    let t1: ReturnType<typeof setTimeout> | null = null;
+    let t2: ReturnType<typeof setTimeout> | null = null;
+
     if (!mapInstanceRef.current) {
       const map = L.map(mapContainerRef.current, {
         center: [startCarLat, startCarLng],
@@ -349,20 +365,23 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
       mapInstanceRef.current = map;
       map.invalidateSize();
-      const t1 = setTimeout(() => map.invalidateSize(), 150);
-      const t2 = setTimeout(() => map.invalidateSize(), 400);
-
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      t1 = setTimeout(() => map.invalidateSize(), 150);
+      t2 = setTimeout(() => map.invalidateSize(), 400);
     }
 
     return () => {
+      if (t1) clearTimeout(t1);
+      if (t2) clearTimeout(t2);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
+      pickupMarkerRef.current = null;
+      destMarkerRef.current = null;
+      carMarkerRef.current = null;
+      routePolylineBorderRef.current = null;
+      routePolylineRef.current = null;
+      nextLegPolylineRef.current = null;
     };
   }, []);
 
@@ -447,8 +466,12 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     });
     if (pickupMarkerRef.current) {
       pickupMarkerRef.current.setLatLng([pickupLat, pickupLng]);
-      pickupMarkerRef.current.setIcon(passengerIcon);
+      if (lastDriverPickupHtmlRef.current !== passengerPinHtml) {
+        lastDriverPickupHtmlRef.current = passengerPinHtml;
+        pickupMarkerRef.current.setIcon(passengerIcon);
+      }
     } else {
+      lastDriverPickupHtmlRef.current = passengerPinHtml;
       pickupMarkerRef.current = L.marker([pickupLat, pickupLng], { icon: passengerIcon }).addTo(map);
     }
 
@@ -468,8 +491,12 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
     });
     if (destMarkerRef.current) {
       destMarkerRef.current.setLatLng([destLat, destLng]);
-      destMarkerRef.current.setIcon(destIcon);
+      if (lastDriverDestHtmlRef.current !== destPinHtml) {
+        lastDriverDestHtmlRef.current = destPinHtml;
+        destMarkerRef.current.setIcon(destIcon);
+      }
     } else {
+      lastDriverDestHtmlRef.current = destPinHtml;
       destMarkerRef.current = L.marker([destLat, destLng], { icon: destIcon }).addTo(map);
     }
 
@@ -549,19 +576,36 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
 
     if (carMarkerRef.current) {
       carMarkerRef.current.setLatLng(carPos);
-      carMarkerRef.current.setIcon(carIcon);
+      if (lastDriverCarHtmlRef.current !== vehicleHtml) {
+        lastDriverCarHtmlRef.current = vehicleHtml;
+        carMarkerRef.current.setIcon(carIcon);
+      }
     } else {
+      lastDriverCarHtmlRef.current = vehicleHtml;
       carMarkerRef.current = L.marker(carPos, { icon: carIcon }).addTo(map);
     }
   }, [carPos, carHeading, speedKmh, driver.vehiclePlate, isMotoboy, isFollowingCar]);
 
-  // 4. Rastreamento EXCLUSIVAMENTE por GPS REAL (sem movimento nem velocidade simulados) + envio para o Supabase
+  // 4. Rastreamento EXCLUSIVAMENTE por GPS REAL (sem movimento nem velocidade simulados) + envio a cada 5s para o Supabase em todas as etapas até finalizar
   useEffect(() => {
     if (tripPhase === 'completed') return;
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setSpeedKmh(0);
       return;
     }
+
+    const pushPositionToDb = (lat: number, lng: number) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) return;
+      lastDbSyncRef.current = Date.now();
+      updateRideDriverPositionSupabase({
+        rideId: effectiveRide.id,
+        driverId: driver.id,
+        driverEmail: driver.email,
+        lat,
+        lng,
+        status: getRideStatusForPhase(tripPhaseRef.current),
+      }).catch(() => {});
+    };
 
     const syncRealPosition = (pos: GeolocationPosition) => {
       const lat = pos.coords.latitude;
@@ -593,23 +637,18 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
         }
       }
       lastGpsSampleRef.current = { lat, lng, time: now };
+      latestRealGpsRef.current = { lat, lng, time: now };
       setCarPos([lat, lng]);
 
-      const tLat = tripPhase === 'to_destination' ? destLat : pickupLat;
-      const tLng = tripPhase === 'to_destination' ? destLng : pickupLng;
+      const phaseNow = tripPhaseRef.current;
+      const tLat = phaseNow === 'to_destination' ? destLat : pickupLat;
+      const tLng = phaseNow === 'to_destination' ? destLng : pickupLng;
       const distKm = calculateDistanceKm(lat, lng, tLat, tLng);
       setDistanceRemainingMeters(Math.max(Math.round(distKm * 1000), 0));
       setSecondsRemaining(Math.max(Math.round((distKm / 0.5) * 60), 60));
 
-      if (now - lastDbSyncRef.current >= 3500) {
-        lastDbSyncRef.current = now;
-        updateRideDriverPositionSupabase({
-          rideId: effectiveRide.id,
-          driverId: driver.id,
-          driverEmail: driver.email,
-          lat,
-          lng,
-        }).catch(() => {});
+      if (now - lastDbSyncRef.current >= 4500) {
+        pushPositionToDb(lat, lng);
       }
     };
 
@@ -621,8 +660,31 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
     );
 
+    // Envio garantido a cada 5s mesmo se o condutor estiver parado aguardando coleta/entrega
+    const syncTimer = setInterval(() => {
+      if (tripPhaseRef.current === 'completed') return;
+      const recent = latestRealGpsRef.current;
+      if (recent && Date.now() - recent.time <= 6000) {
+        if (Date.now() - lastDbSyncRef.current >= 4500) {
+          pushPositionToDb(recent.lat, recent.lng);
+        }
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          syncRealPosition(pos);
+          if (Date.now() - lastDbSyncRef.current >= 4000) {
+            pushPositionToDb(pos.coords.latitude, pos.coords.longitude);
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 8000 }
+      );
+    }, 5000);
+
     return () => {
       navigator.geolocation.clearWatch(watchId);
+      clearInterval(syncTimer);
     };
   }, [tripPhase, effectiveRide.id, driver.id, driver.email, pickupLat, pickupLng, destLat, destLng]);
 
@@ -635,10 +697,20 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
   };
 
   const handleArrivedAtPickup = () => {
+    tripPhaseRef.current = 'arrived_pickup';
     setTripPhase('arrived_pickup');
     if (effectiveRide.id) {
       updateCorridaStatusSupabase(effectiveRide.id, 'driver_arriving').catch(() => {});
     }
+    const gpsNow = latestRealGpsRef.current || { lat: carPos[0], lng: carPos[1] };
+    updateRideDriverPositionSupabase({
+      rideId: effectiveRide.id,
+      driverId: driver.id,
+      driverEmail: driver.email,
+      lat: gpsNow.lat,
+      lng: gpsNow.lng,
+      status: 'driver_arriving',
+    }).catch(() => {});
     if (!isVoiceMuted) {
       speakNavigationInstruction(
         isMotoboy
@@ -737,17 +809,33 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       setCodeSuccessMessage(isMotoboy ? 'Coleta confirmada!' : 'Passageiro confirmado!');
       setWrongAttempts(0);
       setIsCodeModalOpen(false);
+      tripPhaseRef.current = 'to_destination';
       setTripPhase('to_destination');
       setIsFollowingCar(true);
       setCardState('minimized');
       stepRef.current = 0;
       setCurrentStepIndex(0);
-      const distDestKm = calculateDistanceKm(carPos[0], carPos[1], destLat, destLng);
+      const gpsNow = latestRealGpsRef.current || { lat: carPos[0], lng: carPos[1] };
+      const distDestKm = calculateDistanceKm(gpsNow.lat, gpsNow.lng, destLat, destLng);
       setDistanceRemainingMeters(Math.max(Math.round(distDestKm * 1000), destRoute.totalDistanceMeters || 0));
       setSecondsRemaining(Math.max(Math.round((distDestKm / 0.5) * 60), destRoute.totalDurationSeconds || 60));
 
       if (effectiveRide.id) {
         updateCorridaStatusSupabase(effectiveRide.id, 'in_progress').catch(() => {});
+      }
+      updateRideDriverPositionSupabase({
+        rideId: effectiveRide.id,
+        driverId: driver.id,
+        driverEmail: driver.email,
+        lat: gpsNow.lat,
+        lng: gpsNow.lng,
+        status: 'in_progress',
+      }).catch(() => {});
+
+      if (calculateDistanceKm(gpsNow.lat, gpsNow.lng, pickupLat, pickupLng) > 0.1) {
+        fetchRealStreetRoute(gpsNow.lat, gpsNow.lng, destLat, destLng).then((res) => {
+          if (res.coordinates.length > 0) setDestRoute(res);
+        });
       }
 
       if (!isVoiceMuted) {
@@ -788,18 +876,28 @@ export const DriverGpsNavigationModal: React.FC<DriverGpsNavigationModalProps> =
       handleOpenCodeModal();
       return;
     }
+    tripPhaseRef.current = 'to_destination';
     setTripPhase('to_destination');
     setIsFollowingCar(true);
     setCardState('minimized');
     stepRef.current = 0;
     setCurrentStepIndex(0);
-    const distDestKm = calculateDistanceKm(carPos[0], carPos[1], destLat, destLng);
+    const gpsNow = latestRealGpsRef.current || { lat: carPos[0], lng: carPos[1] };
+    const distDestKm = calculateDistanceKm(gpsNow.lat, gpsNow.lng, destLat, destLng);
     setDistanceRemainingMeters(Math.max(Math.round(distDestKm * 1000), destRoute.totalDistanceMeters || 0));
     setSecondsRemaining(Math.max(Math.round((distDestKm / 0.5) * 60), destRoute.totalDurationSeconds || 60));
 
     if (effectiveRide.id) {
       updateCorridaStatusSupabase(effectiveRide.id, 'in_progress').catch(() => {});
     }
+    updateRideDriverPositionSupabase({
+      rideId: effectiveRide.id,
+      driverId: driver.id,
+      driverEmail: driver.email,
+      lat: gpsNow.lat,
+      lng: gpsNow.lng,
+      status: 'in_progress',
+    }).catch(() => {});
 
     if (!isVoiceMuted) {
       speakNavigationInstruction(

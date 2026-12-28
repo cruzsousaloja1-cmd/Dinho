@@ -163,7 +163,8 @@ export type RideStatus =
   | 'completed' 
   | 'finalizada'
   | 'cancelled'
-  | 'cancelada';
+  | 'cancelada'
+  | 'expirada';
 
 export interface RideModalityDetails {
   passengerCount?: number;

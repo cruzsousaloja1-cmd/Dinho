@@ -40,6 +40,7 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
   const destMarkerRef = useRef<L.Marker | null>(null);
   const routePolylineBorderRef = useRef<L.Polyline | null>(null);
   const routePolylineRef = useRef<L.Polyline | null>(null);
+  const lastFittedBoundsKeyRef = useRef<string>('');
 
   // Centro fixo oficial: Indaiatuba-SP
   const defaultCenter = INDAIATUBA_CENTER_COORDS;
@@ -277,7 +278,11 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
         pickupMarkerRef.current.setLatLng([pickup.lat, pickup.lng]);
       }
       if (!destination) {
-        map.setView([pickup.lat, pickup.lng], 16, { animate: true });
+        const singleKey = `pickup:${pickup.lat.toFixed(4)},${pickup.lng.toFixed(4)}`;
+        if (lastFittedBoundsKeyRef.current !== singleKey) {
+          lastFittedBoundsKeyRef.current = singleKey;
+          map.setView([pickup.lat, pickup.lng], 16, { animate: true });
+        }
       }
     } else if (pickupMarkerRef.current) {
       pickupMarkerRef.current.remove();
@@ -352,8 +357,12 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
         }).addTo(map);
       }
 
-      const bounds = L.latLngBounds(routePoints);
-      map.fitBounds(bounds, { padding: [50, 50] });
+      const routeKey = `route:${pickup.lat.toFixed(4)},${pickup.lng.toFixed(4)}->${destination.lat.toFixed(4)},${destination.lng.toFixed(4)}:${isSearchingStatus ? 's' : 'a'}`;
+      if (lastFittedBoundsKeyRef.current !== routeKey) {
+        lastFittedBoundsKeyRef.current = routeKey;
+        const bounds = L.latLngBounds(routePoints);
+        map.fitBounds(bounds, { padding: [50, 50] });
+      }
     } else {
       if (routePolylineBorderRef.current) {
         routePolylineBorderRef.current.remove();
@@ -364,7 +373,7 @@ export const MapRealtime: React.FC<MapRealtimeProps> = ({
         routePolylineRef.current = null;
       }
     }
-  }, [pickup, destination, rideStatus]);
+  }, [pickup?.lat, pickup?.lng, destination?.lat, destination?.lng, rideStatus]);
 
   const handleCenterOnUser = () => {
     if (!mapInstanceRef.current) return;

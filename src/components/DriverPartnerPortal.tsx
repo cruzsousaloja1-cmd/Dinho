@@ -4,7 +4,7 @@ import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCod
 import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin, isAppUserMotoboy } from '../services/userService';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, updateDriverOnlineStatusDetailedSupabase, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
+import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, updateDriverOnlineStatusDetailedSupabase, updateRideDriverPositionSupabase, isSearchingRideExpired, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
 import {
   calculateRideSplitForDriver,
   getDriverEarningsStatusText,
@@ -339,6 +339,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   const driverWaitingMapRef = useRef<HTMLDivElement>(null);
   const driverWaitingMapInstanceRef = useRef<L.Map | null>(null);
   const driverMarkerRef = useRef<L.Marker | null>(null);
+  const latestOnlineGpsRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
   const [driverCurrentLat, setDriverCurrentLat] = useState<number>(currentDriver.lat || -23.0902);
   const [driverCurrentLng, setDriverCurrentLng] = useState<number>(currentDriver.lng || -47.2182);
 
@@ -370,6 +371,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
 
     const updateMarker = (lat: number, lng: number) => {
       if (!map) return;
+      if (driverMarkerRef.current) {
+        driverMarkerRef.current.setLatLng([lat, lng]);
+        return;
+      }
       const markerHtml = isMotoboy
         ? `<div style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.45));">
             <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
@@ -389,12 +394,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         iconAnchor: isMotoboy ? [20, 20] : [16, 16],
       });
 
-      if (!driverMarkerRef.current) {
-        driverMarkerRef.current = L.marker([lat, lng], { icon }).addTo(map);
-      } else {
-        driverMarkerRef.current.setLatLng([lat, lng]);
-        driverMarkerRef.current.setIcon(icon);
-      }
+      driverMarkerRef.current = L.marker([lat, lng], { icon }).addTo(map);
     };
 
     updateMarker(driverCurrentLat, driverCurrentLng);
@@ -403,6 +403,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
+        latestOnlineGpsRef.current = { lat, lng, ts: Date.now() };
         setDriverCurrentLat(lat);
         setDriverCurrentLng(lng);
         updateMarker(lat, lng);
@@ -411,7 +412,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         }
       },
       () => {},
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
     ) : null;
 
     return () => {
@@ -421,31 +422,63 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     };
   }, [isOnline, acceptedDriverRide, isMotoboy]);
 
+  // Salva localização real a cada 5 segundos enquanto ONLINE no radar
   useEffect(() => {
     if (!isOnline) return;
-    const interval = setInterval(async () => {
+    const persistPosition = (lat: number, lng: number) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) return;
+      setDriverCurrentLat(lat);
+      setDriverCurrentLng(lng);
+      if (acceptedDriverRide?.id) {
+        const stLower = String(acceptedDriverRide.status || '').toLowerCase();
+        const safeStageStatus =
+          stLower === 'in_progress' || stLower === 'em_andamento'
+            ? 'in_progress'
+            : stLower === 'driver_arriving' || stLower === 'chegou_coleta'
+            ? 'driver_arriving'
+            : 'aceita';
+        updateRideDriverPositionSupabase({
+          rideId: acceptedDriverRide.id,
+          driverId: currentDriver.id,
+          driverEmail: currentDriver.email,
+          lat,
+          lng,
+          status: safeStageStatus,
+        }).catch(() => {});
+      } else {
+        updateDriverOnlineStatusDetailedSupabase({
+          id: currentDriver.id,
+          email: currentDriver.email,
+          status: 'online',
+          lat,
+          lng,
+          approvalStatus: currentDriver.approvalStatus,
+          documentosAceitos: currentDriver.documentosAceitos,
+        }).catch(() => {});
+      }
+    };
+
+    const interval = setInterval(() => {
+      const recent = latestOnlineGpsRef.current;
+      if (recent && Date.now() - recent.ts <= 6000) {
+        persistPosition(recent.lat, recent.lng);
+        return;
+      }
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
-            setDriverCurrentLat(lat);
-            setDriverCurrentLng(lng);
-            updateDriverOnlineStatusDetailedSupabase({
-              id: currentDriver.id,
-              email: currentDriver.email,
-              status: 'online',
-              lat,
-              lng,
-            }).catch(() => {});
+            latestOnlineGpsRef.current = { lat, lng, ts: Date.now() };
+            persistPosition(lat, lng);
           },
           () => {},
-          { enableHighAccuracy: true, timeout: 10000 }
+          { enableHighAccuracy: true, maximumAge: 3000, timeout: 8000 }
         );
       }
-    }, 12000);
+    }, 5000);
     return () => clearInterval(interval);
-  }, [isOnline, currentDriver.id, currentDriver.email]);
+  }, [isOnline, currentDriver.id, currentDriver.email, currentDriver.approvalStatus, currentDriver.documentosAceitos, acceptedDriverRide?.id, acceptedDriverRide?.status]);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [isSoundPermissionPromptOpen, setIsSoundPermissionPromptOpen] = useState(false);
   const [isLowVolumeWarning, setIsLowVolumeWarning] = useState(() => isAudioBlockedOrLowVolume());
@@ -678,7 +711,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   // Ouvindo em tempo real via Supabase Realtime ('corridas') + fallback polling 3s enquanto o condutor está ONLINE
   const isSearchingRideStatus = (st?: string) => {
     const s = String(st || '').toLowerCase().trim();
-    return s === 'pendente' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
+    return s === 'pendente' || s === 'aguardando' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
   };
 
   const getRideUniqueKey = (r: Ride) =>
@@ -689,13 +722,30 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     return normalizeRideCategory(r.category) === normalizeRideCategory(currentDriver.category);
   };
 
+  const isValidFreshSearchingRide = (r: Ride | null): r is Ride => {
+    if (!r) return false;
+    if (!isSearchingRideStatus(r.status)) return false;
+    if (r.driver?.email || r.driver?.id) return false;
+    if (isSearchingRideExpired(r)) return false;
+    if (!isRidePaidOrConfirmedCash(r)) return false;
+    if (!doesRideMatchDriverCategory(r)) return false;
+    if (dismissedRideIdsRef.current.has(getRideUniqueKey(r))) return false;
+    return true;
+  };
+
   const handleNewOrFoundRide = (candidate: Ride | null) => {
     if (!candidate) return;
-    if (!isSearchingRideStatus(candidate.status)) return;
-    if (!isRidePaidOrConfirmedCash(candidate)) return;
-    if (!doesRideMatchDriverCategory(candidate)) return;
+    if (isSearchingRideStatus(candidate.status) && isSearchingRideExpired(candidate)) {
+      if (candidate.id && /^\d+$/.test(String(candidate.id))) {
+        updateCorridaStatusSupabase(candidate.id, 'expirada').catch(() => {});
+      }
+      setCloudSearchingRide((curr) =>
+        curr && candidate.id && String(curr.id) === String(candidate.id) ? null : curr
+      );
+      return;
+    }
+    if (!isValidFreshSearchingRide(candidate)) return;
     const key = getRideUniqueKey(candidate);
-    if (dismissedRideIdsRef.current.has(key)) return;
 
     setCloudSearchingRide(candidate);
 
@@ -710,6 +760,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       return;
     }
     let mounted = true;
+    // Ao ficar ONLINE, limpa qualquer chamada antiga em memória antes de buscar novas
+    setCloudSearchingRide(null);
 
     const safeHandleRide = (candidate: Ride | null) => {
       if (!mounted) return;
@@ -722,7 +774,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       },
       onUpdate: (updRide) => {
         if (!mounted) return;
-        if (isSearchingRideStatus(updRide.status)) {
+        if (isSearchingRideStatus(updRide.status) && !updRide.driver?.email && !updRide.driver?.id && !isSearchingRideExpired(updRide)) {
           safeHandleRide(updRide);
           return;
         }
@@ -740,14 +792,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       try {
         const list = await getSearchingCorridasSupabase(currentDriver.category);
         if (!mounted) return;
-        const firstOpen =
-          list.find(
-            (r) =>
-              isSearchingRideStatus(r.status) &&
-              isRidePaidOrConfirmedCash(r) &&
-              doesRideMatchDriverCategory(r) &&
-              !dismissedRideIdsRef.current.has(getRideUniqueKey(r))
-          ) || null;
+        const firstOpen = list.find((r) => isValidFreshSearchingRide(r)) || null;
         if (firstOpen) {
           safeHandleRide(firstOpen);
         } else {
@@ -1537,10 +1582,13 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     const nextStatusStr: 'online' | 'offline' = nextStatus ? 'online' : 'offline';
     if (!nextStatus) {
       stopIncomingCallRingtone();
+      setCloudSearchingRide(null);
       setOnlineSyncDiagnostic({
         synced: true,
         statusText: 'ONLINE SALVO NO BANCO: OFFLINE',
       });
+    } else {
+      setCloudSearchingRide(null);
     }
     setIsOnline(nextStatus);
     onUpdateDriver({
@@ -2056,20 +2104,40 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   };
 
   const activePropSearchingRide =
-    activeRide &&
-    isSearchingRideStatus(activeRide.status) &&
-    isRidePaidOrConfirmedCash(activeRide) &&
-    doesRideMatchDriverCategory(activeRide) &&
-    !dismissedRideIdsRef.current.has(getRideUniqueKey(activeRide))
-      ? activeRide
+    activeRide && isValidFreshSearchingRide(activeRide) ? activeRide : null;
+
+  const validCloudSearchingRide =
+    cloudSearchingRide && isValidFreshSearchingRide(cloudSearchingRide)
+      ? cloudSearchingRide
       : null;
 
   const openIncomingRide: Ride | null =
     isOnline && isApprovedDriver && !acceptedDriverRide
-      ? (activePropSearchingRide || cloudSearchingRide)
+      ? (activePropSearchingRide || validCloudSearchingRide)
       : null;
 
   const openIncomingRideKey = openIncomingRide ? getRideUniqueKey(openIncomingRide) : null;
+
+  // Expira chamada em exibição no radar assim que completar 2 minutos sem aceite
+  useEffect(() => {
+    if (!openIncomingRide) return;
+    const createdMs = Date.parse(openIncomingRide.createdAt || '');
+    if (!Number.isFinite(createdMs)) return;
+    const remainingMs = createdMs + 2 * 60 * 1000 - Date.now();
+    const expireCallNow = () => {
+      stopIncomingCallRingtone();
+      if (openIncomingRide.id && /^\d+$/.test(String(openIncomingRide.id))) {
+        updateCorridaStatusSupabase(openIncomingRide.id, 'expirada').catch(() => {});
+      }
+      setCloudSearchingRide(null);
+    };
+    if (remainingMs <= 0) {
+      expireCallNow();
+      return;
+    }
+    const timer = setTimeout(expireCallNow, remainingMs + 150);
+    return () => clearTimeout(timer);
+  }, [openIncomingRide?.id, openIncomingRide?.createdAt]);
 
   useEffect(() => {
     if (!openIncomingRideKey) {

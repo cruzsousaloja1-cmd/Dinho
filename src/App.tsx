@@ -101,6 +101,9 @@ import {
   deductPassengerCreditSupabase,
   syncDriverWalletSaldoSupabase,
   ensureUserReferralCodeSupabase,
+  RIDE_SEARCH_EXPIRATION_MS,
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY,
   supabase,
   withPhotoCacheBuster
 } from './supabase';
@@ -172,7 +175,8 @@ export default function App() {
     activeRideStatusLower !== 'completed' &&
     activeRideStatusLower !== 'finalizada' &&
     activeRideStatusLower !== 'cancelled' &&
-    activeRideStatusLower !== 'cancelada';
+    activeRideStatusLower !== 'cancelada' &&
+    activeRideStatusLower !== 'expirada';
 
   const getTabPanelProps = (tab: TabType) => {
     let isActive = activeTab === tab;
@@ -647,7 +651,7 @@ export default function App() {
       setActiveRide((curr) => {
         if (!curr) return null;
         const currSt = String(curr.status || '').toLowerCase();
-        if (currSt === 'cancelled' || currSt === 'cancelada') return null;
+        if (currSt === 'cancelled' || currSt === 'cancelada' || currSt === 'expirada') return null;
         const match = list.find(
           (r) =>
             (curr.id && r.id && String(r.id) === String(curr.id)) ||
@@ -655,7 +659,7 @@ export default function App() {
         );
         if (match) {
           const matchSt = String(match.status || '').toLowerCase();
-          if (matchSt === 'cancelled' || matchSt === 'cancelada') {
+          if (matchSt === 'cancelled' || matchSt === 'cancelada' || matchSt === 'expirada') {
             return null;
           }
           if (
@@ -902,14 +906,15 @@ export default function App() {
 
   // Motoristas trabalham livres sem bloqueio de taxa semanal (modelo 15% Race / 85% motorista)
 
-  // Realtime Supabase ('corridas') + Polling em tempo real enquanto houver corrida ativa
+  // Realtime Supabase ('corridas') + Polling em tempo real enquanto houver corrida ativa (para tudo ao finalizar/cancelar/expirar)
   useEffect(() => {
     const curSt = String(activeRide?.status || '').toLowerCase();
     const isTerminal =
       curSt === 'completed' ||
       curSt === 'finalizada' ||
       curSt === 'cancelled' ||
-      curSt === 'cancelada';
+      curSt === 'cancelada' ||
+      curSt === 'expirada';
     if (!activeRide || isTerminal) return;
 
     const isSearching =
@@ -922,6 +927,8 @@ export default function App() {
     let isMounted = true;
     let handledAccept = !isSearching;
     let trackedStage = curSt;
+    const parsedCreatedMs = Date.parse(activeRide.createdAt || '');
+    const searchCreatedMs = Number.isFinite(parsedCreatedMs) ? parsedCreatedMs : Date.now();
 
     const normalizeStage = (rawStatus: string): string => {
       const s = String(rawStatus || '').toLowerCase();
@@ -930,6 +937,14 @@ export default function App() {
       if (s === 'finalizada' || s === 'completed') return 'completed';
       if (s === 'accepted' || s === 'aceita' || s === 'driver_assigned') return 'aceita';
       return s;
+    };
+
+    const getStageRank = (stage: string): number => {
+      if (stage === 'completed') return 4;
+      if (stage === 'in_progress') return 3;
+      if (stage === 'driver_arriving') return 2;
+      if (stage === 'aceita') return 1;
+      return 0;
     };
 
     const isGenericDName = (n?: string) => {
@@ -943,6 +958,33 @@ export default function App() {
         s === 'motoboy' ||
         s === 'motoboy entregas' ||
         s === 'driver'
+      );
+    };
+
+    const expireSearchingRideLocally = () => {
+      if (!isMounted || handledAccept) return;
+      handledAccept = true;
+      cancelVoiceSpeech();
+      const targetId = activeRide.id ? String(activeRide.id) : '';
+      if (targetId && /^\d+$/.test(targetId)) {
+        updateCorridaStatusSupabase(targetId, 'expirada').catch(() => false);
+      }
+      setRidesHistory((prev) =>
+        prev.map((r) =>
+          (targetId && String(r.id) === targetId) ||
+          (activeRide.confirmationCode && r.confirmationCode === activeRide.confirmationCode)
+            ? { ...r, status: 'expirada' }
+            : r
+        )
+      );
+      setActiveRide(null);
+      setIsFullMapOpen(false);
+      setIsCancelConfirmOpen(false);
+      setDriverPosition(undefined);
+      triggerPush(
+        '⏱️ Chamada Expirada',
+        'Nenhum condutor aceitou em 2 minutos. Você pode chamar novamente agora.',
+        'ride'
       );
     };
 
@@ -961,8 +1003,23 @@ export default function App() {
 
       const rawSt = String(latestRide.status || '').toLowerCase();
 
-      if (rawSt === 'cancelled' || rawSt === 'cancelada') {
+      if (rawSt === 'cancelled' || rawSt === 'cancelada' || rawSt === 'expirada') {
         cancelVoiceSpeech();
+        if (rawSt === 'expirada') {
+          setRidesHistory((prev) =>
+            prev.map((r) =>
+              (latestRide.id && String(r.id) === String(latestRide.id)) ||
+              (activeRide.confirmationCode && r.confirmationCode === activeRide.confirmationCode)
+                ? { ...r, status: 'expirada' }
+                : r
+            )
+          );
+          triggerPush(
+            '⏱️ Chamada Expirada',
+            'Nenhum condutor aceitou em 2 minutos. Você pode chamar novamente agora.',
+            'ride'
+          );
+        }
         setActiveRide(null);
         setIsFullMapOpen(false);
         setIsCancelConfirmOpen(false);
@@ -970,7 +1027,13 @@ export default function App() {
         return;
       }
 
-      const nextStage = normalizeStage(rawSt);
+      const incomingStage = rawSt ? normalizeStage(rawSt) : normalizeStage(trackedStage);
+      const currentNormalized = normalizeStage(trackedStage);
+      const nextStage =
+        getStageRank(incomingStage) >= getStageRank(currentNormalized)
+          ? incomingStage
+          : currentNormalized;
+
       const isPostAcceptStage =
         nextStage === 'aceita' ||
         nextStage === 'driver_arriving' ||
@@ -1240,19 +1303,83 @@ export default function App() {
             null;
         }
         if (latestRide) {
+          const latestNorm = normalizeStage(String(latestRide.status || ''));
+          const isStillSearchingInDb =
+            latestNorm === 'pendente' ||
+            latestNorm === 'aguardando' ||
+            latestNorm === 'searching' ||
+            latestNorm === 'procurando' ||
+            latestNorm === 'procurando_motorista';
+          if (isSearching && isStillSearchingInDb && Date.now() - searchCreatedMs >= RIDE_SEARCH_EXPIRATION_MS) {
+            expireSearchingRideLocally();
+            return;
+          }
           await applyLatestRideUpdate(latestRide);
+          return;
+        }
+        if (isSearching && !handledAccept && Date.now() - searchCreatedMs >= RIDE_SEARCH_EXPIRATION_MS) {
+          expireSearchingRideLocally();
         }
       } catch {}
     };
 
     checkAccepted();
     const interval = setInterval(checkAccepted, isSearching ? 2500 : 3000);
+    let expirationTimeout: ReturnType<typeof setTimeout> | null = null;
+    if (isSearching) {
+      const remainingMs = Math.max(0, searchCreatedMs + RIDE_SEARCH_EXPIRATION_MS - Date.now());
+      expirationTimeout = setTimeout(() => {
+        checkAccepted();
+      }, remainingMs + 250);
+    }
+
+    let sessionAccessToken = SUPABASE_ANON_KEY;
+    if (isSearching) {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (data?.session?.access_token) {
+            sessionAccessToken = data.session.access_token;
+          }
+        })
+        .catch(() => {});
+    }
+
+    const handleCloseSearchingTab = () => {
+      if (!isSearching || handledAccept) return;
+      const rid = activeRide.id ? String(activeRide.id) : '';
+      if (rid && /^\d+$/.test(rid)) {
+        try {
+          fetch(`${SUPABASE_URL}/rest/v1/corridas?id=eq.${encodeURIComponent(rid)}`, {
+            method: 'PATCH',
+            keepalive: true,
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${sessionAccessToken}`,
+              'Content-Type': 'application/json',
+              Prefer: 'return=minimal',
+            },
+            body: JSON.stringify({ status: 'cancelada' }),
+          }).catch(() => {});
+        } catch {}
+      }
+    };
+    if (isSearching && typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', handleCloseSearchingTab);
+      window.addEventListener('pagehide', handleCloseSearchingTab);
+    }
+
     return () => {
       isMounted = false;
       unsubscribeRealtime();
       clearInterval(interval);
+      if (expirationTimeout) clearTimeout(expirationTimeout);
+      if (isSearching && typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', handleCloseSearchingTab);
+        window.removeEventListener('pagehide', handleCloseSearchingTab);
+      }
     };
-  }, [activeRide?.id, activeRide?.status, activeRide?.confirmationCode, currentUser?.id, currentUser?.email]);
+  }, [activeRide?.id, activeRide?.status, activeRide?.confirmationCode, activeRide?.createdAt, currentUser?.id, currentUser?.email]);
 
   // Hidrata automaticamente fotos do motorista e passageiro direto do Supabase sempre que abrir a chamada/corrida
   useEffect(() => {

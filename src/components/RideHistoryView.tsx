@@ -50,7 +50,7 @@ const isRideCompleted = (status?: string) => {
 
 const isRideCancelled = (status?: string) => {
   const st = String(status || '').toLowerCase().trim();
-  return st === 'cancelled' || st === 'cancelada';
+  return st === 'cancelled' || st === 'cancelada' || st === 'expirada';
 };
 
 export const RideHistoryView: React.FC<RideHistoryViewProps> = ({

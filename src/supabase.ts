@@ -7514,6 +7514,23 @@ export async function fetchUsuarioPhotoByIdentity(params: {
   };
 }
 
+export const RIDE_SEARCH_EXPIRATION_MS = 2 * 60 * 1000;
+
+export function isSearchingRideExpired(
+  rideOrCreatedAt?: { createdAt?: string; status?: string } | string | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!rideOrCreatedAt) return false;
+  const createdStr =
+    typeof rideOrCreatedAt === 'string'
+      ? rideOrCreatedAt
+      : rideOrCreatedAt.createdAt;
+  if (!createdStr) return false;
+  const ts = Date.parse(createdStr);
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts > RIDE_SEARCH_EXPIRATION_MS;
+}
+
 function isSearchingStatusValue(status?: string): boolean {
   const s = String(status || '').toLowerCase().trim();
   return s === 'pendente' || s === 'aguardando' || s === 'procurando' || s === 'searching' || s === 'procurando_motorista';
@@ -7545,7 +7562,7 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
   const needsHydration = rides.some((r) => {
     if (isSearchingStatusValue(r.status)) return false;
     const st = String(r.status || '').toLowerCase();
-    const isActiveTrip = st !== 'completed' && st !== 'finalizada' && st !== 'cancelled' && st !== 'cancelada';
+    const isActiveTrip = st !== 'completed' && st !== 'finalizada' && st !== 'cancelled' && st !== 'cancelada' && st !== 'expirada';
     const missingPassenger = !r.passengerAvatar || !r.passengerPhone;
     const missingDriver = Boolean(
       r.driver && (!r.driver.avatar || !r.driver.vehiclePlate || !r.driver.vehicleModel || !r.driver.phone || isActiveTrip)
@@ -7669,6 +7686,14 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
         r.driver?.name ||
         (normalizeRideCategory(r.category) === 'moto_entrega' ? 'Motoboy' : 'Motorista');
 
+      const hasCorridaDriverCoords =
+        Boolean(r.driver) &&
+        typeof r.driver!.lat === 'number' &&
+        typeof r.driver!.lng === 'number' &&
+        r.driver!.lat !== 0 &&
+        r.driver!.lng !== 0 &&
+        (Math.abs(r.driver!.lat - -23.0842) > 0.00001 || Math.abs(r.driver!.lng - -47.2118) > 0.00001);
+
       const hydratedDriver = r.driver
         ? {
             ...r.driver,
@@ -7680,8 +7705,8 @@ export async function hydrateRidesWithUserPhotosSupabase(rides: Ride[]): Promise
             vehicleColor: r.driver.vehicleColor || dRow?.cor || (isCallerPassenger && cp?.vehicleColor) || '',
             vehicleYear: r.driver.vehicleYear || Number(dRow?.ano) || (isCallerPassenger && cp?.vehicleYear) || 2023,
             rating: r.driver.rating || (typeof dRow?.rating === 'number' ? dRow.rating : 0) || (isCallerPassenger && cp?.rating) || 0,
-            lat: liveDriverLat ?? r.driver.lat,
-            lng: liveDriverLng ?? r.driver.lng,
+            lat: hasCorridaDriverCoords ? r.driver.lat : liveDriverLat ?? r.driver.lat,
+            lng: hasCorridaDriverCoords ? r.driver.lng : liveDriverLng ?? r.driver.lng,
           }
         : undefined;
 
@@ -7791,7 +7816,7 @@ function ensureSharedCorridasChannel() {
             l.onUpdate?.(
               {
                 id: String(p.id),
-                status: p.status || 'aceita',
+                ...(p.status ? { status: p.status } : {}),
                 driver: p.driver || {
                   id: String(p.driverId || ''),
                   email: p.driverEmail || '',
@@ -8101,7 +8126,7 @@ export async function getSearchingCorridasSupabase(driverCategory?: string): Pro
       return [];
     }
 
-    const statusList = ['pendente', 'procurando', 'searching', 'procurando_motorista'];
+    const statusList = ['pendente', 'aguardando', 'procurando', 'searching', 'procurando_motorista'];
     const categoryMatches = driverCategory ? getCategoryMatchValues(driverCategory) : null;
 
     let query = supabase
@@ -8131,10 +8156,22 @@ export async function getSearchingCorridasSupabase(driverCategory?: string): Pro
     }
 
     if (!rows || !Array.isArray(rows)) return [];
-    return (rows as SupabaseCorridaRow[])
-      .map(mapSupabaseCorridaToRide)
-      .filter((r) => isRidePaidOrConfirmedCash(r))
-      .map(maskUnacceptedRidePassengerData);
+    const nowMs = Date.now();
+    const mapped = (rows as SupabaseCorridaRow[]).map(mapSupabaseCorridaToRide);
+    const freshOpenRides: Ride[] = [];
+    for (const r of mapped) {
+      if (!isSearchingStatusValue(r.status)) continue;
+      if (r.driver?.email || r.driver?.id) continue;
+      if (isSearchingRideExpired(r, nowMs)) {
+        if (r.id && /^\d+$/.test(String(r.id))) {
+          updateCorridaStatusSupabase(r.id, 'expirada').catch(() => {});
+        }
+        continue;
+      }
+      if (!isRidePaidOrConfirmedCash(r)) continue;
+      freshOpenRides.push(maskUnacceptedRidePassengerData(r));
+    }
+    return freshOpenRides;
   } catch {
     return [];
   }
@@ -8326,7 +8363,7 @@ export async function updateRideDriverPositionSupabase(params: {
   }
   broadcastCorridaEvent('corrida_localizacao', {
     id: params.rideId ? String(params.rideId) : '',
-    status: params.status || 'aceita',
+    ...(params.status ? { status: params.status } : {}),
     driverId: params.driverId ? String(params.driverId) : '',
     driverEmail: (params.driverEmail || '').toLowerCase().trim(),
     lat: params.lat,
@@ -8378,7 +8415,8 @@ export async function updateCorridaStatusSupabase(
       .update(updatePayload)
       .eq('id', Number(rideId));
     if (!error) {
-      if (status === 'cancelada' || status === 'cancelled') {
+      const lowSt = String(status || '').toLowerCase().trim();
+      if (lowSt === 'cancelada' || lowSt === 'cancelled' || lowSt === 'expirada') {
         broadcastCorridaEvent('corrida_cancelada', {
           id: Number(rideId),
           status,

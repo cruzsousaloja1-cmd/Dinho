@@ -114,6 +114,13 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
 
   const hasInitialFitBoundsRef = useRef(false);
   const prevRealDriverPosRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
+  const lastRouteCalcRef = useRef<{ lat: number; lng: number; stage: string; targetKey: string } | null>(null);
+  const onlineDriversRef = useRef<Driver[]>(onlineDrivers);
+  onlineDriversRef.current = onlineDrivers;
+  const lastPickupHtmlRef = useRef<string>('');
+  const lastDestHtmlRef = useRef<string>('');
+  const lastDriverHtmlRef = useRef<string>('');
+  const onlineMarkersHtmlRef = useRef<{ [key: string]: string }>({});
   const [fallbackConfirmationCode] = useState<string>(() => generateUniqueRideConfirmationCode());
   const displayConfirmationCode = activeRide?.confirmationCode || fallbackConfirmationCode;
   const [copiedRideCode, setCopiedRideCode] = useState(false);
@@ -377,9 +384,9 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
     }
   }, [isAccepted, isRideFinished]);
 
-  // 1. Busca rota real pelas ruas via OSRM SOMENTE depois que motorista aceitar (coleta ou entrega conforme fase)
+  // 1. Busca rota real pelas ruas via OSRM SOMENTE depois que motorista aceitar e somente quando andar > 100m ou mudar etapa
   useEffect(() => {
-    if (!isAccepted) return;
+    if (!isAccepted || isRideFinished) return;
     let active = true;
     const originLat =
       driverPosition && driverPosition.lat !== 0 ? driverPosition.lat : startCarLat;
@@ -389,26 +396,37 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       isRideInProgress && destination?.lat ? destination.lat : pLat;
     const targetLng =
       isRideInProgress && destination?.lng ? destination.lng : pLng;
+    const stage = isRideInProgress ? 'to_destination' : 'to_pickup';
+    const targetKey = `${Number(targetLat).toFixed(5)},${Number(targetLng).toFixed(5)}`;
 
+    const prevCalc = lastRouteCalcRef.current;
+    const shouldRecalculate =
+      !prevCalc ||
+      prevCalc.stage !== stage ||
+      prevCalc.targetKey !== targetKey ||
+      calculateDistanceKm(originLat, originLng, prevCalc.lat, prevCalc.lng) > 0.1;
+
+    if (!shouldRecalculate) return;
+
+    lastRouteCalcRef.current = { lat: originLat, lng: originLng, stage, targetKey };
     fetchRealStreetRoute(originLat, originLng, targetLat, targetLng).then((res) => {
       if (active && res.coordinates.length > 0) {
         setRouteData(res);
-        setDistanceRemainingMeters((prev) =>
-          prev > 0 ? prev : res.totalDistanceMeters
-        );
-        setSecondsRemaining((prev) =>
-          prev > 0 ? prev : res.totalDurationSeconds
-        );
+        setDistanceRemainingMeters(res.totalDistanceMeters);
+        setSecondsRemaining(res.totalDurationSeconds);
       }
     });
     return () => {
       active = false;
     };
-  }, [isAccepted, isRideInProgress, startCarLat, startCarLng, pLat, pLng, destination?.lat, destination?.lng]);
+  }, [isAccepted, isRideInProgress, isRideFinished, driverPosition?.lat, driverPosition?.lng, startCarLat, startCarLng, pLat, pLng, destination?.lat, destination?.lng]);
 
-  // 2. Inicializa Leaflet com movimento 100% livre (dragging, touchZoom, scrollWheelZoom, doubleClickZoom, zoomControl)
+  // 2. Inicializa Leaflet uma única vez sem recriar o mapa a cada atualização
   useEffect(() => {
     if (!mapContainerRef.current) return;
+
+    let t1: ReturnType<typeof setTimeout> | null = null;
+    let t2: ReturnType<typeof setTimeout> | null = null;
 
     if (!mapInstanceRef.current) {
       const map = L.map(mapContainerRef.current, {
@@ -438,20 +456,24 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
 
       // Invalida o tamanho imediatamente e em intervalos para garantir renderização perfeita
       map.invalidateSize();
-      const t1 = setTimeout(() => map.invalidateSize(), 150);
-      const t2 = setTimeout(() => map.invalidateSize(), 400);
-
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      t1 = setTimeout(() => map.invalidateSize(), 150);
+      t2 = setTimeout(() => map.invalidateSize(), 400);
     }
 
     return () => {
+      if (t1) clearTimeout(t1);
+      if (t2) clearTimeout(t2);
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
+      driverMarkerRef.current = null;
+      pickupMarkerRef.current = null;
+      destMarkerRef.current = null;
+      routePolylineRef.current = null;
+      fullPolylineRef.current = null;
+      onlineMarkersRef.current = {};
+      onlineMarkersHtmlRef.current = {};
     };
   }, []);
 
@@ -471,7 +493,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       }
       if (!hasInitialFitBoundsRef.current) {
         hasInitialFitBoundsRef.current = true;
-        const activeOnline = onlineDrivers.filter((d) => d.status === 'online');
+        const activeOnline = onlineDriversRef.current.filter((d) => d.status === 'online');
         if (activeOnline.length > 0) {
           const searchPoints: [number, number][] = [[pLat, pLng]];
           activeOnline.forEach((d) => {
@@ -511,7 +533,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       }).addTo(map);
     }
 
-    // Mostra o percurso inteiro [origem, destino] 1 vez só após aceite; depois o usuário movimenta livremente
+    // Mostra o percurso inteiro [origem, destino] 1 vez só após aceite; depois não muda zoom/centro sozinho
     if (!hasInitialFitBoundsRef.current) {
       hasInitialFitBoundsRef.current = true;
       const boundsPoints: [number, number][] = [
@@ -528,7 +550,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
         animate: true,
       });
     }
-  }, [isAccepted, routeData, pLat, pLng, destination, onlineDrivers]);
+  }, [isAccepted, routeData, pLat, pLng, destination]);
 
   // 4. Marcador de Embarque (Pino de Localização estilo GPS, sem bolinhas)
   useEffect(() => {
@@ -547,18 +569,29 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       </div>
     `;
 
-    const passengerIcon = L.divIcon({
-      className: 'passenger-pin-marker',
-      html: passengerHtml,
-      iconSize: [36, 44],
-      iconAnchor: [18, 38],
-    });
-
     if (pickupMarkerRef.current) {
       pickupMarkerRef.current.setLatLng([pLat, pLng]);
-      pickupMarkerRef.current.setIcon(passengerIcon);
+      if (lastPickupHtmlRef.current !== passengerHtml) {
+        lastPickupHtmlRef.current = passengerHtml;
+        pickupMarkerRef.current.setIcon(
+          L.divIcon({
+            className: 'passenger-pin-marker',
+            html: passengerHtml,
+            iconSize: [36, 44],
+            iconAnchor: [18, 38],
+          })
+        );
+      }
     } else {
-      pickupMarkerRef.current = L.marker([pLat, pLng], { icon: passengerIcon }).addTo(map);
+      lastPickupHtmlRef.current = passengerHtml;
+      pickupMarkerRef.current = L.marker([pLat, pLng], {
+        icon: L.divIcon({
+          className: 'passenger-pin-marker',
+          html: passengerHtml,
+          iconSize: [36, 44],
+          iconAnchor: [18, 38],
+        }),
+      }).addTo(map);
     }
 
     // Marcador de Destino / Entrega (se informado)
@@ -570,20 +603,32 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
           </div>
         </div>
       `;
-      const destIcon = L.divIcon({
-        className: 'dest-pin-marker',
-        html: destHtml,
-        iconSize: [70, 26],
-        iconAnchor: [35, 13],
-      });
       if (destMarkerRef.current) {
         destMarkerRef.current.setLatLng([destination.lat, destination.lng]);
-        destMarkerRef.current.setIcon(destIcon);
+        if (lastDestHtmlRef.current !== destHtml) {
+          lastDestHtmlRef.current = destHtml;
+          destMarkerRef.current.setIcon(
+            L.divIcon({
+              className: 'dest-pin-marker',
+              html: destHtml,
+              iconSize: [70, 26],
+              iconAnchor: [35, 13],
+            })
+          );
+        }
       } else {
-        destMarkerRef.current = L.marker([destination.lat, destination.lng], { icon: destIcon }).addTo(map);
+        lastDestHtmlRef.current = destHtml;
+        destMarkerRef.current = L.marker([destination.lat, destination.lng], {
+          icon: L.divIcon({
+            className: 'dest-pin-marker',
+            html: destHtml,
+            iconSize: [70, 26],
+            iconAnchor: [35, 13],
+          }),
+        }).addTo(map);
       }
     }
-  }, [pLat, pLng, destination, isMotoboy]);
+  }, [pLat, pLng, destination?.lat, destination?.lng, isMotoboy]);
 
   // 5A. MODO PROCURANDO: Mostrar TODOS os motoristas online PARADOS, sem movimento e sem carro andando sozinho
   useEffect(() => {
@@ -595,6 +640,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       Object.keys(onlineMarkersRef.current).forEach((key) => {
         onlineMarkersRef.current[key].remove();
         delete onlineMarkersRef.current[key];
+        delete onlineMarkersHtmlRef.current[key];
       });
       return;
     }
@@ -656,18 +702,29 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
           </div>
         </div>`;
 
-      const icon = L.divIcon({
-        className: 'online-stationary-driver',
-        html: staticHtml,
-        iconSize: [44, 56],
-        iconAnchor: [22, 22],
-      });
-
       if (onlineMarkersRef.current[key]) {
         onlineMarkersRef.current[key].setLatLng(pos);
-        onlineMarkersRef.current[key].setIcon(icon);
+        if (onlineMarkersHtmlRef.current[key] !== staticHtml) {
+          onlineMarkersHtmlRef.current[key] = staticHtml;
+          onlineMarkersRef.current[key].setIcon(
+            L.divIcon({
+              className: 'online-stationary-driver',
+              html: staticHtml,
+              iconSize: [44, 56],
+              iconAnchor: [22, 22],
+            })
+          );
+        }
       } else {
-        onlineMarkersRef.current[key] = L.marker(pos, { icon }).addTo(map);
+        onlineMarkersHtmlRef.current[key] = staticHtml;
+        onlineMarkersRef.current[key] = L.marker(pos, {
+          icon: L.divIcon({
+            className: 'online-stationary-driver',
+            html: staticHtml,
+            iconSize: [44, 56],
+            iconAnchor: [22, 22],
+          }),
+        }).addTo(map);
       }
     });
 
@@ -675,6 +732,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       if (!keepKeys.has(key)) {
         onlineMarkersRef.current[key].remove();
         delete onlineMarkersRef.current[key];
+        delete onlineMarkersHtmlRef.current[key];
       }
     });
   }, [isSearching, onlineDrivers]);
@@ -688,6 +746,7 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
       if (driverMarkerRef.current) {
         driverMarkerRef.current.remove();
         driverMarkerRef.current = null;
+        lastDriverHtmlRef.current = '';
       }
       return;
     }
@@ -759,8 +818,12 @@ export const FullMapView: React.FC<FullMapViewProps> = ({
 
     if (driverMarkerRef.current) {
       driverMarkerRef.current.setLatLng(carPos);
-      driverMarkerRef.current.setIcon(carIcon);
+      if (lastDriverHtmlRef.current !== vehicleHtml) {
+        lastDriverHtmlRef.current = vehicleHtml;
+        driverMarkerRef.current.setIcon(carIcon);
+      }
     } else {
+      lastDriverHtmlRef.current = vehicleHtml;
       driverMarkerRef.current = L.marker(carPos, { icon: carIcon }).addTo(map);
     }
   }, [isAccepted, carPos, carHeading, speedKmh, effectiveDriver.vehiclePlate, isMotoboy]);
