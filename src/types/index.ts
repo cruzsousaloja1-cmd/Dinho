@@ -196,7 +196,7 @@ export interface Ride {
   creditUsed?: number;
   driverEarnings: number; // 85% do valor da corrida
   platformFee: number;    // Taxa da plataforma
-  paymentMethod: 'pix' | 'credit_card' | 'race_pay' | 'money' | 'dinheiro';
+  paymentMethod: 'pix' | 'credit_card' | 'cartao' | 'race_pay' | 'money' | 'dinheiro' | 'nao_informado';
   paymentStatus: 'pending' | 'paid';
   asaasPaymentId?: string;
   asaasStatus?: 'PENDING' | 'RECEIVED' | 'CONFIRMED' | 'OVERDUE' | 'REFUNDED';
@@ -207,6 +207,7 @@ export interface Ride {
   createdAt: string;
   completedAt?: string;
   repassado?: boolean;
+  comissaoRecebida?: boolean;
   ratingGivenToDriver?: number;
   ratingComment?: string;
   issueComment?: string;

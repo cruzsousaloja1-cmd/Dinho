@@ -86,6 +86,7 @@ import {
   ensureUserReferralCodeSupabase,
   fixUserReferralAdminSupabase,
   markReferralBonusPaidByAdminSupabase,
+  markCashCommissionReceivedSupabase,
   deleteUserCompleteAdminSupabase,
   SELF_ADMIN_DELETE_ERROR,
   FIXED_ADM_REFERRAL_CODE,
@@ -95,6 +96,16 @@ import {
   DriverApplicationRecord,
   SupabasePagamentoRow
 } from '../supabase';
+import {
+  formatPaymentMethodLabel,
+  isCashPaymentMethod as isCashPaymentShared,
+  isDigitalPixOrCardPaymentMethod as isDigitalPaymentShared,
+  isFinalizedRideStatus,
+  getRideCashSplit,
+  getNextFridaySettlementInfo,
+  extractPaidCashCommissionRideIds,
+  buildWhatsAppDebtChargeUrl,
+} from '../services/settlementService';
 import { 
   getAsaasFinancialSummary, 
   AsaasBalanceInfo
@@ -642,6 +653,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const pendingWithdrawals = withdrawalsList.filter((w) => w.status === 'pending');
 
+  // Acerto de Sexta - Comissão em Dinheiro a Receber (por condutor)
+  const [cashSettlementFilter, setCashSettlementFilter] = useState<'pendente' | 'pago'>('pendente');
+  const [expandedCashDriverKey, setExpandedCashDriverKey] = useState<string | null>(null);
+  const [confirmCashReceiptTarget, setConfirmCashReceiptTarget] = useState<{
+    key: string;
+    driverId?: string;
+    driverEmail?: string;
+    driverName: string;
+    ridesCount: number;
+    rideIds: string[];
+    amount: number;
+    dueDateLabel: string;
+  } | null>(null);
+  const [isSavingCashReceipt, setIsSavingCashReceipt] = useState(false);
+
   const handlePayWithdrawal = (withdrawalId: string, driverName: string, netAmount: number) => {
     markWithdrawalAsPaid(withdrawalId);
     setWithdrawalsList(getWithdrawals());
@@ -840,12 +866,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const formatRidePaymentLabel = (method?: string) => {
-    const m = String(method || '').toLowerCase().trim();
-    if (m === 'pix') return 'PIX';
-    if (m === 'credit_card' || m === 'card' || m === 'cartao' || m === 'cartão') return 'Cartão';
-    if (m === 'race_pay') return 'Race Pay';
-    if (m === 'money' || m === 'dinheiro' || m === 'cash') return 'Dinheiro';
-    return method ? method.toUpperCase() : 'PIX';
+    return formatPaymentMethodLabel(method);
   };
 
   const formatRideStatusInfo = (status?: string) => {
@@ -2600,49 +2621,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     passengerBonusesAdmin.length >= creditedPassengerCount && passengerBonusesAdmin.length > 0
       ? passengerBonusesAdmin.reduce((acc, p) => acc + Number(p.valor || PASSENGER_REFERRAL_BONUS_AMOUNT), 0)
       : Number((creditedPassengerCount * PASSENGER_REFERRAL_BONUS_AMOUNT).toFixed(2));
-  const isFinalizedCorrida = (r: Ride): boolean => {
-    const st = String(r.status || '').toLowerCase().trim();
-    return st === 'finalizada' || st === 'completed';
-  };
-  const isCashCorrida = (r: Ride): boolean => {
-    const pm = String(r.paymentMethod || '').toLowerCase().trim();
-    return pm === 'dinheiro' || pm === 'money' || pm === 'cash';
-  };
-  const isAsaasDigitalCorrida = (r: Ride): boolean => {
-    if (isCashCorrida(r)) return false;
-    const pm = String(r.paymentMethod || '').toLowerCase().trim();
-    return (
-      pm === 'pix' ||
-      pm === 'credit_card' ||
-      pm === 'card' ||
-      pm === 'cartao' ||
-      pm === 'cartão'
-    );
-  };
-  const getCorridaFinancialSplit = (r: Ride) => {
-    const total = Number(Number(r.price || 0).toFixed(2));
-    const fallbackSplit = calculateRideSplitForDriver(total, r.driver, r.createdAt);
-    const storedFee =
-      typeof r.platformFee === 'number' && r.platformFee > 0
-        ? Number(r.platformFee.toFixed(2))
-        : 0;
-    const storedNet =
-      typeof r.driverEarnings === 'number' && r.driverEarnings > 0
-        ? Number(r.driverEarnings.toFixed(2))
-        : 0;
-    if (storedFee > 0 && storedNet > 0 && Math.abs(storedFee + storedNet - total) <= 0.03) {
-      return {
-        total,
-        commission15: storedFee,
-        driverNet85: storedNet,
-      };
-    }
-    return {
-      total,
-      commission15: fallbackSplit.platformFee,
-      driverNet85: fallbackSplit.driverEarnings,
-    };
-  };
+  const isFinalizedCorrida = (r: Ride): boolean => isFinalizedRideStatus(r.status);
+  const isCashCorrida = (r: Ride): boolean => isCashPaymentShared(r.paymentMethod);
+  const isAsaasDigitalCorrida = (r: Ride): boolean => isDigitalPaymentShared(r.paymentMethod);
+  const getCorridaFinancialSplit = (r: Ride) => getRideCashSplit(r);
   const isSameLocalDay = (isoDate?: string, refDate: Date = new Date()): boolean => {
     if (!isoDate) return false;
     const d = new Date(isoDate);
@@ -2691,9 +2673,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .toFixed(2)
   );
 
+  const paidCashCommissionRideIds = extractPaidCashCommissionRideIds(
+    supabasePagamentos,
+    supabaseCorridas
+  );
   const finalizedCashCorridas = finalizedCorridas.filter(isCashCorrida);
+  const unpaidFinalizedCashCorridas = finalizedCashCorridas.filter(
+    (r) => !paidCashCommissionRideIds.has(String(r.id))
+  );
   const cashCommission15Receivable = Number(
-    finalizedCashCorridas
+    unpaidFinalizedCashCorridas
       .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
       .toFixed(2)
   );
@@ -3338,7 +3327,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {formatBRL(cashCommission15Receivable)}
               </div>
               <p className="text-[11px] text-amber-900/90 font-semibold pt-1">
-                15% das {finalizedCashCorridas.length} finalizada(s) em dinheiro (condutor recebeu em mãos e deve à RACE)
+                15% das {unpaidFinalizedCashCorridas.length} pendente(s) em dinheiro (condutor recebeu em mãos e deve à RACE)
               </p>
             </div>
 
@@ -3358,6 +3347,529 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
           </div>
+
+          {/* SEÇÃO COMISSÃO A RECEBER - ACERTO DE SEXTA, POR CONDUTOR (DINHEIRO) */}
+          {(() => {
+            interface DriverCashGroup {
+              key: string;
+              driverId: string;
+              driverEmail: string;
+              name: string;
+              avatar: string;
+              plate: string;
+              categoryLabel: string;
+              whatsapp: string;
+              unpaidRides: Ride[];
+              paidRides: Ride[];
+            }
+
+            const groupsMap = new Map<string, DriverCashGroup>();
+
+            const findMatchedUser = (ride: Ride) => {
+              const dEmail = String(ride.driver?.email || '').trim().toLowerCase();
+              const dId = String(ride.driver?.id || '').trim();
+              const dName = String(ride.driver?.name || '').trim().toLowerCase();
+              return (
+                approvedOverviewDrivers.find(
+                  (u) =>
+                    (dEmail && u.email?.toLowerCase() === dEmail) ||
+                    (dId && String(u.id) === dId) ||
+                    (dName && u.name?.toLowerCase() === dName)
+                ) ||
+                parsedUsers.find(
+                  (u) =>
+                    !u.isPassenger &&
+                    ((dEmail && u.email?.toLowerCase() === dEmail) ||
+                      (dId && String(u.id) === dId) ||
+                      (dName && u.name?.toLowerCase() === dName))
+                )
+              );
+            };
+
+            for (const ride of finalizedCashCorridas) {
+              const matched = findMatchedUser(ride);
+              const dEmail = String(ride.driver?.email || matched?.email || '').trim().toLowerCase();
+              const dId = String(ride.driver?.id || matched?.id || '').trim();
+              const dName = String(ride.driver?.name || matched?.name || 'Condutor').trim();
+              const groupKey = dEmail
+                ? `em:${dEmail}`
+                : dId
+                ? `id:${dId}`
+                : `nm:${dName.toLowerCase()}`;
+
+              let group = groupsMap.get(groupKey);
+              if (!group) {
+                const rawPhone =
+                  ride.driver?.phone ||
+                  (matched?.phone && matched.phone !== 'Não informado' ? matched.phone : '') ||
+                  matched?.raw?.whatsapp ||
+                  matched?.raw?.celular ||
+                  '';
+                const plate = (
+                  ride.driver?.vehiclePlate ||
+                  matched?.plate ||
+                  matched?.raw?.placa ||
+                  ''
+                )
+                  .toString()
+                  .toUpperCase()
+                  .trim();
+                const avatar = ride.driver?.avatar || matched?.avatar || '';
+                const categoryLabel = getCategoryDisplayLabel(
+                  ride.driver?.category || matched?.raw?.categoria || ride.category
+                );
+
+                group = {
+                  key: groupKey,
+                  driverId: dId,
+                  driverEmail: dEmail,
+                  name: dName,
+                  avatar,
+                  plate,
+                  categoryLabel,
+                  whatsapp: rawPhone,
+                  unpaidRides: [],
+                  paidRides: [],
+                };
+                groupsMap.set(groupKey, group);
+              }
+
+              if (paidCashCommissionRideIds.has(String(ride.id))) {
+                group.paidRides.push(ride);
+              } else {
+                group.unpaidRides.push(ride);
+              }
+            }
+
+            const allGroups = Array.from(groupsMap.values());
+            const pendingGroups = allGroups
+              .filter((g) => g.unpaidRides.length > 0)
+              .sort((a, b) => {
+                const aDebt = a.unpaidRides.reduce(
+                  (acc, r) => acc + getCorridaFinancialSplit(r).commission15,
+                  0
+                );
+                const bDebt = b.unpaidRides.reduce(
+                  (acc, r) => acc + getCorridaFinancialSplit(r).commission15,
+                  0
+                );
+                return bDebt - aDebt;
+              });
+            const paidGroups = allGroups.filter(
+              (g) => g.unpaidRides.length === 0 && g.paidRides.length > 0
+            );
+            const visibleGroups =
+              cashSettlementFilter === 'pendente' ? pendingGroups : paidGroups;
+
+            return (
+              <div className="bg-white border-2 border-amber-400/80 rounded-3xl p-4 sm:p-6 shadow-md space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                  <div>
+                    <h4 className="font-heading font-black text-slate-950 text-base sm:text-lg flex items-center gap-2">
+                      <Banknote className="w-5 h-5 text-amber-700 shrink-0" />
+                      <span>Comissão a Receber • Acerto de Sexta (Dinheiro)</span>
+                    </h4>
+                    <p className="text-xs text-slate-600 font-medium mt-0.5">
+                      Agrupado por condutor (somente finalizadas em dinheiro). Semana fecha quinta 23:59, acerto sexta.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setCashSettlementFilter('pendente')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-heading font-black border transition-all cursor-pointer ${
+                        cashSettlementFilter === 'pendente'
+                          ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Pendentes ({pendingGroups.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCashSettlementFilter('pago')}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-heading font-black border transition-all cursor-pointer ${
+                        cashSettlementFilter === 'pago'
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      Pagos ({paidGroups.length})
+                    </button>
+                  </div>
+                </div>
+
+                {visibleGroups.length === 0 ? (
+                  <div className="bg-slate-50 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-xs sm:text-sm text-slate-600 font-medium">
+                    {cashSettlementFilter === 'pendente'
+                      ? 'Nenhuma comissão em dinheiro pendente de recebimento no momento.'
+                      : 'Nenhum acerto em dinheiro marcado como pago ainda.'}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {visibleGroups.map((group) => {
+                      const isPending = group.unpaidRides.length > 0;
+                      const activeRides = isPending ? group.unpaidRides : group.paidRides;
+                      const ridesCount = activeRides.length;
+                      const totalCommission = Number(
+                        activeRides
+                          .reduce((acc, r) => acc + getCorridaFinancialSplit(r).commission15, 0)
+                          .toFixed(2)
+                      );
+                      const fridayInfo = getNextFridaySettlementInfo(activeRides);
+                      const isExpanded = expandedCashDriverKey === group.key;
+                      const waUrl = buildWhatsAppDebtChargeUrl({
+                        phone: group.whatsapp,
+                        driverName: group.name,
+                        totalOwed: totalCommission,
+                        ridesCount,
+                        dueDateLabel: fridayInfo.settlementFridayLabel,
+                      });
+
+                      return (
+                        <div
+                          key={group.key}
+                          className={`rounded-2xl border-2 transition-all overflow-hidden ${
+                            isPending
+                              ? 'bg-amber-50/40 border-amber-300'
+                              : 'bg-emerald-50/40 border-emerald-300'
+                          }`}
+                        >
+                          {/* Cabeçalho clicável do condutor */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              setExpandedCashDriverKey(isExpanded ? null : group.key)
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setExpandedCashDriverKey(isExpanded ? null : group.key);
+                              }
+                            }}
+                            className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 cursor-pointer hover:bg-white/60 transition-colors"
+                          >
+                            <div className="flex items-start sm:items-center gap-3 min-w-0">
+                              {group.avatar ? (
+                                <img
+                                  src={group.avatar}
+                                  alt={group.name}
+                                  className="w-12 h-12 rounded-full object-cover border-2 border-amber-500 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-full bg-slate-950 text-amber-300 flex items-center justify-center font-heading font-black text-base border-2 border-amber-500 shrink-0">
+                                  {(group.name || 'C').trim().charAt(0).toUpperCase()}
+                                </div>
+                              )}
+
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-heading font-black text-slate-950 text-sm sm:text-base">
+                                    {group.name}
+                                  </span>
+                                  {group.plate && (
+                                    <span className="text-[11px] font-mono font-black bg-white text-slate-900 px-2 py-0.5 rounded border border-slate-300 uppercase">
+                                      {group.plate}
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] font-bold bg-slate-200 text-slate-800 px-2 py-0.5 rounded">
+                                    {group.categoryLabel}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-mono font-black px-2.5 py-0.5 rounded-full border uppercase ${
+                                      isPending
+                                        ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                        : 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                    }`}
+                                  >
+                                    {isPending ? 'PENDENTE' : 'PAGO'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-slate-600 font-medium">
+                                  <span>
+                                    WhatsApp:{' '}
+                                    <strong className="text-slate-900">
+                                      {group.whatsapp || 'Não informado'}
+                                    </strong>
+                                  </span>
+                                  <span>&bull;</span>
+                                  <span>
+                                    Corridas em dinheiro:{' '}
+                                    <strong className="text-slate-950">{ridesCount}</strong>
+                                  </span>
+                                  <span>&bull;</span>
+                                  <span>
+                                    Próxima sexta:{' '}
+                                    <strong className="text-amber-900">
+                                      {fridayInfo.settlementFridayLabel}
+                                    </strong>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-amber-200/70">
+                              <div className="text-left sm:text-right">
+                                <span className="text-[10px] font-mono font-bold uppercase text-slate-500 block">
+                                  {isPending ? 'Total Devedor (15%)' : 'Total Recebido (15%)'}
+                                </span>
+                                <span
+                                  className={`text-xl font-heading font-black ${
+                                    isPending ? 'text-rose-700' : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {formatBRL(totalCommission)}
+                                </span>
+                              </div>
+
+                              <div
+                                className="flex items-center gap-2 flex-wrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {isPending && (
+                                  <>
+                                    <a
+                                      href={waUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs inline-flex items-center gap-1.5 shadow-xs transition-all"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      <span>COBRAR NO WHATSAPP</span>
+                                    </a>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmCashReceiptTarget({
+                                          key: group.key,
+                                          driverId: group.driverId,
+                                          driverEmail: group.driverEmail,
+                                          driverName: group.name,
+                                          ridesCount,
+                                          rideIds: activeRides.map((r) => String(r.id)),
+                                          amount: totalCommission,
+                                          dueDateLabel: fridayInfo.settlementFridayLabel,
+                                        })
+                                      }
+                                      className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-amber-300 font-heading font-black text-xs inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-all"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                                      <span>MARCAR RECEBIDO</span>
+                                    </button>
+                                  </>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedCashDriverKey(isExpanded ? null : group.key)
+                                  }
+                                  className="px-2.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-heading font-black text-xs inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span>{isExpanded ? 'Ocultar corridas' : `Ver ${ridesCount} corrida(s)`}</span>
+                                  <ChevronRight
+                                    className={`w-3.5 h-3.5 transition-transform ${
+                                      isExpanded ? 'rotate-90' : ''
+                                    }`}
+                                  />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Detalhamento das corridas em dinheiro ao tocar no condutor */}
+                          {isExpanded && (
+                            <div className="bg-white border-t border-amber-200 p-3.5 sm:p-4 space-y-2.5">
+                              <div className="flex items-center justify-between text-xs text-slate-500 font-bold">
+                                <span>Corridas em dinheiro ({activeRides.length})</span>
+                                <span>Semana fecha quinta {fridayInfo.closeThursdayLabel} 23:59 • Acerto sexta {fridayInfo.settlementFridayLabel}</span>
+                              </div>
+                              <div className="space-y-2">
+                                {activeRides.map((r) => {
+                                  const sp = getCorridaFinancialSplit(r);
+                                  const dt = (r.completedAt || r.createdAt)
+                                    ? new Date(r.completedAt || r.createdAt).toLocaleString('pt-BR', {
+                                        day: '2-digit',
+                                        month: '2-digit',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : '-';
+                                  return (
+                                    <div
+                                      key={`cash-item-${r.id}`}
+                                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="space-y-0.5 min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <span className="font-mono font-bold text-slate-600">{dt}</span>
+                                          <span className="text-slate-400">&bull;</span>
+                                          <span className="font-bold text-slate-950">
+                                            Cliente: {r.passengerName || 'Cliente'}
+                                          </span>
+                                        </div>
+                                        <p className="text-slate-700 truncate">
+                                          <strong>Coleta:</strong> {r.pickup?.address || '-'}
+                                        </p>
+                                        <p className="text-slate-600 truncate">
+                                          <strong>Entrega/Destino:</strong> {r.destination?.address || '-'}
+                                        </p>
+                                      </div>
+
+                                      <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center sm:text-right shrink-0 bg-white p-2 rounded-xl border border-slate-200">
+                                        <div>
+                                          <span className="text-[10px] text-slate-500 uppercase font-bold block">Total</span>
+                                          <span className="font-heading font-black text-slate-950">{formatBRL(sp.total)}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] text-rose-700 uppercase font-bold block">Comissão 15%</span>
+                                          <span className="font-heading font-black text-rose-700">{formatBRL(sp.commission15)}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] text-emerald-700 uppercase font-bold block">Líquido 85%</span>
+                                          <span className="font-heading font-black text-emerald-700">{formatBRL(sp.driverNet85)}</span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Modal de Confirmação MARCAR RECEBIDO */}
+                {confirmCashReceiptTarget && (
+                  <div className="fixed inset-0 z-[1400] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+                    <div className="bg-white border-2 border-slate-900 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                        <h4 className="font-heading font-black text-slate-950 text-base sm:text-lg">
+                          Confirmar Recebimento
+                        </h4>
+                        <button
+                          type="button"
+                          disabled={isSavingCashReceipt}
+                          onClick={() => setConfirmCashReceiptTarget(null)}
+                          className="text-slate-400 hover:text-slate-800 p-1 cursor-pointer"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-2 text-sm text-slate-700">
+                        <p>
+                          Confirmar que você recebeu a comissão em dinheiro de{' '}
+                          <strong className="text-slate-950">{confirmCashReceiptTarget.driverName}</strong>?
+                        </p>
+                        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 space-y-1 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-600 font-bold">Corridas em dinheiro:</span>
+                            <strong className="text-slate-950">{confirmCashReceiptTarget.ridesCount}</strong>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-600 font-bold">Vencimento:</span>
+                            <strong className="text-slate-950">Sexta {confirmCashReceiptTarget.dueDateLabel}</strong>
+                          </div>
+                          <div className="flex justify-between pt-1 border-t border-amber-200 text-sm">
+                            <span className="text-amber-950 font-black">Valor Recebido (15%):</span>
+                            <strong className="text-emerald-700 font-heading font-black">
+                              {formatBRL(confirmCashReceiptTarget.amount)}
+                            </strong>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          O condutor sairá da lista de pendentes e as corridas continuarão salvas no histórico normalmente.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={isSavingCashReceipt}
+                          onClick={() => setConfirmCashReceiptTarget(null)}
+                          className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-heading font-bold text-xs sm:text-sm cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingCashReceipt}
+                          onClick={async () => {
+                            const target = confirmCashReceiptTarget;
+                            if (!target) return;
+                            setIsSavingCashReceipt(true);
+                            try {
+                              const res = await markCashCommissionReceivedSupabase({
+                                driverId: target.driverId,
+                                driverEmail: target.driverEmail,
+                                driverName: target.driverName,
+                                rideIds: target.rideIds,
+                                amount: target.amount,
+                                weekClosingDate: target.dueDateLabel,
+                                markedByAdminEmail: currentUser?.email,
+                              });
+                              if (!res.success) {
+                                showToast(`Erro ao marcar recebimento: ${res.error || 'tente novamente'}`);
+                                return;
+                              }
+                              const paidSet = new Set(target.rideIds);
+                              setSupabaseCorridas((prev) =>
+                                prev.map((r) =>
+                                  paidSet.has(String(r.id)) ? { ...r, comissaoRecebida: true } : r
+                                )
+                              );
+                              setSupabasePagamentos((prev) => [
+                                {
+                                  id: `local-cash-${Date.now()}`,
+                                  id_motorista: target.driverId,
+                                  nome_motorista: target.driverName,
+                                  email_motorista: target.driverEmail,
+                                  valor: target.amount,
+                                  tipo: 'comissao_dinheiro_recebida',
+                                  status: 'pago',
+                                  data: new Date().toISOString(),
+                                  chave_pix: 'ACERTO_DINHEIRO_SEXTA',
+                                  comprovante_url: JSON.stringify({
+                                    kind: 'comissao_dinheiro_recebida',
+                                    rideIds: target.rideIds,
+                                  }),
+                                },
+                                ...prev,
+                              ]);
+                              setConfirmCashReceiptTarget(null);
+                              setExpandedCashDriverKey(null);
+                              showToast(
+                                `✅ Comissão de ${formatBRL(target.amount)} (${target.driverName}) marcada como recebida!`
+                              );
+                            } finally {
+                              setIsSavingCashReceipt(false);
+                            }
+                          }}
+                          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-black text-xs sm:text-sm inline-flex items-center gap-1.5 shadow cursor-pointer disabled:opacity-60"
+                        >
+                          {isSavingCashReceipt ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4" />
+                          )}
+                          <span>{isSavingCashReceipt ? 'Salvando...' : 'Confirmar Recebimento'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* LISTA DAS CORRIDAS FINALIZADAS NO ADM FINANCEIRO */}
           <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-md space-y-4">

@@ -19,6 +19,10 @@ import {
   REFERRAL_BONUS_AMOUNT,
   REFERRAL_REQUIRED_RIDES,
 } from './services/promoService';
+import {
+  normalizePaymentMethodValue,
+  serializePaymentMethodForDb,
+} from './services/settlementService';
 
 export const SUPABASE_URL = 'https://catljaosibqsqexzkrrv.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_FLS7sl0xEJ2StmxWfsJQ3Q_y_GiYKoM';
@@ -1786,6 +1790,8 @@ export interface SupabaseCorridaRow {
   comissao_race?: number;
   repassado?: boolean;
   repasse_pago?: boolean;
+  comissao_recebida?: boolean;
+  comissao_recebida_em?: string;
 }
 
 export interface SupabasePagamentoRow {
@@ -2706,8 +2712,8 @@ export async function finalizeCorridaSupabase(
   }
 
   const nowIso = new Date().toISOString();
-  const rawPayment = String(params.formaPagamento || 'pix').toLowerCase().trim();
-  const isCash = rawPayment === 'dinheiro' || rawPayment === 'money';
+  const serializedPay = serializePaymentMethodForDb(params.formaPagamento);
+  const isCash = serializedPay === 'dinheiro';
 
   const updatePayload: Record<string, any> = {
     status: 'finalizada',
@@ -2719,8 +2725,10 @@ export async function finalizeCorridaSupabase(
     finalizada_em: nowIso,
     data_finalizacao: nowIso,
     updated_at: nowIso,
-    forma_pagamento: isCash ? 'dinheiro' : rawPayment,
   };
+  if (serializedPay) {
+    updatePayload.forma_pagamento = serializedPay;
+  }
 
   if (isCash) {
     updatePayload.dinheiro_pago = params.cashPaid !== false;
@@ -7204,10 +7212,9 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
   const driverIdRaw = row.motorista_id ?? row.id_motorista;
   const passengerIdRaw = row.passageiro_id ?? row.id_passageiro;
   const hasDriverAssigned = Boolean(row.email_motorista || row.nome_motorista || driverIdRaw);
-  const rawPayment = String(row.forma_pagamento || 'pix').toLowerCase().trim();
-  const isCash = rawPayment === 'dinheiro' || rawPayment === 'money';
-  const isCard = rawPayment.includes('cart') || rawPayment === 'credit_card';
-  const isCredit = rawPayment === 'race_pay' || rawPayment === 'credito';
+  const normPayment = normalizePaymentMethodValue(row.forma_pagamento);
+  const isCash = normPayment === 'dinheiro';
+  const isCredit = normPayment === 'race_pay';
   const rawStatus = String(row.status || 'completed').toLowerCase().trim();
   const normCategory = normalizeRideCategory(row.categoria);
   const createdTime = row.created_at || row.data || new Date().toISOString();
@@ -7231,7 +7238,7 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
   const rawAsaasSt = String(row.asaas_status || '').toUpperCase().trim();
   const hasExplicitAsaasStatus = rawAsaasSt.length > 0 && rawAsaasSt !== 'DINHEIRO';
   const isAsaasApproved = rawAsaasSt === 'RECEIVED' || rawAsaasSt === 'CONFIRMED' || rawAsaasSt === 'CREDITO';
-  const isPaidDigital = !isCash && (
+  const isPaidDigital = !isCash && normPayment !== 'nao_informado' && (
     isCredit ||
     rawAsaasSt === 'CREDITO' ||
     (hasExplicitAsaasStatus ? isAsaasApproved : row.pagamento_confirmado !== false)
@@ -7288,7 +7295,7 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
     price: totalValue,
     driverEarnings: driverValue,
     platformFee: raceValue,
-    paymentMethod: isCash ? 'dinheiro' : isCard ? 'credit_card' : isCredit ? 'race_pay' : 'pix',
+    paymentMethod: normPayment,
     paymentStatus: isCash
       ? (rawStatus !== 'finalizada' && rawStatus !== 'completed' ? 'pending' : 'paid')
       : (isPaidDigital ? 'paid' : 'pending'),
@@ -7299,6 +7306,7 @@ export function mapSupabaseCorridaToRide(row: SupabaseCorridaRow): Ride {
     createdAt: createdTime,
     completedAt: completedTime,
     repassado: Boolean(row.repassado || row.repasse_pago),
+    comissaoRecebida: Boolean(row.comissao_recebida || row.comissao_recebida_em),
     ratingGivenToDriver: row.rating_dado,
     ratingComment: row.comentario,
     issueComment: row.detalhe_problema,
@@ -7889,14 +7897,7 @@ export async function saveCorridaSupabase(
     const rawPassengerId = (ride as any).passengerId || currentUser?.id || '';
     const rawDriverId = ride.driver?.id || '';
 
-    const normalizedPaymentMethod =
-      ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro'
-        ? 'dinheiro'
-        : ride.paymentMethod === 'credit_card'
-        ? 'credit_card'
-        : ride.paymentMethod === 'race_pay'
-        ? 'race_pay'
-        : 'pix';
+    const normalizedPaymentMethod = serializePaymentMethodForDb(ride.paymentMethod);
 
     const rawSt = String(ride.status || 'pendente').toLowerCase().trim();
     const normalizedStatus =
@@ -8626,6 +8627,58 @@ export async function savePagamentoSupabase(pagamento: {
     console.warn('Erro ao salvar pagamento no Supabase:', err?.message || err);
     return { success: false, error: err?.message };
   }
+}
+
+export async function markCashCommissionReceivedSupabase(params: {
+  driverId?: string | number;
+  driverEmail?: string;
+  driverName: string;
+  rideIds: string[];
+  amount: number;
+  weekClosingDate?: string;
+  markedByAdminEmail?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const cleanRideIds = Array.from(
+    new Set(params.rideIds.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+  if (cleanRideIds.length === 0) {
+    return { success: false, error: 'Nenhuma corrida selecionada para dar baixa.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const receiptRes = await savePagamentoSupabase({
+    id_motorista: params.driverId,
+    nome_motorista: params.driverName || 'Condutor',
+    email_motorista: params.driverEmail || '',
+    valor: Number(Number(params.amount || 0).toFixed(2)),
+    tipo: 'comissao_dinheiro_recebida',
+    status: 'pago',
+    chave_pix: 'ACERTO_DINHEIRO_SEXTA',
+    comprovante_url: JSON.stringify({
+      kind: 'comissao_dinheiro_recebida',
+      rideIds: cleanRideIds,
+      weekClosingDate: params.weekClosingDate || '',
+      markedAt: nowIso,
+      markedBy: params.markedByAdminEmail || '',
+    }),
+  });
+
+  // Tenta também marcar comissao_recebida na tabela corridas (se a coluna existir no Supabase), sem apagar a corrida
+  const numericRideIds = cleanRideIds
+    .filter((id) => /^\d+$/.test(id))
+    .map((id) => Number(id));
+  if (numericRideIds.length > 0) {
+    try {
+      await supabase
+        .from('corridas')
+        .update({ comissao_recebida: true, comissao_recebida_em: nowIso } as any)
+        .in('id', numericRideIds);
+    } catch {}
+  }
+
+  return receiptRes.success
+    ? { success: true }
+    : { success: false, error: receiptRes.error || 'Erro ao gravar recebimento no Supabase.' };
 }
 
 export async function getAllPagamentosSupabase(): Promise<SupabasePagamentoRow[]> {

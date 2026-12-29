@@ -28,7 +28,9 @@ import {
   Download,
   FileText,
   Volume2,
-  VolumeX
+  VolumeX,
+  Banknote,
+  Calendar
 } from 'lucide-react';
 import {
   requestCurrentLocationFast,
@@ -80,6 +82,15 @@ import {
   REFERRAL_REQUIRED_RIDES,
   preloadRaceLogoBlob,
 } from '../services/promoService';
+import {
+  formatPaymentMethodUpper,
+  isCashPaymentMethod,
+  isDigitalPixOrCardPaymentMethod,
+  isFinalizedRideStatus,
+  getRideCashSplit,
+  getNextFridaySettlementInfo,
+  extractPaidCashCommissionRideIds,
+} from '../services/settlementService';
 
 interface PassengerAccountViewProps {
   currentUser: AppUser | null;
@@ -145,6 +156,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
   const [myBonusPayments, setMyBonusPayments] = useState<SupabasePagamentoRow[]>([]);
   const [myDriverRides, setMyDriverRides] = useState<Ride[]>([]);
   const [myWithdrawalPayments, setMyWithdrawalPayments] = useState<SupabasePagamentoRow[]>([]);
+  const [myAllPayments, setMyAllPayments] = useState<SupabasePagamentoRow[]>([]);
   const [isLoadingMyReferrals, setIsLoadingMyReferrals] = useState(false);
   const [isLoadingDriverEarnings, setIsLoadingDriverEarnings] = useState(false);
   const [isCallAudioOn, setIsCallAudioOn] = useState<boolean>(() => isAudioEnabled());
@@ -203,8 +215,15 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
       ]);
       setMyReferrals(refs);
       setMyBonusPayments(payments.filter((p) => p.tipo === 'bonus_indicacao'));
+      setMyAllPayments(payments);
       if (driverAccount) {
-        setMyWithdrawalPayments(payments.filter((p) => p.tipo === 'saque'));
+        setMyWithdrawalPayments(
+          payments.filter((p) =>
+            ['saque', 'repasse', 'repasse_sexta', 'repasse_garantido'].includes(
+              String(p.tipo || '').toLowerCase().trim()
+            )
+          )
+        );
         setMyDriverRides(driverRides);
       }
     } finally {
@@ -1066,10 +1085,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
         const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()).getTime();
         const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
-        const completedDriverRides = myDriverRides.filter((r) => {
-          const st = String(r.status || '').toLowerCase();
-          return ['completed', 'finalizada', 'finalizado', 'concluida', 'concluída'].includes(st);
-        });
+        const completedDriverRides = myDriverRides.filter((r) => isFinalizedRideStatus(r.status));
 
         const getNetEarning = (r: Ride): number =>
           typeof r.driverEarnings === 'number' && r.driverEarnings > 0
@@ -1097,13 +1113,38 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
           myWithdrawalPayments
             .filter((p) => {
               const st = String(p.status || '').toLowerCase();
-              return ['pago', 'paid', 'concluido', 'concluído', 'aprovado'].includes(st);
+              return ['pago', 'paid', 'concluido', 'concluído', 'aprovado', 'approved', 'pago_sexta', 'confirmed'].includes(st);
             })
             .reduce((acc, p) => acc + Math.max(0, Number(p.valor || 0)), 0)
             .toFixed(2)
         );
         const pendingToReceive = Number(Math.max(0, earnedAllRidesNet - totalAlreadyReceived).toFixed(2));
         const recentDriverRides = completedDriverRides.slice(0, 8);
+
+        const paidCashCommissionRideIds = extractPaidCashCommissionRideIds(myAllPayments, completedDriverRides);
+        const unpaidCashRides = completedDriverRides.filter(
+          (r) => isCashPaymentMethod(r.paymentMethod) && !paidCashCommissionRideIds.has(String(r.id))
+        );
+        const cashCommissionOwed15 = Number(
+          unpaidCashRides.reduce((acc, r) => acc + getRideCashSplit(r).commission15, 0).toFixed(2)
+        );
+        const cashFridayInfo = getNextFridaySettlementInfo(unpaidCashRides);
+        const pixCardPendingGross = Number(
+          completedDriverRides
+            .filter((r) => isDigitalPixOrCardPaymentMethod(r.paymentMethod) && !r.repassado)
+            .reduce((acc, r) => acc + getNetEarning(r), 0)
+            .toFixed(2)
+        );
+        const pixCardPayoutAvailable = Number(Math.max(0, pixCardPendingGross - totalAlreadyReceived).toFixed(2));
+        const cashDiscountOnFridayPayout = Number(
+          Math.min(pixCardPayoutAvailable, cashCommissionOwed15).toFixed(2)
+        );
+        const finalFridayPixPayout = Number(
+          Math.max(0, pixCardPayoutAvailable - cashCommissionOwed15).toFixed(2)
+        );
+        const remainingCashCommissionToPay = Number(
+          Math.max(0, cashCommissionOwed15 - pixCardPayoutAvailable).toFixed(2)
+        );
 
         const handleCopyReferralCodeOnly = () => {
           if (!referralCode) return;
@@ -1291,6 +1332,123 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                   </div>
                 </div>
 
+                {/* COMISSÃO A PAGAR PARA A RACE (15% DAS CORRIDAS EM DINHEIRO) */}
+                <div className="bg-amber-50/80 border-2 border-amber-400 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2 border-b border-amber-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center shrink-0">
+                        <Banknote className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-heading font-black text-xs sm:text-sm uppercase text-slate-950">
+                          Comissão a pagar para a RACE
+                        </h4>
+                        <p className="text-[11px] font-medium text-amber-900">
+                          15% das corridas recebidas em dinheiro • Semana fecha quinta 23:59, acerto sexta
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-heading font-black px-2 py-1 rounded-lg border shrink-0 ${
+                        cashCommissionOwed15 > 0
+                          ? 'bg-rose-100 text-rose-800 border-rose-300'
+                          : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                      }`}
+                    >
+                      {cashCommissionOwed15 > 0 ? 'PENDENTE' : 'EM DIA'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="bg-white border border-amber-200 rounded-xl p-3">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                        Total 15% em dinheiro
+                      </span>
+                      <p className="font-heading font-black text-lg text-rose-700 mt-0.5">
+                        {formatBRL(cashCommissionOwed15)}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-amber-200 rounded-xl p-3">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                        Corridas em dinheiro
+                      </span>
+                      <p className="font-heading font-black text-lg text-slate-950 mt-0.5">
+                        {unpaidCashRides.length} {unpaidCashRides.length === 1 ? 'corrida' : 'corridas'}
+                      </p>
+                    </div>
+                    <div className="bg-white border border-amber-200 rounded-xl p-3">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-amber-700" />
+                        <span>Vencimento sexta</span>
+                      </span>
+                      <p className="font-heading font-black text-base text-amber-900 mt-0.5">
+                        {cashFridayInfo.settlementFridayLabel}
+                      </p>
+                    </div>
+                  </div>
+
+                  {pixCardPayoutAvailable > 0 && (
+                    <div className="bg-white border border-emerald-300 rounded-xl p-3 space-y-1.5 text-xs">
+                      <p className="font-heading font-black uppercase text-[11px] text-emerald-900">
+                        Acerto de Sexta (Desconto automático no repasse Pix/Cartão)
+                      </p>
+                      <div className="flex items-center justify-between text-slate-700">
+                        <span>Repasse Pix/Cartão a receber (85%):</span>
+                        <span className="font-mono font-bold text-slate-950">{formatBRL(pixCardPayoutAvailable)}</span>
+                      </div>
+                      {cashDiscountOnFridayPayout > 0 && (
+                        <div className="flex items-center justify-between text-rose-700">
+                          <span>(-) Comissão 15% em dinheiro devida:</span>
+                          <span className="font-mono font-bold">-{formatBRL(cashDiscountOnFridayPayout)}</span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 font-heading font-black text-emerald-700">
+                        <span>(=) Repasse final na sexta:</span>
+                        <span className="font-mono text-sm">{formatBRL(finalFridayPixPayout)}</span>
+                      </div>
+                      {remainingCashCommissionToPay > 0 && (
+                        <div className="flex items-center justify-between text-rose-700 font-bold pt-0.5">
+                          <span>Saldo restante a pagar para a RACE:</span>
+                          <span className="font-mono">{formatBRL(remainingCashCommissionToPay)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {unpaidCashRides.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-heading font-black uppercase text-amber-900">
+                        Corridas em dinheiro pendentes de acerto
+                      </p>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                        {unpaidCashRides.map((cr) => {
+                          const split = getRideCashSplit(cr);
+                          const dt = cr.createdAt ? new Date(cr.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+                          return (
+                            <div
+                              key={`cash-${cr.id}`}
+                              className="bg-white border border-amber-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 truncate">
+                                  {cr.passengerName || 'Cliente'} • {cr.destination?.address || cr.pickup?.address || 'Entrega/Corrida'}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {dt ? `${dt} • ` : ''}Total: {formatBRL(split.total)}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className="text-[10px] font-bold uppercase text-rose-700 block">15% RACE</span>
+                                <span className="font-mono font-black text-rose-700">{formatBRL(split.commission15)}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-2 pt-1">
                   <h4 className="text-xs font-heading font-black uppercase text-slate-700">
                     Últimas corridas (seu ganho líquido)
@@ -1312,6 +1470,7 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                         const dateStr = r.createdAt
                           ? new Date(r.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
                           : '';
+                        const payLabel = formatPaymentMethodUpper(r.paymentMethod);
                         return (
                           <div
                             key={r.id}
@@ -1321,9 +1480,22 @@ export const PassengerAccountView: React.FC<PassengerAccountViewProps> = ({
                               <p className="text-xs font-bold text-slate-900 truncate">
                                 {r.destination?.address || r.pickup?.address || 'Corrida finalizada'}
                               </p>
-                              {dateStr && (
-                                <span className="text-[11px] font-mono text-slate-500">{dateStr}</span>
-                              )}
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                {dateStr && (
+                                  <span className="text-[11px] font-mono text-slate-500">{dateStr}</span>
+                                )}
+                                <span
+                                  className={`text-[10px] font-heading font-black px-1.5 py-0.5 rounded border ${
+                                    payLabel === 'DINHEIRO'
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : payLabel === 'NÃO INFORMADO'
+                                      ? 'bg-slate-200 text-slate-700 border-slate-300'
+                                      : 'bg-blue-100 text-blue-900 border-blue-300'
+                                  }`}
+                                >
+                                  {payLabel}
+                                </span>
+                              </div>
                             </div>
                             <span className="font-mono font-black text-sm text-emerald-700 shrink-0">
                               {formatBRL(getNetEarning(r))}

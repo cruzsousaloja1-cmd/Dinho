@@ -2,6 +2,15 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Driver, Ride, VehicleCategory, PendingPayment, AppUser, UserRole, UserTipo } from '../types';
 import { formatBRL, WEEKLY_SUBSCRIPTION_PRICE, generateUniqueRideConfirmationCode } from '../services/pricingService';
 import { saveUserAccount, verifyUserLogin, verifyUserLoginAsync, saveSessionUser, isAppUserAdmin, isAppUserMotoboy } from '../services/userService';
+import {
+  formatPaymentMethodUpper,
+  isCashPaymentMethod,
+  isDigitalPixOrCardPaymentMethod,
+  isFinalizedRideStatus,
+  getRideCashSplit,
+  getNextFridaySettlementInfo,
+  extractPaidCashCommissionRideIds,
+} from '../services/settlementService';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { savePagamentoSupabase, getPagamentosSupabase, getSearchingCorridasSupabase, getCorridaByIdSupabase, fetchRideCounterpartProfileSupabase, acceptCorridaSupabase, updateCorridaStatusSupabase, updateDriverOnlineStatusSupabase, updateDriverOnlineStatusDetailedSupabase, updateRideDriverPositionSupabase, isSearchingRideExpired, subscribeToCorridasRealtime, normalizeRideCategory, isRidePaidOrConfirmedCash, isDeliveryRideCompleteForDriver, reportPassengerCashNonPaymentSupabase, saveUsuarioSupabase, hydrateRidesWithUserPhotosSupabase, fetchUsuarioPhotoByIdentity, checkDuplicateRegistrationSupabase, saveDriverApplicationSupabase, fetchDriverApplicationsSupabase, mergeDriverWithApplication, uploadProfilePhotoSupabase, uploadConductorDocumentPhotoSupabase, saveUsuarioDocPhotoColumnsSupabase, ConductorPhotoType, extractPhotoFromRow, getUsuarioSupabase, checkAndAwardReferralBonusSupabase, getDriverReferralsAndBonusesSupabase, syncDriverWalletSaldoSupabase, ensureUserReferralCodeSupabase, ReferralCandidateItem, SupabasePagamentoRow, supabase, withPhotoCacheBuster } from '../supabase';
@@ -1282,6 +1291,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
   });
 
   const [referralBonuses, setReferralBonuses] = useState<SupabasePagamentoRow[]>([]);
+  const [driverAllPayments, setDriverAllPayments] = useState<SupabasePagamentoRow[]>([]);
   const [referredDrivers, setReferredDrivers] = useState<ReferralCandidateItem[]>([]);
   const [isLoadingReferrals, setIsLoadingReferrals] = useState(false);
   const [copiedReferralLink, setCopiedReferralLink] = useState(false);
@@ -1304,6 +1314,7 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
     if (!drvId && !drvEmail) {
       setDriverWithdrawals([]);
       setReferralBonuses([]);
+      setDriverAllPayments([]);
       setReferredDrivers([]);
       return;
     }
@@ -1336,7 +1347,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
       .then(([rows, refs, cloudRow]) => {
         if (!mounted) return;
         const ownWithdrawals: WithdrawalRequest[] = rows
-          .filter((p) => p.tipo === 'saque')
+          .filter((p) =>
+            ['saque', 'repasse', 'repasse_sexta', 'repasse_garantido'].includes(
+              String(p.tipo || '').toLowerCase().trim()
+            )
+          )
           .map((p) => ({
             id: p.id !== undefined && p.id !== null ? String(p.id) : '',
             driverId: p.id_motorista !== undefined && p.id_motorista !== null ? String(p.id_motorista) : drvId,
@@ -1348,11 +1363,12 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
             platformFee15: Number((((Number(p.valor || 0)) / 0.85) * 0.15).toFixed(2)),
             weeklyFeeDeducted: 0,
             netAmount: Number(p.valor || 0),
-            status: (p.status === 'paid' || p.status === 'pago' || p.status === 'approved') ? 'paid' : 'pending',
+            status: (p.status === 'paid' || p.status === 'pago' || p.status === 'approved' || p.status === 'aprovado' || p.status === 'pago_sexta' || p.status === 'confirmed') ? 'paid' : 'pending',
             requestedAt: p.data || new Date().toISOString(),
-            paidAt: (p.status === 'paid' || p.status === 'pago' || p.status === 'approved') ? p.data : undefined,
+            paidAt: (p.status === 'paid' || p.status === 'pago' || p.status === 'approved' || p.status === 'aprovado' || p.status === 'pago_sexta' || p.status === 'confirmed') ? p.data : undefined,
           }));
         setDriverWithdrawals(ownWithdrawals);
+        setDriverAllPayments(rows);
         setReferralBonuses(rows.filter((p) => p.tipo === 'bonus_indicacao'));
         setReferredDrivers(refs);
 
@@ -2273,16 +2289,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
         const alertSplit = calculateRideSplitForDriver(alertGrossFare, currentDriver, openIncomingRide.createdAt);
         const driverNetAlert = alertSplit.driverEarnings;
         const isMotoIncoming = normalizeRideCategory(openIncomingRide.category) === 'moto_entrega' || isMotoboy;
-        const isCashAlert =
-          openIncomingRide.paymentMethod === 'money' ||
-          openIncomingRide.paymentMethod === 'dinheiro';
-        const paymentLabel = isCashAlert
-          ? 'DINHEIRO'
-          : openIncomingRide.paymentMethod === 'race_pay'
-          ? 'CRÉDITO RACE'
-          : openIncomingRide.paymentMethod === 'credit_card'
-          ? 'CARTÃO'
-          : 'PIX';
+        const isCashAlert = isCashPaymentMethod(openIncomingRide.paymentMethod);
+        const paymentLabel = formatPaymentMethodUpper(openIncomingRide.paymentMethod);
         return (
           <div className="fixed inset-0 z-[1500] bg-black/95 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
             <div className="bg-zinc-950 text-white border-4 border-emerald-400 rounded-3xl p-5 sm:p-7 max-w-xl w-full shadow-2xl space-y-4 my-auto warning-gentle-blink">
@@ -3163,9 +3171,8 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                       const incomingGrossFare = incomingRideSnapshot.originalPrice ?? incomingPrice;
                       const incomingSplit = calculateRideSplitForDriver(incomingGrossFare, currentDriver, incomingRideSnapshot.createdAt);
                       const incomingDriverEarns = incomingSplit.driverEarnings;
-                      const isCashCall =
-                        incomingRideSnapshot.paymentMethod === 'money' ||
-                        incomingRideSnapshot.paymentMethod === 'dinheiro';
+                      const isCashCall = isCashPaymentMethod(incomingRideSnapshot.paymentMethod);
+                      const callPaymentLabel = formatPaymentMethodUpper(incomingRideSnapshot.paymentMethod);
                       const wazeTargetUrl = `https://waze.com/ul?ll=${incomingRideSnapshot.pickup?.lat || -23.0902},${incomingRideSnapshot.pickup?.lng || -47.2182}&navigate=yes`;
 
                       return (
@@ -3191,10 +3198,10 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                                   {isAcceptedCall
                                     ? isMotoSnapshot ? 'Entrega Aceita! ' : 'Corrida Aceita! '
                                     : isMotoSnapshot ? 'Nova entrega! ' : 'Nova corrida! '}
-                                  VOCÊ RECEBE: {formatBRL(incomingDriverEarns)}
+                                  VOCÊ RECEBE ({callPaymentLabel}): {formatBRL(incomingDriverEarns)}
                                 </span>
-                                <p className="text-xs text-slate-500 font-mono font-bold mt-0.5">
-                                  {isCashCall ? 'PAGAMENTO: DINHEIRO • Tempo real' : 'Chamado em tempo real'}
+                                <p className="text-xs text-slate-600 font-mono font-bold mt-0.5">
+                                  PAGAMENTO: {callPaymentLabel} • Tempo real
                                 </p>
                               </div>
                             </div>
@@ -3544,10 +3551,11 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         const isFinalized = st === 'completed' || st === 'finalizada';
                         const rSplit = calculateRideSplitForDriver(ride.originalPrice ?? ride.price, currentDriver, ride.createdAt);
                         const driverEarns = isCancelled ? 0 : rSplit.driverEarnings;
+                        const ridePayLabel = formatPaymentMethodUpper(ride.paymentMethod);
                         return (
                           <div key={ride.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-4">
                             <div className="space-y-1">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-mono font-bold text-slate-500">#{ride.id}</span>
                                 <span className={`text-xs font-black px-2 py-0.5 rounded ${
                                   isCancelled
@@ -3557,6 +3565,15 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                                     : 'bg-amber-100 text-amber-900'
                                 }`}>
                                   {isCancelled ? 'Cancelada' : isFinalized ? 'Finalizada' : 'Em andamento'}
+                                </span>
+                                <span className={`text-[10px] font-heading font-black px-2 py-0.5 rounded border ${
+                                  ridePayLabel === 'DINHEIRO'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                    : ridePayLabel === 'NÃO INFORMADO'
+                                    ? 'bg-slate-200 text-slate-700 border-slate-300'
+                                    : 'bg-blue-100 text-blue-900 border-blue-300'
+                                }`}>
+                                  {ridePayLabel}
                                 </span>
                               </div>
                               <p className="text-sm font-bold text-slate-900">{ride.pickup.address} → {ride.destination.address}</p>
@@ -3593,25 +3610,44 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
               0
             );
             const ownDriverRides = rides.filter((r) => {
-              const st = String(r.status || '').toLowerCase().trim();
-              if (st !== 'completed' && st !== 'finalizada') return false;
+              if (!isFinalizedRideStatus(r.status)) return false;
               return (
                 (currentDriver.id && r.driver?.id === currentDriver.id) ||
                 (currentDriver.email && r.driver?.email?.toLowerCase() === currentDriver.email.toLowerCase())
               );
             });
-            const computedRaceFee = ownDriverRides.length > 0
-              ? Number(
-                  ownDriverRides
-                    .reduce(
-                      (acc, r) => acc + calculateRideSplitForDriver(r.originalPrice ?? r.price, currentDriver, r.createdAt).platformFee,
-                      0
-                    )
-                    .toFixed(2)
-                )
-              : summary.gross > 0
-              ? Number(((summary.gross / 0.85) * 0.15).toFixed(2))
-              : 0;
+            const paidCashCommissionRideIds = extractPaidCashCommissionRideIds(driverAllPayments, ownDriverRides);
+            const unpaidCashRides = ownDriverRides.filter(
+              (r) => isCashPaymentMethod(r.paymentMethod) && !paidCashCommissionRideIds.has(String(r.id))
+            );
+            const cashCommissionOwed15 = Number(
+              unpaidCashRides.reduce((acc, r) => acc + getRideCashSplit(r).commission15, 0).toFixed(2)
+            );
+            const cashFridayInfo = getNextFridaySettlementInfo(unpaidCashRides);
+            const totalPaidWithdrawals = Number(
+              driverWithdrawals
+                .filter((w) => w.status === 'paid')
+                .reduce((acc, w) => acc + Number(w.netAmount || 0), 0)
+                .toFixed(2)
+            );
+            const pixCardPendingGross = Number(
+              ownDriverRides
+                .filter((r) => isDigitalPixOrCardPaymentMethod(r.paymentMethod) && !r.repassado)
+                .reduce((acc, r) => acc + getRideCashSplit(r).driverNet85, 0)
+                .toFixed(2)
+            );
+            const pixCardPayoutAvailable = Number(
+              Math.max(0, pixCardPendingGross - totalPaidWithdrawals).toFixed(2)
+            );
+            const cashDiscountOnFridayPayout = Number(
+              Math.min(pixCardPayoutAvailable, cashCommissionOwed15).toFixed(2)
+            );
+            const finalFridayPixPayout = Number(
+              Math.max(0, pixCardPayoutAvailable - cashCommissionOwed15).toFixed(2)
+            );
+            const remainingCashCommissionToPay = Number(
+              Math.max(0, cashCommissionOwed15 - pixCardPayoutAvailable).toFixed(2)
+            );
 
             return (
               <div className="space-y-4">
@@ -3654,6 +3690,124 @@ export const DriverPartnerPortal: React.FC<DriverPartnerPortalProps> = ({
                         <span className="text-lg sm:text-xl font-heading font-black text-emerald-400">{formatBRL(summary.gross)}</span>
                       </div>
                     </div>
+                  </div>
+
+                  {/* COMISSÃO A PAGAR PARA A RACE (15% EM DINHEIRO) */}
+                  <div className="bg-amber-950/40 border border-amber-500/60 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2 border-b border-amber-500/30 pb-2.5">
+                      <div>
+                        <span className="text-xs font-heading font-black uppercase text-amber-300 block">
+                          Comissão a pagar para a RACE
+                        </span>
+                        <p className="text-[11px] text-zinc-300 mt-0.5">
+                          15% das corridas em dinheiro • Semana fecha quinta 23:59, acerto sexta ({cashFridayInfo.settlementFridayLabel})
+                        </p>
+                      </div>
+                      <span
+                        className={`text-[10px] font-heading font-black px-2 py-1 rounded-lg border shrink-0 ${
+                          cashCommissionOwed15 > 0
+                            ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
+                            : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                        }`}
+                      >
+                        {cashCommissionOwed15 > 0 ? 'PENDENTE' : 'EM DIA'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="bg-black/40 border border-amber-500/30 rounded-xl p-3">
+                        <span className="text-[10px] font-bold uppercase text-zinc-400 block">
+                          Total 15% em dinheiro
+                        </span>
+                        <span className="text-lg font-heading font-black text-rose-400 block mt-0.5">
+                          {formatBRL(cashCommissionOwed15)}
+                        </span>
+                      </div>
+                      <div className="bg-black/40 border border-amber-500/30 rounded-xl p-3">
+                        <span className="text-[10px] font-bold uppercase text-zinc-400 block">
+                          Corridas em dinheiro
+                        </span>
+                        <span className="text-lg font-heading font-black text-white block mt-0.5">
+                          {unpaidCashRides.length} {unpaidCashRides.length === 1 ? 'corrida' : 'corridas'}
+                        </span>
+                      </div>
+                      <div className="bg-black/40 border border-amber-500/30 rounded-xl p-3">
+                        <span className="text-[10px] font-bold uppercase text-zinc-400 block">
+                          Vencimento sexta
+                        </span>
+                        <span className="text-base font-heading font-black text-amber-300 block mt-0.5">
+                          {cashFridayInfo.settlementFridayLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {pixCardPayoutAvailable > 0 && (
+                      <div className="bg-black/50 border border-emerald-500/40 rounded-xl p-3 space-y-1.5 text-xs">
+                        <p className="font-heading font-black uppercase text-[11px] text-emerald-300">
+                          Desconto automático no repasse Pix/Cartão de sexta
+                        </p>
+                        <div className="flex items-center justify-between text-zinc-300">
+                          <span>Repasse Pix/Cartão a receber (85%):</span>
+                          <span className="font-mono font-bold text-white">{formatBRL(pixCardPayoutAvailable)}</span>
+                        </div>
+                        {cashDiscountOnFridayPayout > 0 && (
+                          <div className="flex items-center justify-between text-rose-300">
+                            <span>(-) Comissão 15% em dinheiro devida:</span>
+                            <span className="font-mono font-bold">-{formatBRL(cashDiscountOnFridayPayout)}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between border-t border-zinc-700 pt-1.5 font-heading font-black text-emerald-400">
+                          <span>(=) Repasse final na sexta:</span>
+                          <span className="font-mono text-sm">{formatBRL(finalFridayPixPayout)}</span>
+                        </div>
+                        {remainingCashCommissionToPay > 0 && (
+                          <div className="flex items-center justify-between text-rose-300 font-bold pt-0.5">
+                            <span>Restante a pagar para a RACE:</span>
+                            <span className="font-mono">{formatBRL(remainingCashCommissionToPay)}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {unpaidCashRides.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-heading font-black uppercase text-amber-300 block">
+                          Corridas em dinheiro da semana
+                        </span>
+                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                          {unpaidCashRides.map((cr) => {
+                            const split = getRideCashSplit(cr);
+                            const dt = cr.createdAt
+                              ? new Date(cr.createdAt).toLocaleString('pt-BR', {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : '';
+                            return (
+                              <div
+                                key={`cash-drv-${cr.id}`}
+                                className="bg-black/40 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white truncate">
+                                    {cr.passengerName || 'Cliente'} • {cr.destination?.address || cr.pickup?.address || 'Entrega/Corrida'}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-400">
+                                    {dt ? `${dt} • ` : ''}Total: {formatBRL(split.total)}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span className="text-[10px] font-bold uppercase text-rose-300 block">15% RACE</span>
+                                  <span className="font-mono font-black text-rose-400">{formatBRL(split.commission15)}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Bônus de Indicação Recebidos */}

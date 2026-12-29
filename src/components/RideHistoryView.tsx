@@ -3,6 +3,11 @@ import { AppUser, Driver, Ride } from '../types';
 import { formatBRL } from '../services/pricingService';
 import { isAppUserMotoboy, isAppUserDriver, isAppUserAdmin } from '../services/userService';
 import {
+  formatPaymentMethodLabel,
+  formatPaymentMethodUpper,
+  isCashPaymentMethod,
+} from '../services/settlementService';
+import {
   History,
   Search,
   Filter,
@@ -380,9 +385,11 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
                           : 'Seu ganho líquido (85%)'
                         : isRideCancelled(ride.status)
                         ? 'Corrida cancelada'
-                        : ride.paymentMethod === 'money' || ride.paymentMethod === 'dinheiro'
+                        : isCashPaymentMethod(ride.paymentMethod)
                         ? 'Dinheiro (ao condutor)'
-                        : `Pago via ${ride.paymentMethod === 'pix' ? 'PIX' : 'Cartão'}`}
+                        : formatPaymentMethodUpper(ride.paymentMethod) === 'NÃO INFORMADO'
+                        ? 'Pagamento: NÃO INFORMADO'
+                        : `Pago via ${formatPaymentMethodUpper(ride.paymentMethod)}`}
                     </span>
                   </div>
                 </div>
@@ -538,11 +545,7 @@ export const RideHistoryView: React.FC<RideHistoryViewProps> = ({
               <div className="flex justify-between text-slate-600">
                 <span>Forma de pagamento</span>
                 <span className="text-slate-950 font-bold uppercase">
-                  {selectedRide.paymentMethod === 'money' || selectedRide.paymentMethod === 'dinheiro'
-                    ? 'Dinheiro'
-                    : selectedRide.paymentMethod === 'credit_card'
-                    ? 'Cartão'
-                    : 'PIX'}
+                  {formatPaymentMethodLabel(selectedRide.paymentMethod)}
                 </span>
               </div>
               {isDriverViewer ? (
